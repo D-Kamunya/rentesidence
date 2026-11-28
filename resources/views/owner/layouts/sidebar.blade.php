@@ -198,7 +198,7 @@
                     </ul>
                 </li>
 
-                @if (isAddonInstalled('PROTYSAAS') < 1 || ownerCurrentPackage(auth()->id())?->ticket_support == ACTIVE)
+                @if (true) {{-- tickets are core; never gated on the owner's plan --}}
                     <li>
                         <a href="{{ route('owner.ticket.index') }}">
                             <i class="ri-bookmark-2-line"></i>
@@ -206,7 +206,7 @@
                         </a>
                     </li>
                 @endif
-                @if (isAddonInstalled('PROTYSAAS') < 1 || ownerCurrentPackage(auth()->id())?->notice_support == ACTIVE)
+                @if (true) {{-- notices are core; never gated on the plan --}}
                     <li>
                         <a href="{{ route('owner.noticeboard.index') }}">
                             <i class="ri-artboard-line"></i>
@@ -253,22 +253,14 @@
                 </li>
 
                 @if (isAddonInstalled('PROTYSMS') > 0)
+                    {{-- Owner-written email to their own tenants/maintainers. Sent "<Owner> via
+                         Centresidence" with Reply-To the owner (see CustomMail). Email templates were
+                         retired: every system email is CS-styled, so owners no longer author them. --}}
                     <li>
-                        <a href="javascript: void(0);" class="has-arrow">
+                        <a href="{{ route('sms-mail.mail') }}">
                             <i class="ri-mail-send-line"></i>
-                            <span>{{ __('Mail') }}</span>
+                            <span>{{ __('Email Tenants') }}</span>
                         </a>
-                        <ul class="sub-menu" aria-expanded="false">
-                            
-                            <li>
-                                <a href="{{ route('sms-mail.mail') }}">{{ __('Email') }}</a>
-                            </li>
-                            @if (isAddonInstalled('PROTYSMS') > 2)
-                                <li>
-                                    <a href="{{ route('sms-mail.template.index') }}">{{ __('Email Template') }}</a>
-                                </li>
-                            @endif
-                        </ul>
                     </li>
                 @endif
                 @if (isAddonInstalled('PROTYAGREEMENT') > 0)

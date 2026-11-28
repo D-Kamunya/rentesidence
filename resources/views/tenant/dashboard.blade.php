@@ -484,7 +484,7 @@
                         {{-- End Invoice Card --}}
 
                         {{-- Notice Board (owner-bound — hidden for an ownerless tenant) --}}
-                        @if (empty($ownerless) && (ownerCurrentPackage(auth()->user()->owner_user_id)?->notice_support == ACTIVE || isAddonInstalled('PROTYSAAS') < 1))
+                        @if (empty($ownerless))
                             <div class="col-lg-4">
                                 <div class="dash-card h-100">
                                     <div class="dash-card__head d-flex align-items-center justify-content-between">

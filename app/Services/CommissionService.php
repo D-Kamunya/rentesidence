@@ -514,16 +514,14 @@ class CommissionService
      */
     private function ownerPackage(int $ownerUserId): ?Package
     {
-        $subscription = DB::table('owner_packages')
-            ->where('user_id', $ownerUserId)
-            ->where('status', 1)
-            ->latest()
-            ->first();
-
-        if ($subscription) {
-            return Package::find($subscription->package_id);
+        // Only a LIVE (unexpired) plan earns its markup/discount. Previously this ignored end_date,
+        // so a lapsed paid owner kept their paid-tier marketplace rate indefinitely. A lapsed owner
+        // (any size) pays the Free plan's rate — the least favourable catalog rate, not a penalty.
+        $current = ownerCurrentPackage($ownerUserId);
+        if ($current) {
+            return Package::find($current->package_id);
         }
 
-        return Package::where('is_default', 1)->first();
+        return defaultFreePackage() ?? Package::where('is_default', 1)->first();
     }
 }

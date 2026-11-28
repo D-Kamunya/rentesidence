@@ -225,4 +225,78 @@
     window.addEventListener('offline', function () { toast('{{ __("You’re offline — some actions may not save.") }}', true); });
     window.addEventListener('online',  function () { toast('{{ __("Back online.") }}', false); });
 })();
+
+// --- Pull-to-refresh (installed app only) ---
+// A standalone PWA has no browser chrome, so no reload button and (iOS + Android) no native
+// pull-to-refresh. Mirror the native gesture: at the very top of the page, pull down past the
+// threshold and release → reload. Browser tabs are left alone (they already have reload).
+(function () {
+    var standalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+    if (!standalone || !('ontouchstart' in window)) return;
+
+    var THRESHOLD = 80, MAX = 120;
+    var startY = null, pull = 0, ind = null;
+
+    function indicator() {
+        if (ind) return ind;
+        ind = document.createElement('div');
+        ind.id = 'cs-ptr';
+        ind.setAttribute('aria-hidden', 'true');
+        ind.style.cssText = 'position:fixed;left:50%;top:0;z-index:2147483003;width:40px;height:40px;margin-left:-20px;'
+          + 'border-radius:50%;background:#fff;box-shadow:0 6px 18px rgba(20,23,28,.22);display:flex;align-items:center;'
+          + 'justify-content:center;transform:translateY(-48px);opacity:0;pointer-events:none;'
+          + 'padding-top:env(safe-area-inset-top,0)';
+        ind.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#185FA5" stroke-width="2.4" '
+          + 'stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>';
+        document.body.appendChild(ind);
+        return ind;
+    }
+    function paint(p, spinning) {
+        var el = indicator();
+        el.style.transition = spinning ? 'transform .2s' : 'none';
+        el.style.opacity = String(Math.min(1, p / THRESHOLD));
+        el.style.transform = 'translateY(' + (Math.min(p, MAX) - 48 + 12) + 'px) rotate(' + (p * 3) + 'deg)';
+        if (spinning) el.firstChild.style.animation = 'csPtrSpin .8s linear infinite';
+    }
+    function reset() {
+        if (ind) { ind.style.transition = 'transform .2s,opacity .2s'; ind.style.opacity = '0'; ind.style.transform = 'translateY(-48px)'; }
+        startY = null; pull = 0;
+    }
+    // Don't hijack a gesture that belongs to something else: an open modal/offcanvas, or a scrolled inner panel.
+    function blocked(t) {
+        if (document.querySelector('.modal.show, .offcanvas.show, #cs-pwa-ios')) return true;
+        for (var n = t; n && n !== document.body; n = n.parentElement) {
+            if (n.scrollTop > 0) return true;
+        }
+        return false;
+    }
+
+    var st = document.createElement('style');
+    st.textContent = '@keyframes csPtrSpin{to{transform:rotate(360deg)}}';
+    document.head.appendChild(st);
+
+    window.addEventListener('touchstart', function (e) {
+        if (e.touches.length !== 1 || (window.scrollY || document.documentElement.scrollTop) > 0 || blocked(e.target)) { startY = null; return; }
+        startY = e.touches[0].clientY; pull = 0;
+    }, { passive: true });
+
+    window.addEventListener('touchmove', function (e) {
+        if (startY === null) return;
+        var dy = e.touches[0].clientY - startY;
+        if (dy <= 0 || (window.scrollY || document.documentElement.scrollTop) > 0) { if (pull) reset(); return; }
+        pull = dy * 0.5; // resistance, like the native gesture
+        paint(pull, false);
+    }, { passive: true });
+
+    window.addEventListener('touchend', function () {
+        if (startY === null) return;
+        if (pull >= THRESHOLD) {
+            paint(THRESHOLD, true);
+            setTimeout(function () { window.location.reload(); }, 150);
+        } else {
+            reset();
+        }
+        startY = null;
+    }, { passive: true });
+})();
 </script>
