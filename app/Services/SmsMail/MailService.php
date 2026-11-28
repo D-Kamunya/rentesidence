@@ -25,6 +25,9 @@ class MailService
 {
     use ResponseTrait;
 
+    /** When the last email of the most recent sendOwnerMail() call is scheduled to go out. */
+    public static $lastOwnerMailEta = null;
+
     public function getAllDataByOwnerId()
     {
         $histories = MailHistory::query()->where('owner_user_id', auth()->id());
@@ -105,19 +108,28 @@ class MailService
             'sender'  => ['name' => $name, 'email' => $owner->email, 'ref' => 'O' . $owner->id . '-' . now()->format('YmdHi')],
         ];
 
-        foreach ($emails as $email) {
-            try {
+        // PACED like Admin → Affiliates → Outreach: one queued job per recipient, spaced so ALL owner
+        // mail combined stays under owner_mail_send_per_hour (default = outreach's 100/hour). The pace
+        // is one shared slot clock across every owner, so simultaneous sends queue behind each other
+        // instead of bursting past the host's hourly cap.
+        $perHour = max(1, (int) getOption('owner_mail_send_per_hour', \App\Models\OutreachCampaign::DEFAULT_SEND_PER_HOUR));
+        $spacing = 3600 / $perHour;
+        $lastAt  = now();
+        \Illuminate\Support\Facades\Cache::lock('owner-mail:pace', 10)->block(5, function () use ($emails, $details, $owner, $plainMessage, $spacing, &$lastAt) {
+            $slot = max(microtime(true), (float) \Illuminate\Support\Facades\Cache::get('owner-mail:next-slot', 0));
+            foreach ($emails as $email) {
                 if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-                    throw new Exception('Email ' . $email . ' is not valid');
+                    self::historyStore($owner->id, $email, $details['subject'], $plainMessage, SMS_STATUS_FAILED, 'Email ' . $email . ' is not valid');
+                    continue;
                 }
-                Mail::to($email)->send(new CustomMail($details));
-                Log::channel('sms-mail')->info('owner-mail owner:' . $owner->id . ' email:' . $email . ' subject:' . $subject);
-                self::historyStore($owner->id, $email, $subject, $plainMessage, SMS_STATUS_DELIVERED);
-            } catch (Exception $e) {
-                Log::channel('sms-mail')->info($e->getMessage());
-                self::historyStore($owner->id, $email, $subject, $plainMessage, SMS_STATUS_FAILED, $e->getMessage());
+                $at = \Illuminate\Support\Carbon::createFromTimestamp((int) ceil($slot));
+                \App\Jobs\SendOwnerMailJob::dispatch($email, $details, (int) $owner->id, $plainMessage)->delay($at);
+                $lastAt = $at;
+                $slot  += $spacing;
             }
-        }
+            \Illuminate\Support\Facades\Cache::put('owner-mail:next-slot', $slot, now()->addDays(2));
+        });
+        self::$lastOwnerMailEta = $lastAt;
         return 'success';
     }
 
