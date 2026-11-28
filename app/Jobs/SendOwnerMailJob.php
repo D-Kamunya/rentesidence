@@ -14,8 +14,8 @@ use Illuminate\Support\Facades\Mail;
 
 /**
  * One owner-written email to one recipient ("Email Tenants"). Dispatched with a delay by
- * MailService::sendOwnerMail so owner mail trickles out at a paced rate (like Admin → Affiliates →
- * Outreach) instead of bursting past the host's hourly sending cap. The every-minute queue worker
+ * MailService::sendOwnerMail so owner mail trickles out at a paced rate (60/hour default, like Admin →
+ * Affiliates → Outreach) instead of bursting past the host's hourly sending cap. The every-minute queue worker
  * picks each job up as its delay matures. Records the mail history on the actual send.
  */
 class SendOwnerMailJob implements ShouldQueue

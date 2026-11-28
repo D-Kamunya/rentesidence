@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
 
 /**
- * Owner mail is paced like Admin → Affiliates → Outreach (100/hour by default) with ONE shared
+ * Owner mail is paced like Admin → Affiliates → Outreach (60/hour by default, under the ~200/hour host cap) with ONE shared
  * clock across all owners, so simultaneous sends never burst past the host's hourly cap.
  */
 class OwnerMailPacingTest extends TestCase
@@ -43,20 +43,20 @@ class OwnerMailPacingTest extends TestCase
         sort($delays);
         for ($i = 1; $i < 5; $i++) {
             $gap = $delays[$i] - $delays[$i - 1];
-            $this->assertGreaterThanOrEqual(35, $gap, 'no two owner emails closer than 3600/100 s');
-            $this->assertLessThanOrEqual(37, $gap);
+            $this->assertGreaterThanOrEqual(59, $gap, 'no two owner emails closer than 3600/60 s');
+            $this->assertLessThanOrEqual(61, $gap);
         }
     }
 
     /** @test */
     public function the_rate_is_a_setting_not_code(): void
     {
-        config(['settings.owner_mail_send_per_hour' => 60]); // getOption reads config('settings')
+        config(['settings.owner_mail_send_per_hour' => 30]); // getOption reads config('settings')
         MailService::sendOwnerMail(['a@x.test', 'b@x.test'], 'S', 'Hi', $this->owner(3));
 
         $ts = [];
         Queue::assertPushed(SendOwnerMailJob::class, function ($job) use (&$ts) { $ts[] = $job->delay->getTimestamp(); return true; });
         sort($ts);
-        $this->assertEqualsWithDelta(60, $ts[1] - $ts[0], 1);
+        $this->assertEqualsWithDelta(120, $ts[1] - $ts[0], 1);
     }
 }
