@@ -4,7 +4,6 @@ namespace App\Http\Controllers\SmsMail;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\MailSendRequest;
-use App\Models\EmailTemplate;
 use App\Models\Maintainer;
 use App\Models\Property;
 use App\Models\PropertyUnit;
@@ -17,6 +16,7 @@ use App\Services\TenantService;
 use App\Traits\ResponseTrait;
 use Exception;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\RateLimiter;
 
 class MailController extends Controller
 {
@@ -32,7 +32,10 @@ class MailController extends Controller
 
     public function index(Request $request)
     {
-        $data['pageTitle'] = __("Mail");
+        if (auth()->user()->role != USER_ROLE_OWNER) {
+            abort(403);
+        }
+        $data['pageTitle'] = __('Email Tenants');
         $data['subMailMailActiveClass'] = 'active';
         $data['properties'] = $this->propertyService->getAll();
         $data['tenants'] = $this->tenantService->getActiveAll();
@@ -46,6 +49,17 @@ class MailController extends Controller
     public function send(MailSendRequest $request)
     {
         try {
+            // Owner-only tool (the route group is auth-only; every query below is owner-scoped).
+            if (auth()->user()->role != USER_ROLE_OWNER) {
+                abort(403);
+            }
+            // Abuse guard: owner-written mail goes out on OUR sending domain, so cap how often an
+            // owner can broadcast (deliverability/brand protection). Tunable via the setting.
+            $limiterKey = 'owner-mail:' . auth()->id();
+            $dailyLimit = (int) getOption('owner_mail_daily_limit', 10);
+            if (RateLimiter::tooManyAttempts($limiterKey, max(1, $dailyLimit))) {
+                throw new Exception(__('You have reached today\'s email limit. Please try again tomorrow.'));
+            }
             $emails = [];
             if ($request->target_audience == TARGET_AUDIENCE_PROPERTY) {
                 if (!is_null($request->property_id)) {
@@ -125,19 +139,16 @@ class MailController extends Controller
             } else {
                 throw new Exception(__(SOMETHING_WENT_WRONG));
             }
-            $message = $request->message;
-            $subject = $request->subject;
+            $emails = array_values(array_unique($emails));
+            $maxRecipients = (int) getOption('owner_mail_max_recipients', 300);
+            if (count($emails) > $maxRecipients) {
+                throw new Exception(__('Too many recipients in one send (maximum :max). Please narrow the audience.', ['max' => $maxRecipients]));
+            }
 
-
-            $template = EmailTemplate::where('owner_user_id', auth()->id())->where('category', EMAIL_TEMPLATE_CUSTOM)->where('status', ACTIVE)->first();
-            if ($template) {
-                $customizedFieldsArray = [
-                    '{{app_name}}' => getOption('app_name'),
-                ];
-                $content = getEmailTemplate($template->body, $customizedFieldsArray);
-                $sendMail = $this->mailService->sendCustomizeMail($emails, $template->subject, $content);
-            } else {
-                $sendMail = $this->mailService->sendMail($emails, $subject, $message, auth()->id());
+            // What the owner typed is what goes out — attributed to them, escaped as plain text.
+            $sendMail = MailService::sendOwnerMail($emails, (string) $request->subject, (string) $request->message, auth()->user());
+            if ($sendMail == 'success') {
+                RateLimiter::hit($limiterKey, 86400);
             }
 
 

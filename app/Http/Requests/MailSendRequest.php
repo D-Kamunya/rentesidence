@@ -25,7 +25,7 @@ class MailSendRequest extends FormRequest
     {
         return [
             'subject' => 'required|string|max:160',
-            'message' => 'required|string',
+            'message' => 'required|string|max:5000',
             'target_audience' => 'required|in:1,2,3'
         ];
     }

@@ -24,11 +24,8 @@ class TicketController extends Controller
 
     public function index()
     {
-        if (isAddonInstalled('PROTYSAAS') > 1) {
-            if (ownerCurrentPackage(auth()->user()->owner_user_id)?->ticket_support != ACTIVE) {
-                return abort(403);
-            }
-        }
+        // Core feature — never gated on the owner's subscription (a lapsed plan must not
+        // cut tenants off from maintenance tickets / notices).
         $data['pageTitle'] = __('Tickets');
         $data['tickets'] = $this->ticketService->getAllByUnitId(auth()->user()->tenant->unit_id);
         $data['topics'] = $this->ticketTopicService->getActiveAll();

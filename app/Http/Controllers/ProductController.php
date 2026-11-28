@@ -39,7 +39,7 @@ class ProductController extends Controller
 
         // Display the earnings
         $currentPlan     = $subscriptionService->getCurrentPlan();
-        $packageMarkup   = $currentPlan?->commission_markup   ?? 3.0;
+        $packageMarkup   = $currentPlan?->commission_markup   ?? (defaultFreePackage()?->commission_markup ?? 3.0); // lapsed → Free rate, as CommissionService charges
         $packageDiscount = $currentPlan?->commission_discount ?? 0.0;
 
         // Apply type filter if selected
@@ -75,7 +75,7 @@ class ProductController extends Controller
     public function create(SubscriptionService $subscriptionService)
     {
         $currentPlan     = $subscriptionService->getCurrentPlan();
-        $packageMarkup   = $currentPlan?->commission_markup   ?? 3.0;
+        $packageMarkup   = $currentPlan?->commission_markup   ?? (defaultFreePackage()?->commission_markup ?? 3.0); // lapsed → Free rate, as CommissionService charges
         $packageDiscount = $currentPlan?->commission_discount ?? 0.0;
     
         return view('owner.products.create', compact('packageMarkup', 'packageDiscount'));
@@ -123,7 +123,7 @@ class ProductController extends Controller
         $this->authorizeOwner($product);
 
         $currentPlan     = $subscriptionService->getCurrentPlan();
-        $packageMarkup   = $currentPlan?->commission_markup   ?? 3.0;
+        $packageMarkup   = $currentPlan?->commission_markup   ?? (defaultFreePackage()?->commission_markup ?? 3.0); // lapsed → Free rate, as CommissionService charges
         $packageDiscount = $currentPlan?->commission_discount ?? 0.0;
     
         return view('owner.products.edit', compact('product', 'packageMarkup', 'packageDiscount'));
