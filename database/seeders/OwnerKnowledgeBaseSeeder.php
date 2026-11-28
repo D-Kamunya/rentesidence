@@ -35,19 +35,20 @@ class OwnerKnowledgeBaseSeeder extends Seeder
         $categories = [
             'ow-start'       => ['Getting started', 'Your dashboard, the two pricing modes, and a first-week checklist.', 'ri-rocket-line', 1],
             'ow-properties'  => ['Properties & units', 'Add, edit and remove properties and the units inside them.', 'ri-building-2-line', 2],
-            'ow-tenants'     => ['Tenants', 'Add, onboard, edit, move out and import your tenants.', 'ri-group-line', 3],
-            'ow-deposits'    => ['Deposits & moving out', 'Collect a deposit, take notice to vacate, and settle up at move-out.', 'ri-logout-box-r-line', 4],
-            'ow-billing'     => ['Rent, invoices & charges', 'How rent is billed, manual invoices, receipts and expenses.', 'ri-bill-line', 5],
-            'ow-payments'    => ['Getting paid', 'How tenants pay you, your wallet, and withdrawing to M-Pesa.', 'ri-wallet-3-line', 6],
-            'ow-shop'        => ['Marketplace (My Shop)', 'Sell products to your tenants and fulfil the orders.', 'ri-store-2-line', 7],
-            'ow-financing'   => ['Financing your property', 'Fund smart infrastructure and repay from rent, at source.', 'ri-coins-line', 8],
-            'ow-screening'   => ['Tenant screening', 'Check a tenant\'s objective rental payment record before you sign.', 'ri-shield-user-line', 9],
-            'ow-agreements'  => ['Agreements & e-signing', 'Send a lease and have the tenant sign it in-portal.', 'ri-quill-pen-line', 10],
-            'ow-listings'    => ['Listings (House Hunt)', 'Advertise a vacant unit for rent or sale and take enquiries.', 'ri-home-4-line', 11],
-            'ow-maintenance' => ['Maintenance & caretakers', 'Caretakers, maintenance requests, tickets and the notice board.', 'ri-tools-line', 12],
-            'ow-sms'         => ['SMS credits & notifications', 'Buy SMS credits and understand what sends a message.', 'ri-message-2-line', 13],
-            'ow-reports'     => ['Reports', 'Earnings, occupancy, lease and tenant reports — and exporting them.', 'ri-bar-chart-box-line', 14],
-            'ow-settings'    => ['Settings, profile & subscription', 'Your profile, currency, tax, email and your plan.', 'ri-settings-3-line', 15],
+            'ow-vacancies'   => ['Vacancies & photos', 'Share your vacant units by link or QR poster, and add the photos that fill them.', 'ri-qr-code-line', 3],
+            'ow-tenants'     => ['Tenants', 'Add, onboard, edit, move out and import your tenants.', 'ri-group-line', 4],
+            'ow-deposits'    => ['Deposits & moving out', 'Collect a deposit, take notice to vacate, and settle up at move-out.', 'ri-logout-box-r-line', 5],
+            'ow-billing'     => ['Rent, invoices & charges', 'How rent is billed, manual invoices, receipts and expenses.', 'ri-bill-line', 6],
+            'ow-payments'    => ['Getting paid', 'How tenants pay you, your wallet, and withdrawing to M-Pesa.', 'ri-wallet-3-line', 7],
+            'ow-shop'        => ['Marketplace (My Shop)', 'Sell products to your tenants and fulfil the orders.', 'ri-store-2-line', 8],
+            'ow-financing'   => ['Financing your property', 'Fund smart infrastructure and repay from rent, at source.', 'ri-coins-line', 9],
+            'ow-screening'   => ['Tenant screening', 'Check a tenant\'s objective rental payment record before you sign.', 'ri-shield-user-line', 10],
+            'ow-agreements'  => ['Agreements & e-signing', 'Send a lease and have the tenant sign it in-portal.', 'ri-quill-pen-line', 11],
+            'ow-listings'    => ['Listings (House Hunt)', 'Advertise a vacant unit for rent or sale and take enquiries.', 'ri-home-4-line', 12],
+            'ow-maintenance' => ['Maintenance & caretakers', 'Caretakers, maintenance requests, tickets and the notice board.', 'ri-tools-line', 13],
+            'ow-sms'         => ['SMS credits & notifications', 'Buy SMS credits and understand what sends a message.', 'ri-message-2-line', 14],
+            'ow-reports'     => ['Reports', 'Earnings, occupancy, lease and tenant reports — and exporting them.', 'ri-bar-chart-box-line', 15],
+            'ow-settings'    => ['Settings, profile & subscription', 'Your profile, currency, tax, email and your plan.', 'ri-settings-3-line', 16],
         ];
 
         $cat = [];
@@ -74,6 +75,7 @@ class OwnerKnowledgeBaseSeeder extends Seeder
         return array_merge(
             $this->gettingStarted(),
             $this->properties(),
+            $this->vacancies(),
             $this->tenants(),
             $this->deposits(),
             $this->billing(),
@@ -151,6 +153,59 @@ class OwnerKnowledgeBaseSeeder extends Seeder
                 'All Property, Own, Lease and All Unit — what each list is',
                 'Find the right view quickly.',
                 '<h3>The four property views</h3><ul><li><strong>All Property</strong> — every building you\'ve added.</li><li><strong>Own Property</strong> — only the ones you own.</li><li><strong>Lease Property</strong> — only ones you manage on behalf of someone else.</li><li><strong>All Unit</strong> — every individual unit across all properties, and the place to manage rent.</li></ul><p>They\'re filters over the same data, so a unit you add always shows up wherever it belongs.</p>'),
+        ];
+    }
+
+    // ══════════════════════════════════════════════════════════════════════
+    // 2b · VACANCIES & PHOTOS (Share Vacancies storefront + Property Photos)
+    // ══════════════════════════════════════════════════════════════════════
+    private function vacancies(): array
+    {
+        return [
+            $this->a('ow-vacancies', 'ow-share-vacancies',
+                'Share your vacancies with a link or QR code',
+                'Every vacant unit is already a live web page. Share one link, and tenants can browse and apply on their own.',
+                '<h3>What it is</h3><p>Every vacant unit you have is <strong>already a live, shareable page</strong>. There is nothing to set up and nothing to take down. When a unit is let it disappears from the page by itself, and when it falls vacant again it reappears. Tenants see real photos, the rent and the unit details, and they can <strong>apply in a couple of minutes</strong> without calling you.</p>'
+                . '<h3>Open it</h3><p>Go to <strong>Properties → Share Vacancies</strong>.</p>'
+                . '<h3>Two kinds of link</h3><ul><li><strong>Your vacancies, all properties</strong>: one link that covers every property you manage. Use it in WhatsApp, in your social media bio or on a flyer.</li><li><strong>Per-property links</strong>: a link and QR code for each building, showing only that building\'s vacancies. This is the one to use <em>on the premises</em>, because the person scanning is standing right there.</li></ul>'
+                . '<h3>Ways to share</h3><ul><li><strong>Copy link</strong>: paste it anywhere.</li><li><strong>WhatsApp</strong>: opens WhatsApp with a ready-made message and your link.</li><li><strong>Preview</strong>: see exactly what tenants see.</li><li><strong>Poster</strong> / <strong>Print poster</strong>: a printable QR poster (see <em>Print and post your vacancies QR poster</em>).</li></ul>'
+                . '<h3>When you have no vacancies</h3><p>The page doesn\'t break. It says there\'s nothing available right now and lets visitors ask to be <strong>notified</strong> when something opens up. So your link and QR keep collecting interested tenants even when you are full.</p>'
+                . '<h3>What happens when someone applies</h3><p>You get a notification and an email, and the applicant appears under <strong>Tenants → Tenant Applications</strong>, where you approve or decline them.</p>'
+                . '<p><strong>Tip:</strong> units with real photos get far more applications. The share page flags anything missing; see <em>Add photos to your properties and units</em>.</p>'),
+
+            $this->a('ow-vacancies', 'ow-vacancy-qr-poster',
+                'Print and post your vacancies QR poster',
+                'A permanent QR poster for your gate or entrance that always shows what is available.',
+                '<h3>Why a poster</h3><p>The QR code never changes, but what it shows does: it <strong>always displays your current vacancies</strong>. Post it once and it stays up to date. You don\'t need to swap "To Let" signs or answer the same calls over and over.</p>'
+                . '<h3>Print it</h3><ol><li>Go to <strong>Properties → Share Vacancies</strong>.</li><li>Find the property and click <strong>Poster</strong>. To print one poster covering all your properties, use <strong>Print poster</strong> at the top instead.</li><li>Click <strong>Print</strong>. Print in colour if you can, on thick paper or laminated so it lasts outdoors.</li></ol>'
+                . '<h3>Where to put it</h3><ul><li>At the <strong>gate or main entrance</strong>, at eye level, where passers-by and house-hunters stop.</li><li>On the caretaker\'s office door or the notice board.</li><li>Use the <em>per-property</em> poster on a building, so people only see units in the building they are standing at.</li></ul>'
+                . '<h3>How tenants use it</h3><p>They open their phone camera, point it at the code and tap the link. No app is needed. They see the available units with photos and can apply on the spot.</p>'),
+
+            $this->a('ow-vacancies', 'ow-what-do-you-have',
+                'Someone asked "what do you have available?" Here\'s what to send',
+                'The quickest way to answer a vacancy enquiry: one link instead of a long call or a pile of photos.',
+                '<h3>Answer with your link</h3><ol><li>Go to <strong>Properties → Share Vacancies</strong>.</li><li>If they want <em>anything you have</em>, use the <strong>all properties</strong> link. If they asked about a <em>specific building</em>, use that property\'s link.</li><li>Tap <strong>WhatsApp</strong> to send it straight away, or <strong>Copy link</strong> to paste it into an SMS, email or social media message.</li></ol>'
+                . '<h3>Why this beats sending photos</h3><ul><li>They see <strong>every</strong> available unit with photos, rent and details, all in one place.</li><li>It is always current, so you never send a unit that has already been let.</li><li>They can <strong>apply themselves</strong>, and the application arrives in <strong>Tenants → Tenant Applications</strong> ready for you to review.</li></ul>'
+                . '<h3>In person</h3><p>If they are standing at the property, point them to the QR poster at the entrance, or show the code from your phone (open the property\'s <strong>Preview</strong>) and let them scan it.</p>'
+                . '<h3>Save it for later</h3><p>Keep your all-properties link handy, for example pinned in WhatsApp or saved as a quick reply, so you can answer enquiries in seconds.</p>'),
+
+            $this->a('ow-vacancies', 'ow-property-photos',
+                'Add photos to your properties and units',
+                'Use the Property Photos page to see what is missing and snap photos straight from your phone.',
+                '<h3>Why photos matter</h3><p>Listings with real photos get far more applications, and real photos prevent "this isn\'t the unit I saw" disputes. Your photos are used on your vacancies page, on House Hunt and in your share links.</p>'
+                . '<h3>See what is missing</h3><p>Go to <strong>Properties → Property Photos</strong>. Each property shows how complete its photos are, and properties that need attention are listed first. Click a property to open its photo manager.</p>'
+                . '<h3>Two kinds of photo</h3><ul><li><strong>Building photo</strong>: one clear exterior shot of the whole building (or the entrance or common area). It is the cover image for all of that property\'s vacancies. Use <strong>Add building photo</strong>, or <strong>Replace building photo</strong> to change it.</li><li><strong>Unit photos</strong>: interior photos of each unit, such as the living room, bedrooms, kitchen and bathroom. Vacant units without photos are shown first. Use <strong>Add unit photos</strong>, or <strong>Add more photos</strong> to add to them.</li></ul>'
+                . '<h3>Shoot from your phone</h3><p>On your phone you can take the photo right there with the camera, or pick one from your gallery. Photos <strong>save automatically</strong> as you add them and are resized for you, so large phone photos upload quickly and load fast for tenants.</p>'
+                . '<h3>Remove a photo</h3><p>Click <strong>Remove</strong> on a photo and confirm. This permanently deletes it from the listing.</p>'
+                . '<p><strong>Tip:</strong> natural daylight, a tidy room and one photo per room work better than many dark ones.</p>'),
+
+            $this->a('ow-vacancies', 'ow-photo-rooms-notes',
+                'Label photos by room and add a short note',
+                'Tag each photo with its room so tenants know what they are looking at, and add a short note to any photo.',
+                '<h3>Snap a room</h3><p>In a unit\'s photo section, the <strong>Snap a room</strong> chips list the rooms that unit has, based on its bedrooms, bathrooms and kitchens (a 2-bedroom unit shows <em>Bedroom 1</em> and <em>Bedroom 2</em>). Tap a chip, take the photo, and it is labelled with that room automatically. A chip turns <strong>green with a tick</strong> once that room has a photo, so you can see at a glance what is left.</p>'
+                . '<h3>Re-label a photo</h3><p>Every photo has a room dropdown (<strong>Tag the room</strong>). Use it to set, change or clear the room on any photo, including ones you uploaded in bulk earlier. You don\'t need to delete and re-take anything.</p>'
+                . '<h3>Add a note</h3><p>Under each photo there is an <strong>Add a note…</strong> box for a short caption such as "new tiles" or "view from balcony". It saves on its own. Tenants see the room and your note when they open the photo, for example <em>Kitchen · new tiles</em>.</p>'
+                . '<p>Room tags and notes are optional. You can still just snap and go. They simply make your listing clearer and more trustworthy.</p>'),
         ];
     }
 
