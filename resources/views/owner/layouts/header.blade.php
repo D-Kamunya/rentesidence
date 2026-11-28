@@ -98,7 +98,7 @@
                                     <span class="subscription-banner__subtitle">{{ __('Choose a plan to unlock all features') }}</span>
                                 @elseif($state === 'expired')
                                     <span class="subscription-banner__title">{{ __('Subscription Expired') }}</span>
-                                    <span class="subscription-banner__subtitle">{{ __('Your access has been limited. Renew now.') }}</span>
+                                    <span class="subscription-banner__subtitle">{{ __('Renew to restore your plan’s rates and limits.') }}</span>
                                 @elseif($state === 'expiring')
                                     <span class="subscription-banner__title">{{ __('Subscription Expiring Soon') }}</span>
                                     <div class="subscription-banner__countdown">
@@ -392,6 +392,11 @@
         box-shadow: 0 4px 12px rgba(24, 95, 165, 0.18);
         color: #ffffff;
     }
+    /* Pin via the ID — the global a:hover rule outranks class selectors and would turn this text
+       blue (invisible on the blue "none" button). */
+    #subscription-banner .subscription-banner__action,
+    #subscription-banner .subscription-banner__action:hover,
+    #subscription-banner .subscription-banner__action:focus { color: #ffffff; }
 
     .subscription-banner__action:active {
         transform: translateY(0);
@@ -451,13 +456,14 @@
     .subscription-banner__progress-bar--critical { background: var(--accent); animation: progressPulse 1.5s infinite; }
 
     /* ── State tokens (grey · pending/amber · overdue/red) ─────── */
-    .subscription-banner--none       { --accent: #6b7280; --tint: #f3f4f6; }
+    .subscription-banner--none       { --accent: #185FA5; --tint: #E6F0FA; } /* brand blue — a call to action, not grey */
     .subscription-banner--expiring   { --accent: #854F0B; --tint: #FAEEDA; }
     .subscription-banner--infra_due  { --accent: #854F0B; --tint: #FAEEDA; }
     .subscription-banner--expired    { --accent: #A32D2D; --tint: #FCEBEB; }
     .subscription-banner--restricted { --accent: #A32D2D; --tint: #FCEBEB; }
 
     /* Urgent states keep a subtle icon pulse to draw the eye. */
+    .subscription-banner--none .subscription-banner__icon-wrapper,
     .subscription-banner--expired .subscription-banner__icon-wrapper,
     .subscription-banner--restricted .subscription-banner__icon-wrapper {
         animation: iconPulse 2s infinite;
@@ -494,7 +500,7 @@
         box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
     }
 
-    .subscription-alert-toggle--none       { background: #6b7280; }
+    .subscription-alert-toggle--none       { background: #185FA5; }
     .subscription-alert-toggle--expiring   { background: #854F0B; }
     .subscription-alert-toggle--infra_due  { background: #854F0B; }
     .subscription-alert-toggle--expired    { background: #A32D2D; }
