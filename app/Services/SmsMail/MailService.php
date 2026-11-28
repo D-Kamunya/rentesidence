@@ -109,10 +109,11 @@ class MailService
         ];
 
         // PACED like Admin → Affiliates → Outreach: one queued job per recipient, spaced so ALL owner
-        // mail combined stays under owner_mail_send_per_hour (default = outreach's 100/hour). The pace
-        // is one shared slot clock across every owner, so simultaneous sends queue behind each other
-        // instead of bursting past the host's hourly cap.
-        $perHour = max(1, (int) getOption('owner_mail_send_per_hour', \App\Models\OutreachCampaign::DEFAULT_SEND_PER_HOUR));
+        // mail combined stays under owner_mail_send_per_hour (default 60/hour). The pace is one shared
+        // slot clock across every owner, so simultaneous sends queue behind each other instead of
+        // bursting past the host's hourly cap. Budget: the host cap (~200/hour) is shared by ALL mail
+        // from the domain — outreach (100) + owner mail (60) leaves ~40/hour for receipts/invoices.
+        $perHour = max(1, (int) getOption('owner_mail_send_per_hour', 60));
         $spacing = 3600 / $perHour;
         $lastAt  = now();
         \Illuminate\Support\Facades\Cache::lock('owner-mail:pace', 10)->block(5, function () use ($emails, $details, $owner, $plainMessage, $spacing, &$lastAt) {
