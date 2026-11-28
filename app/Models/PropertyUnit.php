@@ -28,6 +28,12 @@ class PropertyUnit extends Model
         return $this->hasOne(Tenant::class, 'unit_id', 'id')->where('status', TENANT_STATUS_ACTIVE);
     }
 
+    /** An approved applicant holding this unit while they sign — renders it "Reserved". */
+    public function holdingApplication(): HasOne
+    {
+        return $this->hasOne(HouseHuntApplication::class, 'property_unit_id', 'id')->holdingUnit();
+    }
+
     public function images()
     {
         return $this->hasMany(PropertyUnitImage::class, 'unit_id');

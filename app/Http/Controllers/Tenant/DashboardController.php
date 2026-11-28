@@ -35,6 +35,15 @@ class DashboardController extends Controller
         // Nudge the tenant to complete their own job/age/household — PII best authored by them, and
         // the data that gives the Global Tenant ID its value (an owner's guess would pollute it).
         // Only while the tenancy is live (an ended one shouldn't be asked to fill a profile).
+        // Approved-from-application tenancy still a DRAFT → the agreement they must sign to move in.
+        $data['moveInAgreement'] = null;
+        if ((int) $tenantUser->status === TENANT_STATUS_DRAFT) {
+            $data['moveInAgreement'] = \App\Models\Agreement::where('tenant_user_id', auth()->id())
+                ->whereIn('status', [\App\Models\Agreement::STATUS_SENT, \App\Models\Agreement::STATUS_VIEWED])
+                ->whereIn('id', \App\Models\HouseHuntApplication::where('tenant_id', $tenantUser->id)->select('agreement_id'))
+                ->latest('id')->first();
+        }
+
         $data['profileIncomplete'] = ! $data['tenancyEnded']
             && (empty($tenantUser->job) || empty($tenantUser->age) || empty($tenantUser->family_member));
         $data['invoices'] = Invoice::where('tenant_id', $tenantUser->id)

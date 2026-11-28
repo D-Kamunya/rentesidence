@@ -205,6 +205,10 @@ Route::group(['prefix' => 'owner', 'as' => 'owner.', 'middleware' => ['auth', 'o
     ->group(function () {
         Route::get('/',        'index')   ->name('index');
         Route::post('/assign', 'assign')  ->name('assign');
+        Route::post('/{id}/screen', 'screen')          ->name('screen');
+        Route::post('/{id}/activate', 'activate')      ->name('activate');
+        Route::post('/{id}/resend', 'resend')          ->name('resend');
+        Route::post('/{id}/extend-hold', 'extendHold') ->name('extend-hold');
         Route::delete('/{id}', 'destroy') ->name('destroy');
     });
 

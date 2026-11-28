@@ -217,6 +217,30 @@ select.ta-form-control {
 .ta-optional-section { display: none; }
 .ta-optional-section.open { display: block; }
 
+/* ── Screening + agreement pipeline blocks ──────────────────────────── */
+.ta-badge-awaiting { background: var(--blue-light); color: var(--blue); border: 0.5px solid var(--blue-border); }
+.ta-pipe {
+    border: 0.5px solid var(--gray-200); border-radius: 9px; padding: 10px 12px;
+    background: var(--gray-50); font-size: 12px; color: var(--gray-700); margin-top: 6px;
+}
+.ta-pipe-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ta-pipe .ta-btn { width: auto; }
+.ta-score {
+    display: inline-flex; align-items: center; justify-content: center; min-width: 38px; height: 26px;
+    padding: 0 8px; border-radius: 7px; font-weight: 700; font-size: 13px;
+    background: var(--blue-light); color: var(--blue); border: 0.5px solid var(--blue-border);
+}
+.ta-muted { color: var(--gray-500); font-size: 11.5px; }
+.ta-pipe-warn { background: var(--amber-light); border-color: var(--amber-border); color: var(--amber); }
+.ta-pipe-bad  { background: var(--red-light); border-color: var(--red-border); color: var(--red); }
+.ta-check {
+    display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 9px;
+    border: 0.5px solid var(--blue-border); background: var(--blue-ghost); margin-bottom: 16px; cursor: pointer;
+}
+.ta-check input { margin-top: 3px; accent-color: var(--blue); }
+.ta-check strong { display: block; font-size: 13px; color: var(--gray-900); }
+.ta-check span { font-size: 12px; color: var(--gray-500); }
+
 /* ── Responsive ─────────────────────────────────────────────────────── */
 @media (max-width: 768px) {
     .ta-summary-strip  { flex-direction: column; }
@@ -241,8 +265,12 @@ select.ta-form-control {
                     <div class="col-12">
                         <div class="page-title-box d-sm-flex align-items-center justify-content-between border-bottom mb-20">
                             <div class="page-title-left">
+                                @php $awaitingCount = $applications->where('status', HOUSE_HUNT_APPLICATION_AWAITING_SIGNATURE)->count(); @endphp
                                 <h3 class="mb-sm-0">{{ __('Tenant Applications') }}
-                                    <span style="display:inline-flex;align-items:center;font-size:12px;font-weight:600;color:var(--amber);background:var(--amber-light);border:0.5px solid var(--amber-border);border-radius:99px;padding:2px 10px;margin-left:8px;vertical-align:middle;">{{ $applications->count() }} {{ __('pending') }}</span>
+                                    <span style="display:inline-flex;align-items:center;font-size:12px;font-weight:600;color:var(--amber);background:var(--amber-light);border:0.5px solid var(--amber-border);border-radius:99px;padding:2px 10px;margin-left:8px;vertical-align:middle;">{{ $applications->count() - $awaitingCount }} {{ __('pending') }}</span>
+                                    @if($awaitingCount)
+                                    <span style="display:inline-flex;align-items:center;font-size:12px;font-weight:600;color:var(--blue);background:var(--blue-light);border:0.5px solid var(--blue-border);border-radius:99px;padding:2px 10px;margin-left:4px;vertical-align:middle;">{{ $awaitingCount }} {{ __('awaiting signature') }}</span>
+                                    @endif
                                 </h3>
                             </div>
                             <div class="page-title-right">
@@ -268,6 +296,9 @@ select.ta-form-control {
                             $unit     = $app->propertyUnit;
                             $property = $unit?->property;
                             $initials = strtoupper(substr($app->first_name, 0, 1) . substr($app->last_name, 0, 1));
+                            $awaiting = $app->isAwaitingSignature();
+                            $agr      = $app->agreement;
+                            $lookup   = $app->screened_at ? $app->screeningLookup : null;
                         @endphp
 
                         <div class="col-12 col-md-6 col-xl-4 ta-card-col">
@@ -280,10 +311,17 @@ select.ta-form-control {
                                         <p class="ta-applicant-name">{{ $app->first_name }} {{ $app->last_name }}</p>
                                         <p class="ta-applicant-meta">{{ $app->email }}</p>
                                     </div>
+                                    @if($awaiting)
+                                    <span class="ta-badge ta-badge-awaiting">
+                                        <span style="width:5px;height:5px;border-radius:50%;display:inline-block;background:var(--blue)"></span>
+                                        {{ __('Awaiting signature') }}
+                                    </span>
+                                    @else
                                     <span class="ta-badge ta-badge-pending">
                                         <span style="width:5px;height:5px;border-radius:50%;display:inline-block;background:var(--amber)"></span>
                                         {{ __('Pending') }}
                                     </span>
+                                    @endif
                                 </div>
 
                                 {{-- Card Body --}}
@@ -327,24 +365,122 @@ select.ta-form-control {
                                         <span class="ta-rent-pill">KES {{ number_format($unit?->general_rent ?? 0) }} / {{ __('mo') }}</span>
                                     </div>
 
+                                    {{-- Address is optional on the apply form — only show what was given. --}}
+                                    @php $loc = collect([$app->permanent_city_id, $app->permanent_state_id, $app->permanent_country_id])->filter()->implode(', '); @endphp
+                                    @if($app->permanent_address || $loc || $app->permanent_zip_code)
                                     <div class="ta-section-label" style="margin-top:12px">{{ __('Address') }}</div>
+                                    @if($app->permanent_address)
                                     <div class="ta-info-row">
                                         <span class="ta-info-label">{{ __('Street') }}</span>
                                         <span class="ta-info-value">{{ $app->permanent_address }}</span>
                                     </div>
+                                    @endif
+                                    @if($loc)
                                     <div class="ta-info-row">
                                         <span class="ta-info-label">{{ __('Location') }}</span>
-                                        <span class="ta-info-value">{{ $app->permanent_city_id }}, {{ $app->permanent_state_id }}, {{ $app->permanent_country_id }}</span>
+                                        <span class="ta-info-value">{{ $loc }}</span>
                                     </div>
+                                    @endif
+                                    @if($app->permanent_zip_code)
                                     <div class="ta-info-row">
                                         <span class="ta-info-label">{{ __('ZIP') }}</span>
                                         <span class="ta-info-value mono">{{ $app->permanent_zip_code }}</span>
                                     </div>
+                                    @endif
+                                    @endif
+
+                                    {{-- ── Screening (owner-clicked, metered, cached) ── --}}
+                                    <div class="ta-section-label" style="margin-top:12px">{{ __('Screening') }}</div>
+                                    <div class="ta-pipe" id="screenBox{{ $app->id }}">
+                                        @if($lookup && $lookup->billed_as !== 'none')
+                                            <div class="ta-pipe-row">
+                                                <span class="ta-score">{{ $lookup->score_grade ?: $lookup->score }}</span>
+                                                <div>
+                                                    <strong>{{ __('Rental score') }} {{ $lookup->score }}</strong>
+                                                    @if($lookup->score_band) · {{ ucfirst($lookup->score_band) }} @endif
+                                                    <div class="ta-muted">
+                                                        {{ $lookup->was_thin_file ? __('Thin file — little history yet, weigh accordingly.') : __('Based on recorded rent-payment history.') }}
+                                                        · {{ __('screened') }} {{ $app->screened_at->format('d M Y') }}
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        @elseif($lookup)
+                                            <div class="ta-muted">{{ __('No rental record on Centresidence for this phone (not charged). A new renter is not a bad renter.') }} · {{ $app->screened_at->format('d M Y') }}</div>
+                                        @else
+                                            <div class="ta-pipe-row">
+                                                <button type="button" class="ta-btn ta-btn-ghost ta-btn-sm"
+                                                        onclick="taScreen({{ $app->id }}, this)">
+                                                    <span class="iconify" data-icon="ri:shield-user-line"></span>{{ __('Screen applicant') }}
+                                                </button>
+                                                <span class="ta-muted">{{ __('Uses one screening (only charged if a record is found).') }}</span>
+                                            </div>
+                                        @endif
+                                    </div>
+
+                                    {{-- ── Agreement / hold status (awaiting signature) ── --}}
+                                    @if($awaiting)
+                                        @php
+                                            $holdLive  = $app->holdIsLive();
+                                            $declined  = $agr && $agr->status === \App\Models\Agreement::STATUS_DECLINED;
+                                            $signed    = $agr && $agr->isSigned();
+                                        @endphp
+                                        <div class="ta-section-label" style="margin-top:12px">{{ __('Agreement') }}</div>
+                                        <div class="ta-pipe {{ $declined || $signed ? 'ta-pipe-bad' : (! $holdLive ? 'ta-pipe-warn' : '') }}">
+                                            @if($signed)
+                                                <strong>{{ __('Signed, but the tenancy could not activate') }}</strong>
+                                                <div>{{ __('The unit may have been taken after the hold lapsed. Activate if it is free, or drop.') }}</div>
+                                            @elseif($declined)
+                                                <strong>{{ __('Declined by the applicant') }}</strong>
+                                                @if($agr->decline_reason)<div>“{{ $agr->decline_reason }}”</div>@endif
+                                                <div class="ta-muted">{{ __('Resend a fresh agreement, or drop the application.') }}</div>
+                                            @else
+                                                <strong>{{ $agr ? ucfirst($agr->status) : __('Sent') }}</strong>
+                                                — {{ $agr?->title }}
+                                                <div class="ta-muted">{{ __('Activates automatically when they sign.') }}</div>
+                                            @endif
+                                            <div class="ta-muted" style="margin-top:4px">
+                                                @if($holdLive)
+                                                    {{ __('Unit reserved until') }} <strong>{{ $app->hold_expires_at->format('d M Y') }}</strong>
+                                                @else
+                                                    {{ __('Hold lapsed — the unit is listed again and can take new applications.') }}
+                                                @endif
+                                            </div>
+                                            @if($agr)
+                                                <a href="{{ route('owner.agreement.show', $agr->id) }}" class="ta-muted" style="text-decoration:underline">{{ __('View agreement & audit trail') }}</a>
+                                            @endif
+                                        </div>
+                                    @endif
 
                                 </div>{{-- /.ta-card-body --}}
 
                                 {{-- Card Footer --}}
                                 <div class="ta-card-footer">
+                                    @if($awaiting)
+                                        <button type="button" class="ta-btn ta-btn-primary"
+                                                onclick="taAction(@js(route('owner.tenant.applications.activate', $app->id)), {
+                                                    title: @js(__('Activate tenancy now?')),
+                                                    message: @js(__('Use this if the agreement was signed another way (e.g. on paper). The tenant becomes active and rent automation starts.')),
+                                                    confirmText: @js(__('Activate now'))
+                                                }, true)">
+                                            {{ __('Activate now') }}
+                                        </button>
+                                        <div style="display:flex;gap:8px">
+                                            <button type="button" class="ta-btn ta-btn-ghost"
+                                                    onclick="taAction(@js(route('owner.tenant.applications.resend', $app->id)), {
+                                                        title: @js(__('Send a fresh agreement?')),
+                                                        message: @js(__('A new agreement is sent (it counts toward your agreement allowance) and the unit hold is renewed.')),
+                                                        confirmText: @js(__('Resend'))
+                                                    })">
+                                                {{ __('Resend agreement') }}
+                                            </button>
+                                            @if(! $app->holdIsLive())
+                                            <button type="button" class="ta-btn ta-btn-ghost"
+                                                    onclick="taAction(@js(route('owner.tenant.applications.extend-hold', $app->id)), null)">
+                                                {{ __('Re-reserve unit') }}
+                                            </button>
+                                            @endif
+                                        </div>
+                                    @else
                                     {{-- Assign → opens assign modal --}}
                                     <button type="button"
                                             class="ta-btn ta-btn-primary"
@@ -353,8 +489,9 @@ select.ta-form-control {
                                         <svg width="13" height="13" viewBox="0 0 13 13" fill="none" aria-hidden="true">
                                             <path d="M2 6.5L5.5 10L11 3" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
                                         </svg>
-                                        {{ __('Assign as Tenant') }}
+                                        {{ __('Approve & Assign') }}
                                     </button>
+                                    @endif
 
                                     {{-- Reject + Delete --}}
                                     <button type="button"
@@ -364,7 +501,7 @@ select.ta-form-control {
                                         <svg width="13" height="13" viewBox="0 0 13 13" fill="none" aria-hidden="true">
                                             <path d="M3 3l7 7M10 3l-7 7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
                                         </svg>
-                                        {{ __('Reject & Remove') }}
+                                        {{ $awaiting ? __('Drop application') : __('Reject & Remove') }}
                                     </button>
                                 </div>
 
@@ -412,6 +549,29 @@ select.ta-form-control {
                                                     &nbsp;|&nbsp; KES {{ number_format($unit?->general_rent ?? 0) }} / {{ __('mo') }}
                                                 </span>
                                             </div>
+
+                                            {{-- Agreement gate (default ON) — the tenancy stays a draft until they sign. --}}
+                                            @if($agreementsAvailable)
+                                            <label class="ta-check">
+                                                <input type="hidden" name="require_agreement" value="0">
+                                                <input type="checkbox" name="require_agreement" value="1" checked
+                                                       onchange="taToggleAgreement({{ $app->id }}, this.checked)">
+                                                <div>
+                                                    <strong>{{ __('Require a signed agreement before move-in') }}</strong>
+                                                    <span>{{ __('We e-mail/SMS them the agreement to sign. The unit is reserved for :days days and the tenancy activates the moment they sign — no rent is billed before then.', ['days' => $holdDays]) }}</span>
+                                                </div>
+                                            </label>
+                                            @if($templates->count() > 1)
+                                            <div class="ta-form-group" id="tplWrap{{ $app->id }}">
+                                                <label class="ta-form-label">{{ __('Agreement template') }}</label>
+                                                <select class="ta-form-control" name="agreement_template_id">
+                                                    @foreach($templates as $tpl)
+                                                        <option value="{{ $tpl->id }}">{{ $tpl->name }}{{ $tpl->is_default ? ' (' . __('default') . ')' : '' }}</option>
+                                                    @endforeach
+                                                </select>
+                                            </div>
+                                            @endif
+                                            @endif
 
                                             {{-- Unit (pre-filled, owner can change if needed) --}}
                                             <div class="ta-form-group">
@@ -551,7 +711,7 @@ select.ta-form-control {
                                                 <svg width="13" height="13" viewBox="0 0 13 13" fill="none" aria-hidden="true">
                                                     <path d="M2 6.5L5.5 10L11 3" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
                                                 </svg>
-                                                {{ __('Confirm & Assign Tenant') }}
+                                                <span id="assignLabel{{ $app->id }}">{{ $agreementsAvailable ? __('Approve & Send Agreement') : __('Confirm & Assign Tenant') }}</span>
                                             </button>
                                             <button type="button" class="ta-btn ta-btn-ghost" data-bs-dismiss="modal" style="width:auto;padding:8px 20px">
                                                 {{ __('Cancel') }}
@@ -583,6 +743,11 @@ select.ta-form-control {
                                             <strong>{{ $app->first_name }} {{ $app->last_name }}</strong>
                                             {{ __('of the rejection and permanently remove their application. This cannot be undone.') }}
                                         </p>
+                                        @if($awaiting)
+                                        <p style="font-size:12px;color:var(--gray-500);margin:10px 0 0;line-height:1.5">
+                                            {{ __('Their unsigned agreement is cancelled, the draft tenancy is discarded and the unit is released.') }}
+                                        </p>
+                                        @endif
                                     </div>
                                     <div class="modal-footer">
                                         <form action="{{ route('owner.tenant.applications.destroy', $app->id) }}"
@@ -633,12 +798,74 @@ select.ta-form-control {
     function applicationAssigned(response) {
         if (response && response.status === true) {
             toastr.success(response.message);
+            // Agreement path: stays here as "Awaiting signature" — no move-in invoice until they sign.
+            if (response.data && response.data.awaiting) {
+                setTimeout(function () { window.location.reload(); }, 700);
+                return;
+            }
             var base = @json(route('owner.tenant.index'));
             var tid  = response.data && response.data.tenant_id ? response.data.tenant_id : null;
             window.location.href = tid ? (base + '?first_invoice=' + tid) : base;
         } else {
             commonHandler(response);
         }
+    }
+
+    var TA_CSRF = @json(csrf_token());
+    var TA_LABELS = {
+        sign:   @json(__('Approve & Send Agreement')),
+        direct: @json(__('Confirm & Assign Tenant'))
+    };
+
+    function taToggleAgreement(id, on) {
+        var l = document.getElementById('assignLabel' + id);
+        if (l) l.textContent = on ? TA_LABELS.sign : TA_LABELS.direct;
+        var t = document.getElementById('tplWrap' + id);
+        if (t) t.style.display = on ? '' : 'none';
+    }
+
+    function taPost(url) {
+        return fetch(url, {
+            method: 'POST',
+            headers: { 'X-CSRF-TOKEN': TA_CSRF, 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+        }).then(function (r) { return r.json(); });
+    }
+
+    // Generic pipeline action (activate / resend / re-reserve), optionally behind the CS confirm.
+    function taAction(url, confirmOpts, toTenants) {
+        var go = function () {
+            taPost(url).then(function (res) {
+                if (res.status) {
+                    toastr.success(res.message);
+                    var tid = res.data && res.data.tenant_id;
+                    setTimeout(function () {
+                        window.location.href = (toTenants && tid)
+                            ? (@json(route('owner.tenant.index')) + '?first_invoice=' + tid)
+                            : window.location.href;
+                    }, 600);
+                } else {
+                    toastr.error(res.message || @json(__('Something went wrong.')));
+                }
+            }).catch(function () { toastr.error(@json(__('Something went wrong.'))); });
+        };
+        if (!confirmOpts) return go();
+        csConfirm(confirmOpts).then(function (ok) { if (ok) go(); });
+    }
+
+    function taScreen(id, btn) {
+        csConfirm({
+            title: @json(__('Screen this applicant?')),
+            message: @json(__('Looks up their rental-payment record by phone. Uses one screening from your allowance — only if a record is found.')),
+            confirmText: @json(__('Screen'))
+        }).then(function (ok) {
+            if (!ok) return;
+            btn.disabled = true;
+            taPost(@json(route('owner.tenant.applications.screen', ['id' => '__ID__'])).replace('__ID__', id)).then(function (res) {
+                if (!res.status) { btn.disabled = false; toastr.error(res.message); return; }
+                toastr.success(res.message);
+                window.location.reload();
+            }).catch(function () { btn.disabled = false; toastr.error(@json(__('Something went wrong.'))); });
+        });
     }
 </script>
 <script>
@@ -657,6 +884,10 @@ document.addEventListener('DOMContentLoaded', function () {
         modalEl.addEventListener('hidden.bs.modal', function () {
             var form = modalEl.querySelector('form');
             if (form) form.reset();
+            // Re-sync the agreement checkbox's label/template picker with its reset state.
+            modalEl.querySelectorAll('input[type=checkbox][name=require_agreement]').forEach(function (cb) {
+                cb.dispatchEvent(new Event('change'));
+            });
             // Also close any open optional sections inside this modal
             modalEl.querySelectorAll('.ta-optional-section').forEach(function (s) {
                 s.classList.remove('open');
