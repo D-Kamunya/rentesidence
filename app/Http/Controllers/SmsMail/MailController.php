@@ -149,6 +149,9 @@ class MailController extends Controller
             $sendMail = MailService::sendOwnerMail($emails, (string) $request->subject, (string) $request->message, auth()->user());
             if ($sendMail == 'success') {
                 RateLimiter::hit($limiterKey, 86400);
+                $eta = MailService::$lastOwnerMailEta;
+                $mins = $eta ? max(1, (int) ceil(now()->diffInSeconds($eta, false) / 60)) : 1;
+                return $this->success([], __('Queued :n email(s). They go out gradually to protect delivery — all sent within about :m minute(s). Each one appears in the history below once delivered.', ['n' => count($emails), 'm' => $mins]));
             }
 
 
