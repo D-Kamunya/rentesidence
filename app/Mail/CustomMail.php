@@ -3,10 +3,7 @@
 namespace App\Mail;
 
 use Illuminate\Bus\Queueable;
-use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Mail\Mailable;
-use Illuminate\Mail\Mailables\Content;
-use Illuminate\Mail\Mailables\Envelope;
 use Illuminate\Queue\SerializesModels;
 
 class CustomMail extends Mailable
@@ -15,9 +12,11 @@ class CustomMail extends Mailable
     public $content, $subject;
 
     /**
-     * Create a new message instance.
-     *
-     * @return void
+     * $content['subject'], $content['message'] (HTML).
+     * Optional $content['sender'] = ['name' => …, 'email' => …] — set ONLY for mail an owner
+     * writes themselves (the manual "Email tenants" tool). It attributes the message to the
+     * owner: From reads "<Owner> via <App>", Reply-To goes to the owner, and the body carries
+     * an authorship footer — so the platform is never presented as the author.
      */
     public function __construct($content)
     {
@@ -25,15 +24,23 @@ class CustomMail extends Mailable
         $this->subject = $content['subject'];
     }
 
-    /**
-     * Get the message content definition.
-     *
-     * @return \Illuminate\Mail\Mailables\Content
-     */
     public function build()
     {
-        return $this->view('mail.custom')
+        $mail = $this->view('mail.custom')
             ->subject($this->subject)
             ->with('content', $this->content);
+
+        $sender = $this->content['sender'] ?? null;
+        if (!empty($sender['name'])) {
+            $app = getOption('app_name') ?: 'Centresidence';
+            // Keep OUR address as the envelope sender (SPF/DKIM stay valid); only the display
+            // name names the owner. Reply-To routes replies to the owner, not our inbox.
+            $mail->from(config('mail.from.address'), $sender['name'] . ' via ' . $app);
+            if (!empty($sender['email']) && filter_var($sender['email'], FILTER_VALIDATE_EMAIL)) {
+                $mail->replyTo($sender['email'], $sender['name']);
+            }
+        }
+
+        return $mail;
     }
 }

@@ -82,6 +82,45 @@ class MailService
         }
     }
 
+    /**
+     * Owner-written mail (the manual "Email tenants" tool). Same delivery + history as sendMail,
+     * but attributed to the owner (From display name, Reply-To, authorship footer — see
+     * CustomMail) and with the owner's text ESCAPED: it is plain text, never HTML, so an owner
+     * can't inject links/markup that would go out under our brand.
+     */
+    public static function sendOwnerMail(array $emails, string $subject, string $plainMessage, \App\Models\User $owner)
+    {
+        if (!(config('mail.status') == 1 && config('mail.mailers.smtp.username'))) {
+            return __('Smtp setting not enabled');
+        }
+        $emails = array_values(array_unique(array_filter($emails)));
+        if (!count($emails)) {
+            return __('No email found');
+        }
+
+        $name = trim(($owner->first_name ?? '') . ' ' . ($owner->last_name ?? '')) ?: __('Your landlord');
+        $details = [
+            'subject' => $subject,
+            'message' => nl2br(e($plainMessage)),
+            'sender'  => ['name' => $name, 'email' => $owner->email, 'ref' => 'O' . $owner->id . '-' . now()->format('YmdHi')],
+        ];
+
+        foreach ($emails as $email) {
+            try {
+                if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                    throw new Exception('Email ' . $email . ' is not valid');
+                }
+                Mail::to($email)->send(new CustomMail($details));
+                Log::channel('sms-mail')->info('owner-mail owner:' . $owner->id . ' email:' . $email . ' subject:' . $subject);
+                self::historyStore($owner->id, $email, $subject, $plainMessage, SMS_STATUS_DELIVERED);
+            } catch (Exception $e) {
+                Log::channel('sms-mail')->info($e->getMessage());
+                self::historyStore($owner->id, $email, $subject, $plainMessage, SMS_STATUS_FAILED, $e->getMessage());
+            }
+        }
+        return 'success';
+    }
+
     public static function sendSignUpMail($emails = [], $subject = null, $message = null, $ownerUserId = null, $password = null)
     {
         if (config('mail.status') == 1 && config('mail.mailers.smtp.username')) {

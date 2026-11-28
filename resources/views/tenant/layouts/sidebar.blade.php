@@ -59,7 +59,7 @@
                         </a>
                     </li>
                 @endif
-                @if (ownerCurrentPackage(auth()->user()->owner_user_id)?->ticket_support == ACTIVE || isAddonInstalled('PROTYSAAS') < 1)
+                @if (true) {{-- tickets are core; never gated on the owner's plan --}}
                     <li class="{{ @$navTicketMMActiveClass }}">
                         <a href="{{ route('tenant.ticket.index') }}" data-tour="tenant-tickets" class="{{ @$navTicketActiveClass }}">
                             <i class="ri-bookmark-2-line"></i>

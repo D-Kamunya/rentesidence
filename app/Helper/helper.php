@@ -1643,6 +1643,77 @@ if (!function_exists('ownerCurrentPackage')) {
     }
 }
 
+if (!function_exists('ownerUnitCount')) {
+    function ownerUnitCount($userId): int
+    {
+        return PropertyUnit::whereIn('property_id', Property::where('owner_user_id', $userId)->select('id'))->count();
+    }
+}
+
+if (!function_exists('freeTierUnitCap')) {
+    /**
+     * The Free plan's unit cap, read LIVE from the Free package (admin-editable) — never hard-coded,
+     * so changing Free's max_unit (e.g. 30 → 25) shifts who qualifies for Free terms with no code
+     * change. null = no Free plan configured; PHP_INT_MAX = Free is unlimited (-1).
+     */
+    function freeTierUnitCap(): ?int
+    {
+        $free = defaultFreePackage();
+        if (!$free) {
+            return null;
+        }
+        return ((int) $free->max_unit === -1) ? PHP_INT_MAX : (int) $free->max_unit;
+    }
+}
+
+if (!function_exists('effectiveOwnerPackage')) {
+    /**
+     * The terms an owner actually operates under.
+     *  - Active, unexpired plan → that plan (same as ownerCurrentPackage).
+     *  - No live plan (e.g. a paid plan lapsed) AND within the Free unit cap → FREE terms, as an
+     *    UNSAVED OwnerPackage built from the Free package. They qualify for Free anyway, so lapsing
+     *    must not leave them worse off than an owner who never paid.
+     *  - No live plan and ABOVE the Free cap → null (unchanged: limits stay off until they renew).
+     *    Closes the "pay one month, add 80 units, then ride free" loophole.
+     * Deliberately NOT a demotion: the expired paid record is untouched, so renewal prompts and
+     * overdue-subscription reminders keep working.
+     */
+    function effectiveOwnerPackage($userId)
+    {
+        $current = ownerCurrentPackage($userId);
+        if ($current) {
+            return $current;
+        }
+        $free = defaultFreePackage();
+        $cap  = freeTierUnitCap();
+        if (!$free || $cap === null || ownerUnitCount($userId) > $cap) {
+            return null;
+        }
+        $virtual = new OwnerPackage([
+            'user_id'          => $userId,
+            'package_id'       => $free->id,
+            'package_type'     => $free->type ?? PACKAGE_TYPE_UNIT,
+            'pricing_model'    => $free->pricing_model,
+            'quantity'         => $free->max_unit,
+            'name'             => $free->name,
+            'max_maintainer'   => $free->max_maintainer,
+            'max_property'     => $free->max_property,
+            'max_unit'         => $free->max_unit,
+            'max_tenant'       => $free->max_tenant,
+            'max_invoice'      => $free->max_invoice,
+            'max_auto_invoice' => $free->max_auto_invoice,
+            'ticket_support'   => $free->ticket_support,
+            'notice_support'   => $free->notice_support,
+            'is_trail'         => $free->is_trail,
+            'status'           => ACTIVE,
+        ]);
+        $virtual->package_type = $free->type ?? PACKAGE_TYPE_UNIT; // in case not fillable
+        $virtual->quantity     = $free->max_unit;
+        $virtual->setAttribute('is_lapsed_free_terms', true);
+        return $virtual;
+    }
+}
+
 if (!function_exists('checkExpiredOwnerPackage')) {
     function checkExpiredOwnerPackage($userId)
     {   
@@ -1668,7 +1739,8 @@ if (!function_exists('getOwnerLimit')) {
             return PHP_INT_MAX;
         }
         $userId = is_null($userId) ? auth()->id() : $userId;
-        $ownerPlan = OwnerPackage::where('status', ACTIVE)->where('user_id', $userId)->whereDate('end_date', '>=', now()->toDateTimeString())->first();
+        // Effective terms: the live plan, or Free terms for a lapsed owner within the Free cap.
+        $ownerPlan = effectiveOwnerPackage($userId);
 
         // custom package limit check
         if (!is_null($ownerPlan)) {
@@ -1781,7 +1853,7 @@ if (!function_exists('getExistingMaintainer')) {
     function getExistingMaintainers($userId = null)
     {
         $userId = is_null($userId) ? auth()->id() : $userId;
-        $ownerPackage = ownerCurrentPackage($userId);
+        $ownerPackage = effectiveOwnerPackage($userId);
 
         if (is_null($ownerPackage)) {
             return 0;
@@ -1799,7 +1871,7 @@ if (!function_exists('getExistingProperty')) {
     function getExistingProperty($userId = null)
     {
         $userId = is_null($userId) ? auth()->id() : $userId;
-        $ownerPackage = ownerCurrentPackage($userId);
+        $ownerPackage = effectiveOwnerPackage($userId);
 
         if (is_null($ownerPackage)) {
             return 0;
@@ -1816,7 +1888,7 @@ if (!function_exists('getExistingUnit')) {
     function getExistingUnit($userId = null)
     {
         $userId = is_null($userId) ? auth()->id() : $userId;
-        $ownerPackage = ownerCurrentPackage($userId);
+        $ownerPackage = effectiveOwnerPackage($userId);
 
         if (is_null($ownerPackage)) {
             return 0;
@@ -1839,7 +1911,7 @@ if (!function_exists('getExistingTenant')) {
     function getExistingTenant($userId = null)
     {
         $userId = is_null($userId) ? auth()->id() : $userId;
-        $ownerPackage = ownerCurrentPackage($userId);
+        $ownerPackage = effectiveOwnerPackage($userId);
 
         if (is_null($ownerPackage)) {
             return 0;
@@ -1857,7 +1929,7 @@ if (!function_exists('getExistingInvoice')) {
     function getExistingInvoice($userId = null)
     {
         $userId = is_null($userId) ? auth()->id() : $userId;
-        $ownerPackage = ownerCurrentPackage($userId);
+        $ownerPackage = effectiveOwnerPackage($userId);
 
         if (is_null($ownerPackage)) {
             return 0;
@@ -1874,7 +1946,7 @@ if (!function_exists('getExistingAutoInvoice')) {
     function getExistingAutoInvoice($userId = null)
     {
         $userId = is_null($userId) ? auth()->id() : $userId;
-        $ownerPackage = ownerCurrentPackage($userId);
+        $ownerPackage = effectiveOwnerPackage($userId);
 
         if (is_null($ownerPackage)) {
             return 0;
