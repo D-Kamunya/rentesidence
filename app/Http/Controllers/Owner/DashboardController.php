@@ -80,6 +80,28 @@ class DashboardController extends Controller
         // ── The owner's money picture (expected / collected / outstanding + trend + photos + activity) ──
         $data += $this->moneyPicture($ownerId, request('property'));
 
+        // ── Toolkit: screening + agreement credits, read the same way their own pages do
+        //    (plan-included → "Included"; free tier → free allowance left + purchased) ──
+        $data['toolkitCredits'] = [];
+        foreach (['screening' => 'ri-shield-user-line', 'agreement' => 'ri-quill-pen-line'] as $bucket => $icon) {
+            try {
+                $cfg = \App\Services\Credit\CreditService::config($bucket);
+                $unlimited = !empty($cfg['unlimited_resolver']) && call_user_func($cfg['unlimited_resolver'], $ownerId);
+                $allow = (!$unlimited && !empty($cfg['allowance_resolver'])) ? call_user_func($cfg['allowance_resolver'], $ownerId) : null;
+                $purchased = \App\Services\Credit\CreditService::balance($bucket, $ownerId);
+                $data['toolkitCredits'][$bucket] = [
+                    'label'     => $bucket === 'screening' ? __('Screening') : __('Agreements'),
+                    'icon'      => $icon,
+                    'route'     => $cfg['index_route'],
+                    'unlimited' => $unlimited,
+                    'count'     => $purchased + (int) ($allow['remaining'] ?? 0),
+                    'free'      => (int) ($allow['remaining'] ?? 0),
+                ];
+            } catch (\Throwable $e) {
+                Log::warning('dashboard toolkit credit read failed', ['bucket' => $bucket, 'e' => $e->getMessage()]);
+            }
+        }
+
         // Marketplace listed-products stat. The marketplace *nudge* is owned by the Owner Advisor
         // (try_marketplace rule) — a single, dismissible, config-aware card — so the old always-on
         // "Friendly tip" dashboard band was removed to avoid showing the same prompt twice.

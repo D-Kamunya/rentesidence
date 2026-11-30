@@ -83,7 +83,7 @@
                                 <h2 class="dh-hero__title">{{ $dhGreet }}, {{ $dhFirst }}</h2>
                                 <p class="dh-hero__sub">
                                     {{ $dhLine }}
-                                    <a href="javascript:void(0)" onclick="if(window.csOpenTour)csOpenTour()" class="dh-hero__link">{{ __('How it works') }} ›</a>
+                                    <a href="javascript:void(0)" onclick="if(window.csOpenTour)csOpenTour()" class="dh-hero__link dh-btn">{{ __('How it works') }} ›</a>
                                 </p>
                                 <div class="dh-hero__chips">
                                     @unless ($mpScope)
@@ -115,12 +115,12 @@
                                             <i class="ri-eye-line" style="font-size:18px;"></i>
                                         </button>
                                     </div>
-                                    <a href="{{ route('owner.wallet.index') }}" class="dh-hero__fine dh-hero__link">{{ __('View wallet') }} ›</a>
+                                    <a href="{{ route('owner.wallet.index') }}" class="dh-hero__fine dh-hero__link dh-btn">{{ __('View wallet') }} ›</a>
                                 </div>
                                 @if (count($mpPhotos))
                                     <div class="dh-caption"><i class="ri-map-pin-2-line"></i> <span id="dhCaption">{{ $mpPhotos[0]['name'] }}</span></div>
                                 @elseif ($dhPropCount > 0)
-                                    <a href="{{ route('owner.property.show', ($mpScope ?: $mpProperties->first())->id) }}" class="dh-caption dh-caption--nudge"><i class="ri-camera-line"></i> {{ __('Add a photo of your building') }}</a>
+                                    <a href="{{ route('owner.property.show', ($mpScope ?: $mpProperties->first())->id) }}" class="dh-caption dh-caption--nudge dh-btn"><i class="ri-camera-line"></i> {{ __('Add a photo of your building') }}</a>
                                 @endif
                             </div>
                         </div>
@@ -159,6 +159,11 @@
                              'spark' => $spark($mpTrend['outstanding'])],
                         ];
                     @endphp
+                    <div class="kpi-scope">
+                        <span><i class="ri-{{ $mpScope ? 'building-4' : 'stack' }}-line"></i> {{ $mpScope ? $mpScope->name : __('All :n properties', ['n' => $dhPropCount]) }}</span>
+                        <em>{{ now()->format('F Y') }}{{ $mpScope ? '' : ' · ' . __('combined across your portfolio') }}</em>
+                        @if ($mpScope)<a href="{{ route('owner.dashboard') }}" class="dh-btn">{{ __('Show all properties') }} ›</a>@endif
+                    </div>
                     <div class="row g-3 mb-4">
                         @foreach ($kpis as $k)
                             <div class="col-12 col-sm-6 col-xl-3">
@@ -503,7 +508,7 @@
                                     <div class="cp-status cp-status--{{ $stTone }}">
                                         <i class="{{ $stIcon }}"></i>
                                         <span>{{ $stMsg }}</span>
-                                        <a href="{{ route('owner.invoice.index') }}">{{ $mpProjected ? __('Generate') : __('Invoices') }} ›</a>
+                                        <a href="{{ route('owner.invoice.index') }}" class="dh-btn">{{ $mpProjected ? __('Generate') : __('Invoices') }} ›</a>
                                     </div>
                                 </div>
                             </div>
@@ -525,15 +530,15 @@
                             <div class="qa h-100">
                                 <div class="qa__title">{{ __('Quick actions') }}</div>
                                 <div class="qa__grid">
-                                    <a href="{{ route('owner.invoice.index') }}" class="qa__tile"><i class="ri-file-list-3-line"></i>{{ __('Generate invoices') }}</a>
-                                    <a href="{{ route('owner.ticket.index') }}" class="qa__tile"><i class="ri-tools-line"></i>{{ __('Maintenance') }}</a>
-                                    <a href="{{ route('owner.tenant.create') }}" class="qa__tile"><i class="ri-user-add-line"></i>{{ __('Add tenant') }}</a>
-                                    <a href="{{ route('owner.vacancy.share') }}" class="qa__tile"><i class="ri-qr-code-line"></i>{{ __('Share vacancies') }}</a>
-                                    <a href="{{ route('owner.noticeboard.index') }}" class="qa__tile"><i class="ri-megaphone-line"></i>{{ __('Notice board') }}</a>
+                                    <a href="{{ route('owner.invoice.index') }}" class="qa__tile dh-btn"><i class="ri-file-list-3-line"></i>{{ __('Generate invoices') }}</a>
+                                    <a href="{{ route('owner.ticket.index') }}" class="qa__tile dh-btn"><i class="ri-tools-line"></i>{{ __('Maintenance') }}</a>
+                                    <a href="{{ route('owner.tenant.create') }}" class="qa__tile dh-btn"><i class="ri-user-add-line"></i>{{ __('Add tenant') }}</a>
+                                    <a href="{{ route('owner.vacancy.share') }}" class="qa__tile dh-btn"><i class="ri-qr-code-line"></i>{{ __('Share vacancies') }}</a>
+                                    <a href="{{ route('owner.noticeboard.index') }}" class="qa__tile dh-btn"><i class="ri-pushpin-line"></i>{{ __('Notice board') }}</a>
                                     @if ($hasReachedLimit)
-                                        <a href="{{ route('owner.subscription.index', ['current_plan' => 'no']) }}" class="qa__tile qa__tile--up" title="{{ __('You\'ve used all :total units. Upgrade to add more.', ['total' => $totalUnits]) }}"><i class="ri-flashlight-line"></i>{{ __('Upgrade to add') }}</a>
+                                        <a href="{{ route('owner.subscription.index', ['current_plan' => 'no']) }}" class="qa__tile qa__tile--up dh-btn" title="{{ __('You\'ve used all :total units. Upgrade to add more.', ['total' => $totalUnits]) }}"><i class="ri-flashlight-line"></i>{{ __('Upgrade to add') }}</a>
                                     @else
-                                        <a href="{{ route('owner.property.add') }}" class="qa__tile"><i class="ri-building-2-line"></i>{{ __('Add property') }}@if ($isNearLimit)<small>{{ $remainingUnits }} {{ __('units left') }}</small>@endif</a>
+                                        <a href="{{ route('owner.property.add') }}" class="qa__tile dh-btn"><i class="ri-building-2-line"></i>{{ __('Add property') }}@if ($isNearLimit)<small>{{ $remainingUnits }} {{ __('units left') }}</small>@endif</a>
                                     @endif
                                 </div>
                             </div>
@@ -548,7 +553,7 @@
                                     <span>{{ __('Recent activity') }}</span>
                                 </div>
                                 @forelse ($mpActivity as $ev)
-                                    <a href="{{ $ev['url'] }}" class="act text-decoration-none">
+                                    <a href="{{ $ev['url'] }}" class="act dh-btn text-decoration-none">
                                         <span class="act__ic act__ic--{{ $ev['kind'] }}">
                                             <i class="{{ ['paid' => 'ri-money-dollar-circle-line', 'ticket' => 'ri-tools-line', 'tenant' => 'ri-user-add-line'][$ev['kind']] }}"></i>
                                         </span>
@@ -569,7 +574,7 @@
                                 <div class="dash-card__head d-flex align-items-center justify-content-between">
                                     <span>{{ __('Your properties') }}</span>
                                     <span class="d-flex align-items-center gap-2">
-                                        @if ($properties->count() > 1)
+                                        @if ($properties->count() > 2)
                                             <button type="button" class="pc-nav" data-dir="-1" aria-label="{{ __('Previous') }}"><i class="ri-arrow-left-s-line"></i></button>
                                             <button type="button" class="pc-nav" data-dir="1" aria-label="{{ __('Next') }}"><i class="ri-arrow-right-s-line"></i></button>
                                         @endif
@@ -577,7 +582,9 @@
                                     </span>
                                 </div>
                                 <div class="pc-track" id="pcTrack">
-                                    @forelse ($properties as $property)
+                                    @forelse ($properties->chunk(2) as $pair)
+                                      <div class="pc-page">
+                                      @foreach ($pair as $property)
                                         @php
                                             $pUnits = (int) $property->number_of_unit;
                                             $pTen = (int) $property->total_tenant;
@@ -588,7 +595,7 @@
                                             $pInit = collect(preg_split('/\s+/', trim((string) $property->name)))->filter()->take(2)->map(fn ($w) => mb_strtoupper(mb_substr($w, 0, 1)))->implode('');
                                             $pPhoto = $property->thumbnail_image_id ? $property->thumbnail_image : null;
                                         @endphp
-                                        <a href="{{ route('owner.property.show', $property->id) }}" class="pc text-decoration-none">
+                                        <a href="{{ route('owner.property.show', $property->id) }}" class="pc dh-btn text-decoration-none">
                                             <span class="pc__img" style="--hue: {{ $pHue }};{{ $pPhoto ? "background-image:url('".$pPhoto."');" : '' }}">
                                                 @unless ($pPhoto)<b>{{ $pInit ?: 'P' }}</b>@endunless
                                             </span>
@@ -603,6 +610,8 @@
                                                 </span>
                                             </span>
                                         </a>
+                                      @endforeach
+                                      </div>
                                     @empty
                                         <div class="text-center py-5 w-100" style="color:#9ca3af;font-size:14px;">
                                             {{ __('No properties yet.') }}
@@ -616,10 +625,20 @@
                         <div class="col-lg-3">
                             <div class="tk h-100">
                                 <div class="tk__title">{{ __('Your toolkit') }}</div>
-                                <a href="{{ route('owner.ticket.index') }}" class="tk__row"><i class="ri-coupon-3-line"></i>{{ __('Open tickets') }}<b>{{ $pendingTickets }}</b></a>
-                                <a href="{{ route('owner.maintainer.index') }}" class="tk__row"><i class="ri-user-settings-line"></i>{{ __('Maintainers') }}<b>{{ $totalMaintainers }}</b></a>
-                                <a href="{{ $listedProductsCount > 0 ? route('owner.products.index') : route('owner.products.create') }}" class="tk__row"><i class="ri-store-2-line"></i>{{ $listedProductsCount > 0 ? __('Shop products') : __('Open your shop') }}<b>{{ $listedProductsCount ?: '+' }}</b></a>
-                                <a href="#" data-bs-toggle="modal" data-bs-target="#smsTopupModal" class="tk__row {{ $smsCredits <= $smsLowThreshold ? 'is-low' : '' }}"><i class="ri-message-3-line"></i>{{ __('SMS credits') }}<b>{{ number_format($smsCredits) }}</b></a>
+                                <a href="{{ route('owner.ticket.index') }}" class="tk__row dh-btn"><i class="ri-coupon-3-line"></i>{{ __('Open tickets') }}<b>{{ $pendingTickets }}</b></a>
+                                <a href="{{ route('owner.maintainer.index') }}" class="tk__row dh-btn"><i class="ri-user-settings-line"></i>{{ __('Maintainers') }}<b>{{ $totalMaintainers }}</b></a>
+                                <a href="{{ $listedProductsCount > 0 ? route('owner.products.index') : route('owner.products.create') }}" class="tk__row dh-btn"><i class="ri-store-2-line"></i>{{ $listedProductsCount > 0 ? __('Shop products') : __('Open your shop') }}<b>{{ $listedProductsCount ?: '+' }}</b></a>
+                                @foreach ($toolkitCredits as $tc)
+                                    <a href="{{ route($tc['route']) }}" class="tk__row dh-btn" title="{{ $tc['free'] > 0 ? __(':n free this month', ['n' => $tc['free']]) : '' }}">
+                                        <i class="{{ $tc['icon'] }}"></i>{{ $tc['label'] }}
+                                        @if ($tc['unlimited'])
+                                            <span class="tk__inc">{{ __('Included') }}</span>
+                                        @else
+                                            <b>{{ number_format($tc['count']) }}</b>
+                                        @endif
+                                    </a>
+                                @endforeach
+                                <a href="#" data-bs-toggle="modal" data-bs-target="#smsTopupModal" class="tk__row dh-btn {{ $smsCredits <= $smsLowThreshold ? 'is-low' : '' }}"><i class="ri-message-3-line"></i>{{ __('SMS credits') }}<b>{{ number_format($smsCredits) }}</b></a>
                                 <a href="#" data-bs-toggle="modal" data-bs-target="#smsTopupModal" class="tk__cta">{{ $smsCredits <= $smsLowThreshold ? __('Top up SMS now') : __('Buy SMS credits') }} <i class="ri-arrow-right-line"></i></a>
                             </div>
                         </div>
@@ -1357,7 +1376,7 @@
     /* ══ Your properties — picture cards that slide ══ */
     .pc-track { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; scroll-behavior: smooth; }
     .pc-track::-webkit-scrollbar { display: none; }
-    .pc { flex: 0 0 100%; scroll-snap-align: start; display: flex; gap: 16px; padding: 16px 1.1rem; align-items: center; }
+    .pc { display: flex; gap: 16px; padding: 16px 1.1rem; align-items: center; }
     .pc__img {
         width: 132px; height: 112px; border-radius: 14px; flex-shrink: 0; background-size: cover; background-position: center;
         background-color: var(--hue);
@@ -1378,6 +1397,14 @@
     .pc-nav:hover { background: #E6F1FB; }
     @media (max-width: 575px) { .pc__img { width: 96px; height: 96px; } }
 
+    .pc-page { flex: 0 0 100%; scroll-snap-align: start; display: flex; flex-direction: column; }
+    .pc-page .pc + .pc { border-top: 1px solid #f1f5f9; }
+    .kpi-scope { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: -6px 0 10px; }
+    .kpi-scope span { font-size: 13px; font-weight: 800; color: #10294D; display: inline-flex; align-items: center; gap: 6px; }
+    .kpi-scope span i { color: #EF7B2D; font-size: 16px; }
+    .kpi-scope em { font-style: normal; font-size: 12px; color: #64748b; }
+    .kpi-scope a, .kpi-scope a:hover { margin-left: auto; font-size: 12px; font-weight: 700; color: #185FA5 !important; text-decoration: none; }
+    .tk__inc { margin-left: auto; font-size: 10.5px; font-weight: 700; padding: 3px 9px; border-radius: 99px; background: #DCFCE7; color: #166534; }
     /* ══ Toolkit ══ */
     .tk {
         border-radius: 16px; padding: 18px; border: 1px solid #e8edf3;
