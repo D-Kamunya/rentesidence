@@ -34,6 +34,28 @@ class BlogContentSeeder extends Seeder
 
         $this->seedBatch('blog_content_batch_v1', $this->batch1($catId), $authorId);
         $this->seedBatch('blog_content_batch_v2', $this->batch2($catId), $authorId);
+        $this->seedBatch('blog_content_batch_v3', $this->batch3($catId), $authorId);
+    }
+
+    /** Release post — application → screening → e-signed agreement → move-in (2026-11-30). */
+    private function batch3(array $catId): array
+    {
+        return [
+            [
+                'category_id'      => $catId['tenants-leasing'],
+                'title'            => 'From vacancy to signed tenant without the paperwork chase',
+                'excerpt'          => 'A vacant unit costs you every day it sits empty — and the slowest part is usually the paperwork between "I want it" and "here are the keys". Here is how that gap closes.',
+                'meta_description' => 'How Kenyan landlords can go from a vacancy enquiry to a screened, signed tenant in days — online applications, rental-history screening, e-signed tenancy agreements and automatic move-in.',
+                'meta_keywords'    => 'fill vacancy fast Kenya, online rental application, tenancy agreement e-sign, tenant screening Kenya, landlord software',
+                'body'             =>
+                    "<p>Every landlord knows the feeling: someone loves the unit, says they'll take it — and then a week disappears into phone calls, printed agreements, missed meetings and \"I'll bring the deposit on Saturday\". Meanwhile the unit earns nothing, and other interested people move on. The bottleneck is rarely finding a tenant. It is the paperwork between yes and the keys.</p>"
+                    . "<h3>Let them apply from their phone</h3><p>Share one link or a QR poster at the gate, and anyone looking can see what is available and apply on the spot — no viewing-day queue, no lost phone numbers. Every application lands in one place, and you are alerted the moment it arrives, so a good applicant never waits on you.</p>"
+                    . "<h3>Check rental history, not gut feeling</h3><p>Before you decide, you can look up how the applicant has actually paid rent before — from real payment records, not a coached reference call. If they have no record yet, that is not a red flag: everyone rents for the first time once, and you are not charged for an empty lookup. You simply weigh them on their references and documents, as you always would.</p>"
+                    . "<h3>Sign the agreement without meeting up</h3><p>Approve the applicant and the tenancy agreement goes straight to them to sign on their phone. No printing, no scanning, no chasing a signature across town. While they sign, the unit is held for them for a few days so two people can't be promised the same home — and if they don't sign, it relists on its own.</p>"
+                    . "<h3>Signed means moved in</h3><p>The moment they sign, the tenancy is live: their account is ready, rent billing is set up, and you are prompted to raise the move-in invoice — rent plus deposit, paid over M-Pesa. What used to take a week of back-and-forth happens while you get on with your day.</p>"
+                    . "<h3>You stay the landlord</h3><p>None of this puts anyone between you and your tenants. It is infrastructure you run your own property on — your units, your decisions, your relationships — just without the paperwork chase. <a href=\"/\">See how it works</a>.</p>",
+            ],
+        ];
     }
 
     /** Pillar categories (topical clusters). Idempotent — safe to call every run. */
