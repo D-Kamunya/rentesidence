@@ -24,15 +24,70 @@
                          financing banner; now targeted + server-side dismiss). --}}
                     @include('owner.partials.upgrade-advisor')
 
-                    {{-- Page Header --}}
+                    {{-- ══ Personal hero — greeting + portfolio + this month's collection + wallet ══ --}}
+                    @php
+                        $dhUser  = auth()->user();
+                        $dhFirst = trim($dhUser->first_name ?? '');
+                        // A salutation stored as the first name ("Mr", "Dr"…) → greet with the full name instead.
+                        if ($dhFirst === '' || in_array(strtolower(rtrim($dhFirst, '.')), ['mr','mrs','ms','miss','dr','eng','prof','rev','hon','sir','madam','mx'], true)) {
+                            $dhFirst = trim(($dhUser->first_name ?? '') . ' ' . ($dhUser->last_name ?? '')) ?: __('there');
+                        }
+                        $dhHour  = (int) now()->format('G');
+                        [$dhGreet, $dhIcon] = $dhHour < 12 ? [__('Good morning'), 'ri-sun-line']
+                                            : ($dhHour < 17 ? [__('Good afternoon'), 'ri-sun-cloudy-line'] : [__('Good evening'), 'ri-moon-clear-line']);
+                        $dhPortfolio = $totalProperties === 1 && $properties->first()
+                            ? $properties->first()->name
+                            : ($totalProperties > 1 ? __('your :n properties', ['n' => $totalProperties]) : __('your portfolio'));
+                        $dhOcc   = $totalUnitsdash > 0 ? (int) round(($totalTenants / $totalUnitsdash) * 100) : 0;
+                        $dhPct   = $monthBilled > 0 ? (int) min(100, round(($monthCollected / $monthBilled) * 100)) : 0;
+                        $dhRingC = $dhPct >= 80 ? '#34D399' : ($dhPct >= 50 ? '#FBBF24' : '#FB923C');
+                    @endphp
+                    <div class="dh-hero mb-4">
+                        <div class="dh-hero__main">
+                            <div class="dh-hero__eyebrow"><i class="{{ $dhIcon }}"></i> {{ now()->format('l, j F') }}</div>
+                            <h2 class="dh-hero__title">{{ $dhGreet }}, {{ $dhFirst }}</h2>
+                            <p class="dh-hero__sub">
+                                {{ $totalProperties > 1 ? __('Here\'s how :p are doing today.', ['p' => $dhPortfolio]) : __('Here\'s how :p is doing today.', ['p' => $dhPortfolio]) }}
+                                <a href="javascript:void(0)" onclick="if(window.csOpenTour)csOpenTour()" class="dh-hero__link">{{ __('How it works') }} ›</a>
+                            </p>
+                            <div class="dh-hero__chips">
+                                <span class="dh-chip"><i class="ri-building-2-line"></i> {{ $totalProperties }} {{ Str::plural(__('property'), $totalProperties) }}</span>
+                                <span class="dh-chip"><i class="ri-home-4-line"></i> {{ $totalUnitsdash }} {{ Str::plural(__('home'), $totalUnitsdash) }}</span>
+                                <span class="dh-chip dh-chip--{{ $dhOcc >= 90 ? 'good' : ($dhOcc >= 70 ? 'mid' : 'low') }}"><i class="ri-user-smile-line"></i> {{ $dhOcc }}% {{ __('occupied') }}</span>
+                            </div>
+                        </div>
+
+                        <div class="dh-hero__month">
+                            <div class="dh-ring" style="--pct: {{ $dhPct }}; --ring: {{ $dhRingC }};">
+                                <span>{{ $monthBilled > 0 ? $dhPct.'%' : '—' }}</span>
+                            </div>
+                            <div>
+                                <div class="dh-hero__label">{{ __(':m rent collected', ['m' => now()->format('F')]) }}</div>
+                                @if($monthBilled > 0)
+                                    <div class="dh-hero__money">{{ currencyPrice($monthCollected) }}</div>
+                                    <div class="dh-hero__fine">{{ __('of :b due across :n :inv', ['b' => currencyPrice($monthBilled), 'n' => $monthInvoices, 'inv' => Str::plural(__('invoice'), $monthInvoices)]) }}</div>
+                                @else
+                                    <div class="dh-hero__money dh-hero__money--muted">{{ __('Nothing due yet') }}</div>
+                                    <a href="{{ route('owner.invoice.index') }}" class="dh-hero__fine dh-hero__link">{{ __('Open Billing') }} ›</a>
+                                @endif
+                            </div>
+                        </div>
+
+                        <div class="dh-hero__wallet" data-tour-anchor="wallet">
+                            <div class="dh-hero__label"><i class="ri-wallet-3-line"></i> {{ __('Wallet balance') }}</div>
+                            <div class="d-flex align-items-center gap-2">
+                                <span id="walletBalanceValue" class="dh-hero__money" style="transition:filter .15s;">{{ currencyPrice($walletBalance) }}</span>
+                                <button type="button" id="walletBalanceToggle" aria-label="{{ __('Show or hide balance') }}" class="dh-eye">
+                                    <i class="ri-eye-line" style="font-size:18px;"></i>
+                                </button>
+                            </div>
+                            <a href="{{ route('owner.wallet.index') }}" class="dh-hero__fine dh-hero__link">{{ __('View wallet') }} ›</a>
+                        </div>
+                    </div>
+
                     <div class="dash-header mb-4">
                         <div>
-                            <h2 class="dash-title">{{ __('Dashboard') }}</h2>
-                            <p class="dash-subtitle">
-                                {{ __('Welcome back') }}, <strong>{{ auth()->user()->name }}</strong>
-                                <span class="iconify font-24" data-icon="openmoji:waving-hand"></span>
-                                <a href="javascript:void(0)" onclick="if(window.csOpenTour)csOpenTour()" style="margin-left:10px;font-size:12.5px;font-weight:600;color:#185FA5;text-decoration:none;white-space:nowrap;">{{ __('How it works') }} ›</a>
-                            </p>
+                            <h2 class="dash-title">{{ __('At a glance') }}</h2>
                         </div>
                         @php
                             $subscriptionService = app(\App\Services\SubscriptionService::class);
@@ -319,34 +374,7 @@
                         </div>
                     @endif
 
-                    {{-- Wallet balance (at-a-glance, with a privacy blur toggle) --}}
-                    <div class="row g-3 mb-4">
-                        <div class="col-12">
-                            <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;
-                                        background:linear-gradient(120deg,#0F2A4A 0%,#185FA5 100%);border-radius:14px;padding:16px 20px;">
-                                <div style="display:flex;align-items:center;gap:14px;">
-                                    <div style="width:44px;height:44px;border-radius:11px;background:rgba(255,255,255,.14);display:flex;align-items:center;justify-content:center;flex-shrink:0;">
-                                        <i class="ri-wallet-3-line" style="font-size:22px;color:#fff;"></i>
-                                    </div>
-                                    <div>
-                                        <div style="font-size:12px;color:rgba(255,255,255,.72);letter-spacing:.02em;">{{ __('Wallet balance') }}</div>
-                                        <div style="display:flex;align-items:center;gap:10px;">
-                                            <span id="walletBalanceValue" style="font-size:22px;font-weight:800;color:#fff;transition:filter .15s;">{{ currencyPrice($walletBalance) }}</span>
-                                            <button type="button" id="walletBalanceToggle" aria-label="{{ __('Show or hide balance') }}"
-                                                    style="background:transparent;border:0;cursor:pointer;color:rgba(255,255,255,.7);padding:2px;line-height:0;">
-                                                <i class="ri-eye-line" style="font-size:18px;"></i>
-                                            </button>
-                                        </div>
-                                    </div>
-                                </div>
-                                <a href="{{ route('owner.wallet.index') }}"
-                                   style="background:rgba(255,255,255,.16);color:#fff;font-size:13px;font-weight:600;padding:9px 16px;border-radius:9px;text-decoration:none;white-space:nowrap;">
-                                    {{ __('View wallet') }} <i class="ri-arrow-right-line" style="vertical-align:-1px;"></i>
-                                </a>
-                            </div>
-                        </div>
-                    </div>
-
+                    {{-- Wallet balance now lives in the personal hero (same IDs → same blur toggle). --}}
                     @push('script')
                     <script>
                         (function () {
@@ -663,11 +691,23 @@
                                         </thead>
                                         <tbody>
                                             @forelse ($properties as $property)
-                                                @php $vacant = $property->number_of_unit - $property->total_tenant; @endphp
+                                                @php
+                                                    $vacant = $property->number_of_unit - $property->total_tenant;
+                                                    $pOcc = $property->number_of_unit > 0 ? (int) min(100, round(($property->total_tenant / $property->number_of_unit) * 100)) : 0;
+                                                    $pHues = ['#185FA5', '#E07B2D', '#1D9E75', '#534AB7', '#C2410C', '#0E7490'];
+                                                    $pHue = $pHues[crc32((string) $property->name) % count($pHues)];
+                                                    $pInit = collect(preg_split('/\s+/', trim((string) $property->name)))->filter()->take(2)->map(fn ($w) => mb_strtoupper(mb_substr($w, 0, 1)))->implode('');
+                                                @endphp
                                                 <tr style="border-bottom:0.5px solid #f3f4f6;">
                                                     <td class="dash-td">
-                                                        <p style="font-weight:500;font-size:14px;margin:0 0 2px;color:#111827;">{{ $property->name }}</p>
-                                                        <p style="font-size:12px;color:#9ca3af;margin:0;">{{ Str::limit($property->address, 38) }}</p>
+                                                        <div class="d-flex align-items-center gap-3">
+                                                            <span class="prop-avatar" style="--hue: {{ $pHue }};">{{ $pInit ?: 'P' }}</span>
+                                                            <div style="min-width:0;">
+                                                                <p style="font-weight:600;font-size:14px;margin:0 0 2px;color:#111827;">{{ $property->name }}</p>
+                                                                <p style="font-size:12px;color:#9ca3af;margin:0;">{{ Str::limit($property->address, 38) }}</p>
+                                                                <div class="prop-occ" title="{{ $pOcc }}% {{ __('occupied') }}"><span style="width: {{ $pOcc }}%; background: {{ $pHue }};"></span></div>
+                                                            </div>
+                                                        </div>
                                                     </td>
                                                     <td class="dash-td text-center">
                                                         <span class="prop-pill prop-pill--unit">{{ $property->number_of_unit }}</span>
@@ -1322,6 +1362,80 @@
     .ticket-src { font-size:11px; color:#9ca3af; margin:2px 0 0; line-height:1.4;
         white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 
+    /* ══ Personal hero (dusk + sunset — same family as the screening panel) ══ */
+    .dh-hero {
+        position: relative; overflow: hidden; border-radius: 18px; padding: 22px 24px;
+        display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, .9fr); gap: 18px; align-items: center;
+        color: #E6EEF8;
+        background:
+            radial-gradient(70% 120% at 100% 110%, rgba(239, 140, 52, .42) 0%, rgba(239, 140, 52, 0) 60%),
+            radial-gradient(60% 90% at 0% -20%, rgba(56, 189, 248, .20) 0%, rgba(56, 189, 248, 0) 60%),
+            linear-gradient(135deg, #0B1E3A 0%, #10294D 50%, #185FA5 130%);
+        box-shadow: 0 14px 34px -18px rgba(11, 30, 58, .65);
+    }
+    .dh-hero__eyebrow { font-size: 12px; letter-spacing: .04em; color: #FFD08A; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+    .dh-hero__title { font-size: 26px; font-weight: 800; color: #fff; margin: 4px 0 4px; letter-spacing: -.01em; }
+    .dh-hero__sub { font-size: 13.5px; color: rgba(230, 238, 248, .78); margin: 0 0 12px; }
+    .dh-hero__link, .dh-hero__link:hover { color: #FFD08A !important; font-weight: 600; text-decoration: none; margin-left: 6px; white-space: nowrap; }
+    .dh-hero__chips { display: flex; flex-wrap: wrap; gap: 8px; }
+    .dh-chip {
+        display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600;
+        padding: 5px 11px; border-radius: 99px; color: #fff;
+        background: rgba(255, 255, 255, .10); border: 1px solid rgba(255, 255, 255, .16);
+    }
+    .dh-chip--good { background: rgba(52, 211, 153, .18); border-color: rgba(52, 211, 153, .45); }
+    .dh-chip--mid  { background: rgba(251, 191, 36, .16); border-color: rgba(251, 191, 36, .45); }
+    .dh-chip--low  { background: rgba(251, 146, 60, .18); border-color: rgba(251, 146, 60, .5); }
+    .dh-hero__month, .dh-hero__wallet {
+        background: rgba(255, 255, 255, .07); border: 1px solid rgba(255, 255, 255, .13);
+        border-radius: 14px; padding: 14px 16px; backdrop-filter: blur(4px);
+    }
+    .dh-hero__month { display: flex; align-items: center; gap: 14px; }
+    .dh-hero__label { font-size: 11.5px; color: rgba(230, 238, 248, .72); letter-spacing: .03em; display: flex; align-items: center; gap: 5px; }
+    .dh-hero__money { font-size: 21px; font-weight: 800; color: #fff; line-height: 1.25; }
+    .dh-hero__money--muted { font-size: 16px; color: rgba(255, 255, 255, .85); }
+    .dh-hero__fine { font-size: 11.5px; color: rgba(230, 238, 248, .65); display: inline-block; margin-top: 2px; }
+    .dh-hero__fine.dh-hero__link { margin-left: 0; }
+    .dh-ring {
+        --pct: 0; --ring: #FBBF24;
+        width: 62px; height: 62px; border-radius: 50%; flex-shrink: 0; display: grid; place-items: center;
+        background: conic-gradient(var(--ring) calc(var(--pct) * 1%), rgba(255, 255, 255, .12) 0);
+        position: relative;
+    }
+    .dh-ring::before { content: ''; position: absolute; inset: 7px; border-radius: 50%; background: #10294D; }
+    .dh-ring span { position: relative; font-size: 13px; font-weight: 800; color: #fff; }
+    .dh-eye { background: transparent; border: 0; cursor: pointer; color: rgba(255, 255, 255, .7); padding: 2px; line-height: 0; }
+    @media (max-width: 991px) { .dh-hero { grid-template-columns: 1fr 1fr; } .dh-hero__main { grid-column: 1 / -1; } }
+    @media (max-width: 575px) { .dh-hero { grid-template-columns: 1fr; padding: 18px; } .dh-hero__title { font-size: 22px; } }
+
+    /* ══ Vibrance lift ══ */
+    .dash-title { font-size: 15px !important; font-weight: 700 !important; color: #10294D !important; letter-spacing: .01em; }
+    .stat-card { border: 1px solid #e8edf3; box-shadow: 0 1px 2px rgba(16, 41, 77, .04); }
+    .stat-card:hover { box-shadow: 0 10px 24px -10px rgba(16, 41, 77, .22); }
+    .stat-card__illustration--coral  { background: linear-gradient(160deg, #FDE3D8 0%, #FAECE7 100%); }
+    .stat-card__illustration--blue   { background: linear-gradient(160deg, #D6E8FA 0%, #EEF5FD 100%); }
+    .stat-card__illustration--teal   { background: linear-gradient(160deg, #CFF1E3 0%, #E9F8F2 100%); }
+    .stat-card__illustration--purple { background: linear-gradient(160deg, #E2E0FD 0%, #F2F1FE 100%); }
+    .stat-card__illustration--amber  { background: linear-gradient(160deg, #FCE5BF 0%, #FBF1E0 100%); }
+    .stat-card__illustration--green  { background: linear-gradient(160deg, #CDEFE1 0%, #E9F8F2 100%); }
+    .stat-card__label { color: #64748b; font-weight: 600; }
+    .stat-card__value { font-size: 24px; font-weight: 800; letter-spacing: -.01em; }
+    .dash-card { border: 1px solid #e8edf3; box-shadow: 0 1px 2px rgba(16, 41, 77, .04); }
+    .dash-card__head { background: linear-gradient(90deg, #F4F8FD 0%, #FFF7EE 100%); border-bottom: 1px solid #e8edf3; }
+    .dash-card__head > span:first-child { font-weight: 700 !important; color: #10294D; position: relative; padding-left: 12px; }
+    .dash-card__head > span:first-child::before {
+        content: ''; position: absolute; left: 0; top: 3px; bottom: 3px; width: 4px; border-radius: 4px;
+        background: linear-gradient(180deg, #185FA5 0%, #EF7B2D 100%);
+    }
+    .prop-avatar {
+        width: 38px; height: 38px; border-radius: 11px; flex-shrink: 0; display: grid; place-items: center;
+        font-size: 13px; font-weight: 800; color: #fff; letter-spacing: .02em;
+        background: linear-gradient(140deg, var(--hue) 0%, color-mix(in srgb, var(--hue) 70%, #000) 100%);
+        box-shadow: 0 4px 10px -4px var(--hue);
+    }
+    .prop-occ { height: 4px; width: 120px; max-width: 100%; border-radius: 4px; background: #eef2f7; margin-top: 6px; overflow: hidden; }
+    .prop-occ span { display: block; height: 100%; border-radius: 4px; }
+
     /* ── Responsive ───────────────────────────────────────── */
     @media (max-width: 768px) {
         .stat-card__illustration { height: 52px; }
@@ -1337,6 +1451,6 @@
         const INVOICEMONTLYAMOUNT = @json($invoiceMonthlyAmount);
     </script>
     <script src="{{ asset('assets/libs/apexcharts/apexcharts.min.js') }}"></script>
-    <script src="{{ asset('assets/js/pages/index-charts.js') }}"></script>
+    <script src="{{ asset('assets/js/pages/index-charts.js') }}?v=20261130"></script>
 @endpush
 @endsection

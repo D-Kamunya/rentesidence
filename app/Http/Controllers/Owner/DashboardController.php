@@ -76,7 +76,17 @@ class DashboardController extends Controller
             $invoiceMonthlyAmount[] = $valueMonth ? $valueMonth->total : 0;
         }
         $data['invoiceMonthlyAmount'] = $invoiceMonthlyAmount;
-    
+
+        // ── Personal hero: this month's rent collection (invoices DUE this month) ──
+        $monthAgg = Invoice::query()
+            ->where('owner_user_id', $ownerId)
+            ->whereBetween('due_date', [now()->startOfMonth()->toDateString(), now()->endOfMonth()->toDateString()])
+            ->selectRaw('COALESCE(SUM(amount),0) as billed, COALESCE(SUM(CASE WHEN status = ? THEN amount ELSE 0 END),0) as collected, COUNT(*) as cnt', [INVOICE_STATUS_PAID])
+            ->first();
+        $data['monthBilled']    = (float) ($monthAgg->billed ?? 0);
+        $data['monthCollected'] = (float) ($monthAgg->collected ?? 0);
+        $data['monthInvoices']  = (int) ($monthAgg->cnt ?? 0);
+
         // Marketplace listed-products stat. The marketplace *nudge* is owned by the Owner Advisor
         // (try_marketplace rule) — a single, dismissible, config-aware card — so the old always-on
         // "Friendly tip" dashboard band was removed to avoid showing the same prompt twice.
