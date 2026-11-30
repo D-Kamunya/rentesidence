@@ -39,9 +39,41 @@
     #mainNav .nav-dash-link:hover{border-color:#124B84!important;background:#124B84!important;color:#FFFFFF!important;transform:translateY(-1px)}
     #mainNav .navbar-toggler{color:#2A2F37;border-color:rgba(24,95,165,.25)}
 
-    /* Offcanvas (mobile drawer) — light. */
+    /* Offcanvas (mobile drawer) — DUSK, matching the in-app menu drawers
+       (assets/css/cs-nav-dusk.css): #0B1E3A→#10294D→#185FA5 + warm amber glow. The
+       Sign In / Dashboard CTA stays solid cs-blue (the interactive accent, never amber). */
     @media (max-width:991.98px){
-        #offcanvasNavbarDark{background:#FFFFFF!important;color:#2A2F37}
+        #offcanvasNavbarDark{
+            background:
+                radial-gradient(120% 40% at 100% 104%,rgba(239,140,52,.34) 0%,rgba(239,140,52,0) 62%),
+                radial-gradient(90% 30% at 0% 0%,rgba(56,189,248,.12) 0%,rgba(56,189,248,0) 70%),
+                linear-gradient(180deg,#0B1E3A 0%,#10294D 55%,#123563 100%)!important;
+            color:#E6EEF8;border-left:1px solid rgba(255,255,255,.08)!important;
+            border-radius:22px 0 0 22px;box-shadow:-18px 0 44px -18px rgba(11,30,58,.85);
+            width:min(86vw,360px)!important}
+        #offcanvasNavbarDark .offcanvas-header{padding:20px 20px 16px;margin:0 6px;border-bottom:1px solid rgba(255,255,255,.08)}
+        #offcanvasNavbarDark .offcanvas-header .cs-wordmark .a{color:#FFFFFF}
+        #offcanvasNavbarDark .offcanvas-header .cs-wordmark .b{color:#8EC5FF}
+        #offcanvasNavbarDark .offcanvas-header .cs-logo-icon{filter:drop-shadow(0 6px 14px rgba(0,0,0,.45))}
+        #offcanvasNavbarDark .btn-close{filter:invert(1) grayscale(1) brightness(2)!important;opacity:.75;
+            background-color:rgba(255,255,255,.08);border-radius:10px;padding:10px}
+        #offcanvasNavbarDark .offcanvas-body{display:flex;flex-direction:column;padding:14px 16px 22px}
+        #offcanvasNavbarDark .navbar-nav-middle{gap:2px}
+        #offcanvasNavbarDark .nav-link{color:rgba(230,238,248,.82)!important;font-size:16px;font-weight:600;
+            padding:12px 14px!important;border-radius:12px;display:flex;align-items:center;gap:10px;
+            transition:background .18s,color .18s}
+        #offcanvasNavbarDark .nav-link::after{content:"\203A";margin-left:auto;font-size:20px;line-height:1;color:rgba(230,238,248,.3)}
+        #offcanvasNavbarDark .nav-link:hover,#offcanvasNavbarDark .nav-link:focus{background:rgba(255,255,255,.07);color:#FFFFFF!important}
+        #offcanvasNavbarDark .nav-link:hover::after{color:#FFD08A}
+        #offcanvasNavbarDark .nav-link.active{color:#FFD08A!important;background:rgba(255,208,138,.08)}
+        #offcanvasNavbarDark .navbar-nav-right{margin-top:auto;padding-top:18px;border-top:1px solid rgba(255,255,255,.08)}
+        #offcanvasNavbarDark .login-menu-item{width:100%}
+        #offcanvasNavbarDark .theme-btn-outline,#offcanvasNavbarDark .nav-dash-link{display:block;width:100%;text-align:center;
+            padding:13px 22px;font-size:15px;border-radius:12px;border-color:rgba(142,197,255,.35)!important;
+            box-shadow:0 14px 28px -14px rgba(56,140,230,.9)}
+        #offcanvasNavbarDark .csnav-drawer-tag{display:block;margin:14px 0 0;text-align:center;font-size:12px;
+            letter-spacing:.08em;color:rgba(255,208,138,.75)}
+        .offcanvas-backdrop.show{background:#0B1E3A;opacity:.5}
         /* Keep the mobile bugfix: the nav's glass blur traps the fixed drawer, so drop the
            blur on mobile (the nav keeps its solid background). Desktop keeps the glass. */
         #mainNav.csnav--solid,
@@ -55,8 +87,10 @@
         #offcanvasNavbarDark .offcanvas-body,
         #offcanvasNavbarDark .offcanvas-header{background:transparent!important}
     }
-    #offcanvasNavbarDark .nav-link{color:#2A2F37!important}
-    #offcanvasNavbarDark .btn-close{filter:none}
+    @media (min-width:992px){
+        #offcanvasNavbarDark .nav-link{color:#2A2F37!important}
+        #offcanvasNavbarDark .csnav-drawer-tag{display:none}
+    }
 
     /* Mid-size laptop fix (~1280px): the rigid col-lg-2/6/4 split let the wordmark overflow
        its column into the first nav link, and the two-word labels (House Hunt, Contact Us,
@@ -155,6 +189,7 @@
                                 <a href="{{ route('login') }}" class="theme-btn-outline"><span>{{ __('Sign In') }}</span></a>
                             @endauth
                         </div>
+                        <p class="csnav-drawer-tag d-lg-none">{{ __('Real Estate. Simplified. Connected.') }}</p>
                     </div>
                 </div>
             </div>

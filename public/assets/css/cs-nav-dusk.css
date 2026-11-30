@@ -1,0 +1,428 @@
+/* ══════════════════════════════════════════════════════════════════════════════
+   CS NAV CHROME — "dusk" menus (2026-11-30)
+   ──────────────────────────────────────────────────────────────────────────────
+   The app chrome (left sidebar, its mobile slide-in drawer, the topbar brand box,
+   the bell/profile/language buttons and their dropdown panels) restyled to match the
+   owner-dashboard dusk language: #0B1E3A → #10294D → #185FA5 with a warm amber glow
+   (#FFD08A / #E7A339 / #EF7B2D).
+
+   ONE file, loaded from common.layouts.style AFTER style.css + responsive.css, so it
+   applies to EVERY account type (owner, tenant, maintainer, affiliate, admin) — they
+   all share the same .vertical-menu / #sidebar-menu / #page-topbar markup.
+
+   This is an override layer on the vendor theme, hence the !important + id-scoped
+   selectors: they must beat the theme's `#sidebar-menu ul li a` rules, the
+   `.mm-active > a {…!important}` rules and the global
+   `a:hover:not(…){color:var(--primary-color)!important}` link rule.
+   ══════════════════════════════════════════════════════════════════════════════ */
+
+:root {
+    --dusk-0: #0B1E3A;
+    --dusk-1: #10294D;
+    --dusk-2: #123563;
+    --dusk-blue: #185FA5;
+    --dusk-sky: #8EC5FF;
+    --dusk-amber-1: #FFD08A;
+    --dusk-amber-2: #E7A339;
+    --dusk-amber-3: #EF7B2D;
+    --dusk-ink: rgba(230, 238, 248, .74);
+    --dusk-ink-dim: rgba(230, 238, 248, .55);
+    --dusk-line: rgba(255, 255, 255, .08);
+}
+
+/* ─────────────────────────── Sidebar surface ─────────────────────────── */
+.vertical-menu {
+    background:
+        radial-gradient(120% 45% at 100% 104%, rgba(239, 140, 52, .30) 0%, rgba(239, 140, 52, 0) 62%),
+        radial-gradient(90% 30% at 0% 0%, rgba(56, 189, 248, .10) 0%, rgba(56, 189, 248, 0) 70%),
+        linear-gradient(180deg, var(--dusk-0) 0%, var(--dusk-1) 55%, var(--dusk-2) 100%) !important;
+    border-inline-end: 1px solid var(--dusk-line);
+    box-shadow: 8px 0 28px -22px rgba(11, 30, 58, .9);
+}
+.vertical-menu .simplebar-scrollbar:before { background: rgba(255, 255, 255, .28) !important; }
+
+/* Desktop: the brand box sits in the topbar directly above the sidebar — paint it the
+   same dusk so the column reads as ONE continuous surface. custom.js pins the menu at an
+   inline top:100px, which left a 20px light seam under the 80px header; close it (except
+   when the admin LOGIN_HELP #notice strip is showing, which legitimately pushes it down). */
+@media (min-width: 993px) {
+    body:not(:has(#notice)) .vertical-menu { top: 80px !important; }
+    #page-topbar .navbar-brand-box {
+        background: var(--dusk-0) !important;
+        border-inline-end: 1px solid var(--dusk-line);
+    }
+    #page-topbar .navbar-brand-box .cs-brand__word--a { color: #fff; }
+    #page-topbar .navbar-brand-box .cs-brand__word--b { color: var(--dusk-sky); }
+    #page-topbar .navbar-brand-box .cs-brand__icon { filter: drop-shadow(0 4px 10px rgba(0, 0, 0, .35)); }
+    #page-topbar .navbar-brand-box .cs-brand__mono { background: linear-gradient(135deg, var(--dusk-amber-1), var(--dusk-amber-3)); color: #1A1206; }
+}
+
+/* ─────────────────────────── Menu items ─────────────────────────── */
+#sidebar-menu { padding: 14px 0 34px !important; }
+
+.vertical-menu #sidebar-menu > ul > li { margin: 2px 12px; width: auto !important; }
+
+.vertical-menu #sidebar-menu ul li a {
+    color: var(--dusk-ink) !important;
+    font-weight: 500;
+    transition: background .18s, color .18s;
+}
+.vertical-menu #sidebar-menu > ul > li > a {
+    display: flex !important;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 10px !important;
+    border-radius: 11px;
+    font-size: 13.5px;
+    line-height: 1.3;
+}
+/* label grows; the nav-count badge (a sibling <span>) keeps its intrinsic size */
+.vertical-menu #sidebar-menu > ul > li > a > span:first-of-type { flex: 1; min-width: 0; }
+.vertical-menu #sidebar-menu > ul > li > a > span + span { flex: none; margin-left: 0 !important; }
+
+/* Icon tile */
+.vertical-menu #sidebar-menu > ul > li > a > i {
+    flex: none;
+    width: 32px; min-width: 32px; height: 32px;
+    padding: 0 !important;
+    border-radius: 9px;
+    display: inline-grid !important;
+    place-items: center;
+    font-size: 16.5px !important;
+    line-height: 1 !important;
+    color: #9CC3EE !important;
+    background: rgba(255, 255, 255, .06) !important;
+    border: 1px solid rgba(255, 255, 255, .06);
+    transition: background .18s, color .18s, box-shadow .18s;
+}
+
+/* Hover */
+.vertical-menu #sidebar-menu > ul > li > a:hover,
+.vertical-menu #sidebar-menu > ul > li > a:focus-visible {
+    background: rgba(255, 255, 255, .07) !important;
+    color: #fff !important;
+}
+.vertical-menu #sidebar-menu > ul > li > a:hover > i { color: var(--dusk-amber-1) !important; background: rgba(255, 255, 255, .1) !important; }
+
+/* Open group (metismenu marks an EXPANDED parent .mm-active too) — soft lift only */
+.vertical-menu #sidebar-menu > ul > li.mm-active > a {
+    color: #fff !important;
+    background: rgba(255, 255, 255, .06) !important;
+}
+.vertical-menu #sidebar-menu > ul > li.mm-active > a > i { color: var(--dusk-amber-1) !important; }
+
+/* CURRENT page (custom.js / the controllers put .active on the matching <a>) — the
+   "you are here" row: blue sweep + amber icon tile. :has() lifts it to the parent row
+   when the current page is a sub-item. */
+.vertical-menu #sidebar-menu > ul > li:has(a.active) > a,
+.vertical-menu #sidebar-menu > ul > li > a.active {
+    color: #fff !important;
+    background: linear-gradient(100deg, rgba(24, 95, 165, .62) 0%, rgba(24, 95, 165, .18) 100%) !important;
+    box-shadow: inset 0 0 0 1px rgba(142, 197, 255, .14);
+}
+.vertical-menu #sidebar-menu > ul > li:has(a.active) > a > i,
+.vertical-menu #sidebar-menu > ul > li > a.active > i {
+    color: #1A1206 !important;
+    background: linear-gradient(135deg, var(--dusk-amber-1) 0%, var(--dusk-amber-2) 55%, var(--dusk-amber-3) 100%) !important;
+    border-color: transparent;
+    box-shadow: 0 6px 14px -6px rgba(239, 123, 45, .75);
+}
+
+/* Caret */
+.vertical-menu #sidebar-menu .has-arrow:after {
+    color: rgba(230, 238, 248, .4);
+    font-size: .95rem;
+    margin-inline-start: auto;
+    order: 3;
+}
+.vertical-menu #sidebar-menu .mm-active > .has-arrow:after,
+.vertical-menu #sidebar-menu .has-arrow:hover:after { color: var(--dusk-amber-1); }
+
+/* ─────────────────────────── Sub-menus ─────────────────────────── */
+.vertical-menu #sidebar-menu ul li ul.sub-menu {
+    margin: 4px 0 6px 25px;
+    margin-inline-start: 25px;
+    padding: 2px 0 !important;
+    border-inline-start: 1px solid rgba(142, 197, 255, .16);
+}
+.vertical-menu #sidebar-menu ul li ul.sub-menu li a {
+    display: flex !important;
+    align-items: center;
+    gap: 9px;
+    padding: 6px 10px 6px 16px !important;
+    padding-inline-start: 16px !important;
+    margin-inline-start: 6px;
+    border-radius: 8px;
+    font-size: 12.8px;
+    color: var(--dusk-ink-dim) !important;
+}
+.vertical-menu #sidebar-menu ul li ul.sub-menu li a::before {
+    flex: none;
+    width: 5px !important; height: 5px !important;
+    margin: 0 !important;
+    background-color: rgba(230, 238, 248, .3) !important;
+    transition: background-color .18s, box-shadow .18s;
+}
+.vertical-menu #sidebar-menu ul li ul.sub-menu li a:hover {
+    color: #fff !important;
+    background: rgba(255, 255, 255, .05) !important;
+}
+.vertical-menu #sidebar-menu ul li ul.sub-menu li a:hover::before { background-color: var(--dusk-amber-1) !important; }
+.vertical-menu #sidebar-menu ul li ul.sub-menu li.mm-active > a,
+.vertical-menu #sidebar-menu ul li ul.sub-menu li a.active {
+    color: var(--dusk-amber-1) !important;
+    font-weight: 600;
+    background: rgba(255, 208, 138, .08) !important;
+}
+.vertical-menu #sidebar-menu ul li ul.sub-menu li.mm-active > a::before,
+.vertical-menu #sidebar-menu ul li ul.sub-menu li a.active::before {
+    background-color: var(--dusk-amber-1) !important;
+    box-shadow: 0 0 0 3px rgba(255, 208, 138, .18);
+}
+/* Theme paints a tinted square behind icons inside .mm-active .active — drop it on dusk. */
+.vertical-menu .mm-active .active i { background-color: transparent; }
+
+/* Knowledge-base highlight (shared _kb-nav-style) — keep it the standout blue card, but as a
+   rounded pill that fits the dusk layout instead of the flush-left tab. */
+.vertical-menu #sidebar-menu .kb-nav-highlight {
+    background: linear-gradient(120deg, #2272C3 0%, #185FA5 55%, #134E89 100%) !important;
+    border-radius: 11px !important;
+    border: 1px solid rgba(142, 197, 255, .28);
+    box-shadow: 0 10px 22px -12px rgba(56, 140, 230, .8) !important;
+    margin-top: 8px !important;
+}
+.vertical-menu #sidebar-menu .kb-nav-highlight > i {
+    background: rgba(255, 255, 255, .16) !important;
+    color: #fff !important;
+    border-color: transparent;
+    box-shadow: none;
+}
+
+/* Mobile brand block at the top of the drawer */
+.vertical-menu .ow-menu-brand {
+    padding: 22px 16px 14px;
+    margin: 0 16px 4px;
+    border-bottom: 1px solid var(--dusk-line);
+}
+.vertical-menu .ow-menu-brand img { filter: drop-shadow(0 8px 16px rgba(0, 0, 0, .4)); }
+
+/* ─────────────────────────── Collapsed (desktop icon rail) ─────────────────────────── */
+@media (min-width: 993px) {
+    /* The theme makes the collapsed rail position:absolute (so long menus scroll with the
+       page) — which means it ends after one viewport. Paint the 80px rail onto the body,
+       fixed, so the dusk column never "runs out" when the page is scrolled. */
+    body.vertical-collpsed {
+        background-image: linear-gradient(180deg, var(--dusk-0) 0%, var(--dusk-1) 55%, var(--dusk-2) 100%) !important;
+        background-size: 80px 100% !important;
+        background-repeat: no-repeat !important;
+        background-attachment: fixed !important;
+    }
+    [dir="rtl"] body.vertical-collpsed, body.direction-rtl.vertical-collpsed { background-position: right top !important; }
+
+    /* …and let that painted rail show through the (absolute) menu box, so there's no seam
+       where the box ends. */
+    body.vertical-collpsed .vertical-menu { background: transparent !important; box-shadow: none; border: 0; }
+    body.vertical-collpsed .vertical-menu #sidebar-menu > ul > li { margin: 3px 12px; }
+    body.vertical-collpsed .vertical-menu #sidebar-menu > ul > li > a {
+        min-height: 0 !important;
+        padding: 6px 12px !important;
+        justify-content: flex-start;
+    }
+    body.vertical-collpsed .vertical-menu #sidebar-menu > ul > li > a > span { padding-inline-start: 4px !important; }
+
+    /* Hover flyout: the label pill + the sub-menu card, both dusk */
+    body.vertical-collpsed .vertical-menu #sidebar-menu > ul > li:hover > a {
+        width: 250px !important;
+        background: var(--dusk-2) !important;
+        color: #fff !important;
+        border-radius: 11px 11px 11px 0;
+        box-shadow: 0 16px 30px -16px rgba(0, 0, 0, .6);
+    }
+    body.vertical-collpsed .vertical-menu #sidebar-menu > ul > li:hover > a > i { color: var(--dusk-amber-1) !important; }
+    body.vertical-collpsed .vertical-menu #sidebar-menu > ul > li:hover > ul {
+        left: 56px !important;
+        width: 194px !important;
+        margin: 0 !important;
+        padding: 6px !important;
+        border: 0 !important;
+        background: var(--dusk-1) !important;
+        border-radius: 0 0 12px 12px;
+        box-shadow: 0 22px 36px -18px rgba(0, 0, 0, .7) !important;
+    }
+    body.vertical-collpsed .vertical-menu #sidebar-menu > ul > li:hover > ul a {
+        width: auto !important;
+        padding: 7px 10px !important;
+        margin: 0 !important;
+        color: var(--dusk-ink) !important;
+    }
+    body.vertical-collpsed .vertical-menu #sidebar-menu > ul > li:hover > ul a:hover { color: #fff !important; }
+}
+
+/* ─────────────────────────── Mobile slide-in drawer ─────────────────────────── */
+@media (max-width: 992px) {
+    body.sidebar-enable .vertical-menu {
+        width: 272px;
+        border-radius: 0 22px 22px 0;
+        overflow: hidden;
+        box-shadow: 18px 0 44px -18px rgba(11, 30, 58, .85);
+        animation: csDrawerIn .26s cubic-bezier(.16, 1, .3, 1);
+    }
+    body.direction-rtl.sidebar-enable .vertical-menu { border-radius: 22px 0 0 22px; }
+    /* Dusk-tinted scrim instead of the neutral grey one */
+    body.sidebar-enable::before { background: rgba(11, 30, 58, .45) !important; }
+    /* The brand box is empty on phones — never show a dusk stub there */
+    #page-topbar .navbar-brand-box { background: transparent !important; }
+}
+@keyframes csDrawerIn {
+    from { transform: translateX(-24px); opacity: .4; }
+    to   { transform: none; opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+    body.sidebar-enable .vertical-menu { animation: none; }
+}
+
+/* ══════════════════════════ TOPBAR ══════════════════════════ */
+#page-topbar {
+    background: #fff !important;
+    border-bottom: 1px solid #E8EDF3;
+    box-shadow: 0 6px 20px -16px rgba(11, 30, 58, .35);
+}
+#page-topbar #vertical-menu-btn { color: var(--dusk-1); }
+#page-topbar #vertical-menu-btn i {
+    width: 38px; height: 38px; border-radius: 12px;
+    display: inline-grid; place-items: center; font-size: 19px;
+    background: #F1F5FA; transition: background .18s, color .18s;
+}
+#page-topbar #vertical-menu-btn:hover i { background: #E6F1FB; color: var(--dusk-blue); }
+
+/* Round icon buttons: language + bell */
+#page-topbar .noti-icon { padding-left: 5px !important; padding-right: 5px !important; }
+#page-topbar .noti-icon > i {
+    width: 38px; height: 38px; border-radius: 12px;
+    display: inline-grid; place-items: center;
+    font-size: 18px; color: var(--dusk-1);
+    background: #F1F5FA;
+    transition: background .18s, color .18s;
+}
+#page-topbar .noti-icon:hover > i,
+#page-topbar .noti-icon[aria-expanded="true"] > i { background: #E6F1FB; color: var(--dusk-blue); }
+#page-topbar .noti-icon > img { width: 30px; height: 30px; box-shadow: 0 0 0 4px #F1F5FA; }
+#page-topbar .navbar-header .dropdown .show.header-item { background: transparent !important; }
+
+/* Unread COUNT chip (replaces the bare red dot). Keeps the .noti-dot class so the shared
+   "mark all as read" handler still removes it. */
+#page-topbar .noti-icon .noti-count {
+    top: 17px !important; right: -1px !important;
+    width: auto !important; height: 19px !important; min-width: 19px;
+    padding: 0 5px;
+    border-radius: 99px !important;
+    border: 2px solid #fff;
+    background: linear-gradient(135deg, #F59E0B 0%, var(--dusk-amber-3) 60%, #D9480F 100%) !important;
+    color: #fff; font-size: 10px; font-weight: 800; line-height: 15px; text-align: center;
+    box-shadow: 0 4px 10px -3px rgba(239, 123, 45, .8);
+    animation: csCountPulse 2.4s ease-out infinite;
+}
+@keyframes csCountPulse {
+    0%   { box-shadow: 0 0 0 0 rgba(239, 123, 45, .45), 0 4px 10px -3px rgba(239, 123, 45, .8); }
+    70%  { box-shadow: 0 0 0 7px rgba(239, 123, 45, 0), 0 4px 10px -3px rgba(239, 123, 45, .8); }
+    100% { box-shadow: 0 0 0 0 rgba(239, 123, 45, 0), 0 4px 10px -3px rgba(239, 123, 45, .8); }
+}
+@media (prefers-reduced-motion: reduce) { #page-topbar .noti-icon .noti-count { animation: none; } }
+
+/* Profile pill */
+#page-topbar #page-header-user-dropdown {
+    height: auto !important;
+    margin: 0 0 0 4px;
+    padding: 4px 12px 4px 4px !important;
+    gap: 8px;
+    border-radius: 99px !important;
+    background: #F1F5FA;
+    color: var(--dusk-1);
+    transition: background .18s, box-shadow .18s;
+}
+#page-topbar #page-header-user-dropdown:hover,
+#page-topbar #page-header-user-dropdown[aria-expanded="true"] { background: #E6F1FB; box-shadow: 0 0 0 3px rgba(24, 95, 165, .08); }
+#page-topbar #page-header-user-dropdown .header-profile-user,
+#page-topbar #page-header-user-dropdown .cs-avatar { width: 32px; height: 32px; box-shadow: 0 0 0 2px #fff; }
+#page-topbar #page-header-user-dropdown .font-medium { margin-left: 0 !important; font-weight: 600; font-size: 13.5px; }
+#page-topbar #page-header-user-dropdown .mdi-chevron-down { color: #7A8BA3; }
+#page-topbar .user-dropdown { display: inline-flex !important; align-items: center; height: 80px; }
+
+/* ─────────────────────────── Dropdown panels ─────────────────────────── */
+#page-topbar .dropdown-menu {
+    border: 1px solid #E8EDF3;
+    border-radius: 16px;
+    padding: 6px;
+    overflow: hidden;
+    box-shadow: 0 28px 50px -24px rgba(11, 30, 58, .45), 0 2px 6px rgba(11, 30, 58, .06);
+    min-width: 232px;
+}
+#page-topbar .dropdown-menu .dropdown-item {
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    font-size: 13.5px; font-weight: 500;
+    color: #2A2F37;
+    transition: background .15s, color .15s;
+}
+#page-topbar .dropdown-menu .dropdown-item > i {
+    flex: none; width: 30px; height: 30px; margin: 0 !important;
+    border-radius: 9px; display: inline-grid; place-items: center;
+    font-size: 15.5px; background: #F1F5FA; color: var(--dusk-blue);
+}
+#page-topbar .dropdown-menu .dropdown-item:hover,
+#page-topbar .dropdown-menu .dropdown-item:focus { background: #F4F8FD; color: var(--dusk-blue) !important; }
+#page-topbar .dropdown-menu .dropdown-item:hover > i { background: #E6F1FB; }
+#page-topbar .dropdown-menu .dropdown-item[href*="logout"]:hover { background: #FEF2F2; color: #B42318 !important; }
+#page-topbar .dropdown-menu .dropdown-item[href*="logout"]:hover > i { background: #FEE2E2; color: #B42318; }
+#page-topbar .dropdown-menu .dropdown-divider { margin: 6px 4px; border-color: #EEF2F7; }
+
+/* Identity card at the top of the profile menu (common.partials.user-menu-head) */
+.cs-umenu-head {
+    position: relative;
+    display: flex; align-items: center; gap: 12px;
+    margin: -6px -6px 6px;
+    padding: 16px 16px 14px;
+    color: #E6EEF8;
+    background:
+        radial-gradient(80% 140% at 100% 120%, rgba(239, 140, 52, .45) 0%, rgba(239, 140, 52, 0) 60%),
+        linear-gradient(135deg, var(--dusk-0) 0%, var(--dusk-1) 55%, var(--dusk-blue) 140%);
+}
+.cs-umenu-head .cs-umenu-head__avatar { width: 42px !important; height: 42px !important; font-size: 14px; flex: none; box-shadow: 0 0 0 2px rgba(255, 255, 255, .85); }
+.cs-umenu-head__meta { min-width: 0; }
+.cs-umenu-head__name { font-size: 14.5px; font-weight: 700; color: #fff; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 190px; }
+.cs-umenu-head__mail { font-size: 11.5px; color: rgba(230, 238, 248, .7); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 190px; }
+.cs-umenu-head__role {
+    display: inline-block; margin-top: 6px;
+    font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+    color: var(--dusk-amber-1);
+    padding: 2px 8px; border-radius: 99px;
+    background: rgba(255, 208, 138, .12); border: 1px solid rgba(255, 208, 138, .3);
+}
+
+/* Notifications panel — dusk header strip, soft rows */
+#page-topbar .dropdown-menu-lg { padding: 0; width: 340px; }
+#page-topbar .dropdown-menu-lg > .p-3:first-child {
+    color: #fff;
+    background:
+        radial-gradient(70% 160% at 100% 120%, rgba(239, 140, 52, .4) 0%, rgba(239, 140, 52, 0) 60%),
+        linear-gradient(135deg, var(--dusk-0) 0%, var(--dusk-1) 60%, var(--dusk-blue) 150%);
+}
+#page-topbar .dropdown-menu-lg > .p-3:first-child h5 { color: #fff; font-size: 15px; font-weight: 700; }
+#page-topbar .js-notif-read-all { color: var(--dusk-amber-1) !important; font-weight: 600; }
+#page-topbar .js-notif-read-all:hover { color: #fff !important; }
+#page-topbar .dropdown-menu-lg [data-simplebar] { max-height: 340px; padding: 6px; }
+#page-topbar .notification-item { display: block; border-radius: 12px; }
+#page-topbar .notification-item .d-flex { padding: 10px 10px; border-radius: 12px; transition: background .15s; }
+#page-topbar .notification-item .d-flex:hover { background: #F4F8FD; }
+#page-topbar .notification-item h6 { font-size: 13px; font-weight: 700; color: var(--dusk-1); }
+#page-topbar .notification-item p { font-size: 12.5px; color: #4B5563; }
+#page-topbar .notification-item .font-12 { color: #94A3B8; }
+#page-topbar .dropdown-menu-lg > .border-top { border-color: #EEF2F7 !important; }
+#page-topbar .dropdown-menu-lg > .border-top a { font-weight: 600; color: var(--dusk-blue); border-radius: 10px; padding: 8px; }
+#page-topbar .dropdown-menu-lg > .border-top a:hover { background: #F4F8FD; }
+
+@media (max-width: 575px) {
+    #page-topbar .dropdown-menu-lg { width: calc(100vw - 24px); }
+    #page-topbar #page-header-user-dropdown { padding-right: 8px !important; }
+}
