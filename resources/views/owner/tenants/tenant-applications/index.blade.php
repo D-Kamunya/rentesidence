@@ -233,6 +233,85 @@ select.ta-form-control {
 .ta-muted { color: var(--gray-500); font-size: 11.5px; }
 .ta-pipe-warn { background: var(--amber-light); border-color: var(--amber-border); color: var(--amber); }
 .ta-pipe-bad  { background: var(--red-light); border-color: var(--red-border); color: var(--red); }
+/* Premium screening panel — brand "dusk" duotone: midnight navy + sunset amber + electric cyan */
+.ta-scr {
+    position: relative; overflow: hidden; margin-top: 14px; padding: 14px 14px 13px; border-radius: 12px;
+    color: #E6EEF8; font-size: 12px;
+    background:
+        radial-gradient(120% 90% at 100% 120%, rgba(239, 140, 52, .38) 0%, rgba(239, 140, 52, 0) 55%),
+        radial-gradient(90% 70% at 0% -10%, rgba(56, 189, 248, .16) 0%, rgba(56, 189, 248, 0) 60%),
+        linear-gradient(155deg, #0B1E3A 0%, #10294D 55%, #1A2F52 100%);
+    border: 1px solid rgba(231, 163, 57, .35);
+    box-shadow: 0 6px 18px -8px rgba(11, 30, 58, .55), inset 0 1px 0 rgba(255, 255, 255, .06);
+}
+.ta-scr::before { /* diagonal LED light beam */
+    content: ""; position: absolute; top: -40%; left: -30%; width: 60%; height: 180%;
+    background: linear-gradient(90deg, rgba(56, 189, 248, 0), rgba(56, 189, 248, .10), rgba(56, 189, 248, 0));
+    transform: rotate(25deg); pointer-events: none;
+}
+.ta-scr > * { position: relative; }
+.ta-scr-head { display: flex; align-items: center; gap: 10px; }
+.ta-scr-emblem {
+    flex-shrink: 0; width: 32px; height: 32px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center;
+    font-size: 18px; color: #1A1206; background: linear-gradient(135deg, #FFD08A 0%, #E7A339 45%, #EF7B2D 100%);
+    box-shadow: 0 0 0 3px rgba(231, 163, 57, .18), 0 4px 12px -2px rgba(239, 123, 45, .55);
+}
+.ta-scr-title { font-weight: 700; font-size: 13px; letter-spacing: .2px; color: #fff; }
+.ta-scr-sub { font-size: 10.5px; color: #7DD3FC; letter-spacing: .2px; }
+.ta-scr-stamp {
+    margin-left: auto; flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 99px;
+    font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .6px;
+    color: #FFD08A; background: rgba(231, 163, 57, .14); border: 1px solid rgba(231, 163, 57, .45);
+}
+.ta-scr-text { color: #C4D3E6; line-height: 1.5; }
+.ta-scr-meta { color: #8CA3C0; font-size: 10.5px; margin-top: 5px; }
+.ta-scr-headline { font-weight: 700; font-size: 13.5px; color: #fff; margin-bottom: 3px; }
+.ta-scr-cta {
+    width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 10px 14px;
+    border: none; border-radius: 9px; cursor: pointer; font-weight: 700; font-size: 13px; letter-spacing: .2px; color: #1A1206;
+    background: linear-gradient(100deg, #FFD08A 0%, #E7A339 40%, #EF7B2D 100%);
+    box-shadow: 0 6px 16px -6px rgba(239, 123, 45, .75), inset 0 1px 0 rgba(255, 255, 255, .45);
+    transition: transform .15s ease, box-shadow .15s ease, filter .15s ease;
+}
+.ta-scr-cta:hover { transform: translateY(-1px); filter: brightness(1.05); box-shadow: 0 10px 22px -8px rgba(239, 123, 45, .85), inset 0 1px 0 rgba(255,255,255,.5); }
+.ta-scr-cta:disabled { opacity: .6; cursor: wait; transform: none; }
+.ta-scr-cta .iconify { font-size: 16px; }
+.ta-scr-result { display: flex; align-items: center; gap: 14px; margin-top: 12px; animation: taScrIn .5s ease both; }
+@keyframes taScrIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+/* score ring — colour by band */
+.ta-scr-ring {
+    --c: #38BDF8; flex-shrink: 0; width: 74px; height: 74px; border-radius: 50%; padding: 5px;
+    background: conic-gradient(var(--c) calc(var(--pct) * 1%), rgba(255, 255, 255, .10) 0);
+    box-shadow: 0 0 18px -4px var(--c);
+}
+.ta-scr-ring-inner {
+    width: 100%; height: 100%; border-radius: 50%; background: #0D2244;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1;
+}
+.ta-scr-num { font-size: 22px; font-weight: 800; color: #fff; }
+.ta-scr-of { font-size: 9.5px; color: #8CA3C0; margin-top: 2px; }
+.ta-scr-band {
+    --c: #38BDF8; display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 4px; border-radius: 99px;
+    font-weight: 700; font-size: 12px; color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent);
+    border: 1px solid color-mix(in srgb, var(--c) 45%, transparent); margin-bottom: 6px;
+}
+.ta-scr-band b {
+    display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%;
+    background: var(--c); color: #0B1E3A; font-size: 11px;
+}
+.band-excellent { --c: #34D399; } .band-good { --c: #38BDF8; } .band-fair { --c: #FBBF24; }
+.band-poor { --c: #FB923C; } .band-high_risk { --c: #F87171; } .band-unrated { --c: #94A3B8; }
+.ta-scr-fresh {
+    flex-shrink: 0; width: 56px; height: 56px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+    font-size: 26px; color: #7DD3FC; background: rgba(56, 189, 248, .10); border: 1px solid rgba(56, 189, 248, .40);
+    box-shadow: 0 0 18px -4px rgba(56, 189, 248, .7);
+}
+.ta-scr-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.ta-scr-chip {
+    display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 99px; font-size: 10.5px; font-weight: 600;
+    color: #C4D3E6; background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .14);
+}
+.ta-scr-chip.ok { color: #6EE7B7; background: rgba(52, 211, 153, .12); border-color: rgba(52, 211, 153, .40); }
 .ta-check {
     display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 9px;
     border: 0.5px solid var(--blue-border); background: var(--blue-ghost); margin-bottom: 16px; cursor: pointer;
@@ -389,31 +468,67 @@ select.ta-form-control {
                                     @endif
                                     @endif
 
-                                    {{-- ── Screening (owner-clicked, metered, cached) ── --}}
-                                    <div class="ta-section-label" style="margin-top:12px">{{ __('Screening') }}</div>
-                                    <div class="ta-pipe" id="screenBox{{ $app->id }}">
-                                        @if($lookup && $lookup->billed_as !== 'none')
-                                            <div class="ta-pipe-row">
-                                                <span class="ta-score">{{ $lookup->score_grade ?: $lookup->score }}</span>
-                                                <div>
-                                                    <strong>{{ __('Rental score') }} {{ $lookup->score }}</strong>
-                                                    @if($lookup->score_band) · {{ ucfirst($lookup->score_band) }} @endif
-                                                    <div class="ta-muted">
-                                                        {{ $lookup->was_thin_file ? __('Thin file — little history yet, weigh accordingly.') : __('Based on recorded rent-payment history.') }}
-                                                        · {{ __('screened') }} {{ $app->screened_at->format('d M Y') }}
+                                    {{-- ── Screening (owner-clicked, metered, cached) — premium "dusk" panel ── --}}
+                                    @php
+                                        $hasRecord = $lookup && $lookup->billed_as !== 'none';
+                                        $scoreVal  = $hasRecord && $lookup->score !== null ? (int) round($lookup->score) : null;
+                                        $bandKey   = $hasRecord ? ($lookup->score_band ?: 'unrated') : null;
+                                        $bandLabel = [
+                                            'excellent' => __('Excellent payer'), 'good' => __('Good payer'), 'fair' => __('Fair payer'),
+                                            'poor' => __('Inconsistent payer'), 'high_risk' => __('High risk'), 'unrated' => __('Unrated'),
+                                        ][$bandKey] ?? ucfirst(str_replace('_', ' ', (string) $bandKey));
+                                    @endphp
+                                    <div class="ta-scr {{ $lookup ? 'is-done' : '' }}" id="screenBox{{ $app->id }}">
+                                        <div class="ta-scr-head">
+                                            <span class="ta-scr-emblem"><span class="iconify" data-icon="ri:shield-star-fill"></span></span>
+                                            <div style="min-width:0">
+                                                <div class="ta-scr-title">{{ __('Rental Credibility Check') }}</div>
+                                                <div class="ta-scr-sub">{{ __('From real rent-payment records on Centresidence') }}</div>
+                                            </div>
+                                            @if($lookup)
+                                                <span class="ta-scr-stamp"><span class="iconify" data-icon="ri:checkbox-circle-fill"></span>{{ __('Screened') }}</span>
+                                            @endif
+                                        </div>
+
+                                        @if($hasRecord)
+                                            <div class="ta-scr-result">
+                                                <div class="ta-scr-ring band-{{ $bandKey }}" style="--pct: {{ $scoreVal ?? 0 }}">
+                                                    <div class="ta-scr-ring-inner">
+                                                        <span class="ta-scr-num">{{ $scoreVal ?? '—' }}</span>
+                                                        <span class="ta-scr-of">/100</span>
                                                     </div>
+                                                </div>
+                                                <div style="min-width:0;flex:1">
+                                                    <span class="ta-scr-band band-{{ $bandKey }}">
+                                                        @if($lookup->score_grade && $lookup->score_grade !== '—')<b>{{ $lookup->score_grade }}</b>@endif
+                                                        {{ $bandLabel }}
+                                                    </span>
+                                                    <div class="ta-scr-text">
+                                                        {{ $lookup->was_thin_file
+                                                            ? __('Provisional — limited history so far. Weigh alongside references.')
+                                                            : __('Based on how they actually paid rent on Centresidence.') }}
+                                                    </div>
+                                                    <div class="ta-scr-meta">{{ __('Screened') }} {{ $app->screened_at->format('d M Y') }}</div>
                                                 </div>
                                             </div>
                                         @elseif($lookup)
-                                            <div class="ta-muted">{{ __('No rental record on Centresidence for this phone (not charged). A new renter is not a bad renter.') }} · {{ $app->screened_at->format('d M Y') }}</div>
-                                        @else
-                                            <div class="ta-pipe-row">
-                                                <button type="button" class="ta-btn ta-btn-ghost ta-btn-sm"
-                                                        onclick="taScreen({{ $app->id }}, this)">
-                                                    <span class="iconify" data-icon="ri:shield-user-line"></span>{{ __('Screen applicant') }}
-                                                </button>
-                                                <span class="ta-muted">{{ __('Uses one screening (only charged if a record is found).') }}</span>
+                                            <div class="ta-scr-result">
+                                                <span class="ta-scr-fresh"><span class="iconify" data-icon="ri:user-star-line"></span></span>
+                                                <div style="min-width:0;flex:1">
+                                                    <div class="ta-scr-headline">{{ __('No rental record yet') }}</div>
+                                                    <div class="ta-scr-text">{{ __('First time renting on Centresidence. A new renter is not a bad renter — weigh their references and documents.') }}</div>
+                                                    <div class="ta-scr-chips">
+                                                        <span class="ta-scr-chip ok"><span class="iconify" data-icon="ri:wallet-3-line"></span>{{ __('Not charged') }}</span>
+                                                        <span class="ta-scr-chip">{{ __('Checked') }} {{ $app->screened_at->format('d M Y') }}</span>
+                                                    </div>
+                                                </div>
                                             </div>
+                                        @else
+                                            <div class="ta-scr-text" style="margin:10px 0 12px">{{ __('See how this applicant has actually paid rent before — punctuality, arrears and history — before you hand over the keys.') }}</div>
+                                            <button type="button" class="ta-scr-cta" onclick="taScreen({{ $app->id }}, this)">
+                                                <span class="iconify" data-icon="ri:search-eye-line"></span>{{ __('Screen applicant') }}
+                                            </button>
+                                            <div class="ta-scr-meta" style="text-align:center;margin-top:7px">{{ __('Uses one screening · only charged if a record is found') }}</div>
                                         @endif
                                     </div>
 
@@ -859,12 +974,15 @@ select.ta-form-control {
             confirmText: @json(__('Screen'))
         }).then(function (ok) {
             if (!ok) return;
+            var label = btn.innerHTML;
+            var reset = function () { btn.disabled = false; btn.innerHTML = label; };
             btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> ' + @json(__('Checking rental records…'));
             taPost(@json(route('owner.tenant.applications.screen', ['id' => '__ID__'])).replace('__ID__', id)).then(function (res) {
-                if (!res.status) { btn.disabled = false; toastr.error(res.message); return; }
+                if (!res.status) { reset(); toastr.error(res.message); return; }
                 toastr.success(res.message);
                 window.location.reload();
-            }).catch(function () { btn.disabled = false; toastr.error(@json(__('Something went wrong.'))); });
+            }).catch(function () { reset(); toastr.error(@json(__('Something went wrong.'))); });
         });
     }
 </script>

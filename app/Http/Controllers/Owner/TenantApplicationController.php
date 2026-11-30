@@ -39,6 +39,7 @@ class TenantApplicationController extends Controller
         $templates = $agreementsAvailable ? app(AgreementService::class)->templatesFor($ownerId) : collect();
 
         return view('owner.tenants.tenant-applications.index', [
+            'pageTitle'           => __('Tenant Applications'),
             'applications'        => $applications,
             'agreementsAvailable' => $agreementsAvailable,
             'templates'           => $templates,
