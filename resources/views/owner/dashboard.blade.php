@@ -24,8 +24,11 @@
                          financing banner; now targeted + server-side dismiss). --}}
                     @include('owner.partials.upgrade-advisor')
 
-                    {{-- ══ Personal hero — greeting + portfolio + this month's collection + wallet ══ --}}
+                    {{-- ══ Personal hero — the owner's own building(s), greeting, wallet (tangibilization:
+                         "yes, this is MY property", not a spreadsheet). Photos crossfade for multi-property owners. ══ --}}
                     @php
+                        // currencyPrice(0) returns a bare 0 (it treats 0 as null) — keep money looking like money here.
+                        $cp = fn ($v) => (float) $v != 0 ? currencyPrice($v) : (getCurrencyPlacement() == 'after' ? '0.00 ' . getCurrencySymbol() : getCurrencySymbol() . '0.00');
                         $dhUser  = auth()->user();
                         $dhFirst = trim($dhUser->first_name ?? '');
                         // A salutation stored as the first name ("Mr", "Dr"…) → greet with the full name instead.
@@ -33,101 +36,156 @@
                             $dhFirst = trim(($dhUser->first_name ?? '') . ' ' . ($dhUser->last_name ?? '')) ?: __('there');
                         }
                         $dhHour  = (int) now()->format('G');
-                        [$dhGreet, $dhIcon] = $dhHour < 12 ? [__('Good morning'), 'ri-sun-line']
-                                            : ($dhHour < 17 ? [__('Good afternoon'), 'ri-sun-cloudy-line'] : [__('Good evening'), 'ri-moon-clear-line']);
-                        $dhPortfolio = $totalProperties === 1 && $properties->first()
-                            ? $properties->first()->name
-                            : ($totalProperties > 1 ? __('your :n properties', ['n' => $totalProperties]) : __('your portfolio'));
-                        $dhOcc   = $totalUnitsdash > 0 ? (int) round(($totalTenants / $totalUnitsdash) * 100) : 0;
-                        $dhPct   = $monthBilled > 0 ? (int) min(100, round(($monthCollected / $monthBilled) * 100)) : 0;
-                        $dhRingC = $dhPct >= 80 ? '#34D399' : ($dhPct >= 50 ? '#FBBF24' : '#FB923C');
-                    @endphp
-                    <div class="dh-hero mb-4">
-                        <div class="dh-hero__main">
-                            <div class="dh-hero__eyebrow"><i class="{{ $dhIcon }}"></i> {{ now()->format('l, j F') }}</div>
-                            <h2 class="dh-hero__title">{{ $dhGreet }}, {{ $dhFirst }}</h2>
-                            <p class="dh-hero__sub">
-                                {{ $totalProperties > 1 ? __('Here\'s how :p are doing today.', ['p' => $dhPortfolio]) : __('Here\'s how :p is doing today.', ['p' => $dhPortfolio]) }}
-                                <a href="javascript:void(0)" onclick="if(window.csOpenTour)csOpenTour()" class="dh-hero__link">{{ __('How it works') }} ›</a>
-                            </p>
-                            <div class="dh-hero__chips">
-                                <span class="dh-chip"><i class="ri-building-2-line"></i> {{ $totalProperties }} {{ Str::plural(__('property'), $totalProperties) }}</span>
-                                <span class="dh-chip"><i class="ri-home-4-line"></i> {{ $totalUnitsdash }} {{ Str::plural(__('home'), $totalUnitsdash) }}</span>
-                                <span class="dh-chip dh-chip--{{ $dhOcc >= 90 ? 'good' : ($dhOcc >= 70 ? 'mid' : 'low') }}"><i class="ri-user-smile-line"></i> {{ $dhOcc }}% {{ __('occupied') }}</span>
-                            </div>
-                        </div>
+                        $dhGreet = $dhHour < 12 ? __('Good morning') : ($dhHour < 17 ? __('Good afternoon') : __('Good evening'));
+                        $dhPropCount = $mpProperties->count();
+                        if ($mpScope) {
+                            $dhLine = __('Here\'s how :p is doing today.', ['p' => $mpScope->name]);
+                        } elseif ($dhPropCount === 1) {
+                            $dhLine = __('Here\'s how :p is doing today.', ['p' => $mpProperties->first()->name]);
+                        } elseif ($dhPropCount > 1) {
+                            $dhLine = __('Here\'s how your :n properties are doing today.', ['n' => $dhPropCount]);
+                        } else {
+                            $dhLine = __('Let\'s get your first property set up.');
+                        }
+                        $dhOcc = $mpUnits > 0 ? (int) min(100, round(($mpOccupied / $mpUnits) * 100)) : 0;
 
-                        <div class="dh-hero__month">
-                            <div class="dh-ring" style="--pct: {{ $dhPct }}; --ring: {{ $dhRingC }};">
-                                <span>{{ $monthBilled > 0 ? $dhPct.'%' : '—' }}</span>
+                        $subscriptionService = app(\App\Services\SubscriptionService::class);
+                        $unitLimit = $subscriptionService->getUnitLimit();
+                        $remainingUnits = $unitLimit['remaining'] ?? 0;
+                        $totalUnits = $unitLimit['total'] ?? 0;
+                        $hasReachedLimit = $remainingUnits <= 0 && $totalUnits > 0;
+                        $isNearLimit = $remainingUnits > 0 && $remainingUnits <= 3;
+                    @endphp
+                    <div class="dh-hero mb-4 {{ count($mpPhotos) ? 'has-photo' : '' }}">
+                        @foreach ($mpPhotos as $i => $ph)
+                            <div class="dh-slide {{ $i === 0 ? 'is-on' : '' }}" style="background-image:url('{{ $ph['url'] }}');" data-name="{{ $ph['name'] }}"></div>
+                        @endforeach
+                        @unless (count($mpPhotos))
+                            {{-- No photos yet: a calm skyline so the hero still feels like a place. --}}
+                            <svg class="dh-skyline" viewBox="0 0 520 180" preserveAspectRatio="xMaxYMax meet" aria-hidden="true">
+                                <g fill="rgba(255,255,255,.08)">
+                                    <rect x="40" y="70" width="70" height="110" rx="3"/><rect x="120" y="30" width="90" height="150" rx="3"/>
+                                    <rect x="220" y="90" width="60" height="90" rx="3"/><rect x="290" y="50" width="100" height="130" rx="3"/>
+                                    <rect x="400" y="100" width="80" height="80" rx="3"/>
+                                </g>
+                                <g fill="rgba(255,208,138,.55)">
+                                    @foreach ([[135,45],[160,45],[185,45],[135,75],[185,75],[160,105],[135,135],[305,65],[330,65],[355,65],[305,95],[355,95],[330,125],[55,85],[80,115],[415,115],[445,145],[235,105],[255,135]] as [$wx, $wy])
+                                        <rect x="{{ $wx }}" y="{{ $wy }}" width="12" height="14" rx="1.5"/>
+                                    @endforeach
+                                </g>
+                            </svg>
+                        @endunless
+                        <div class="dh-hero__shade"></div>
+
+                        <div class="dh-hero__body">
+                            <div class="dh-hero__main">
+                                <div class="dh-hero__eyebrow">{{ __('Welcome back, :n', ['n' => $dhFirst]) }} · {{ now()->format('l, j F') }}</div>
+                                <h2 class="dh-hero__title">{{ $dhGreet }}, {{ $dhFirst }}</h2>
+                                <p class="dh-hero__sub">
+                                    {{ $dhLine }}
+                                    <a href="javascript:void(0)" onclick="if(window.csOpenTour)csOpenTour()" class="dh-hero__link">{{ __('How it works') }} ›</a>
+                                </p>
+                                <div class="dh-hero__chips">
+                                    @unless ($mpScope)
+                                        <span class="dh-chip"><i class="ri-building-2-line"></i> {{ $dhPropCount }} {{ Str::plural(__('property'), $dhPropCount) }}</span>
+                                    @endunless
+                                    <span class="dh-chip"><i class="ri-home-4-line"></i> {{ $mpUnits }} {{ Str::plural(__('home'), $mpUnits) }}</span>
+                                    <span class="dh-chip dh-chip--{{ $dhOcc >= 90 ? 'good' : ($dhOcc >= 70 ? 'mid' : 'low') }}"><i class="ri-user-smile-line"></i> {{ $dhOcc }}% {{ __('occupied') }}</span>
+                                </div>
                             </div>
-                            <div>
-                                <div class="dh-hero__label">{{ __(':m rent collected', ['m' => now()->format('F')]) }}</div>
-                                @if($monthBilled > 0)
-                                    <div class="dh-hero__money">{{ currencyPrice($monthCollected) }}</div>
-                                    <div class="dh-hero__fine">{{ __('of :b due across :n :inv', ['b' => currencyPrice($monthBilled), 'n' => $monthInvoices, 'inv' => Str::plural(__('invoice'), $monthInvoices)]) }}</div>
-                                @else
-                                    <div class="dh-hero__money dh-hero__money--muted">{{ __('Nothing due yet') }}</div>
-                                    <a href="{{ route('owner.invoice.index') }}" class="dh-hero__fine dh-hero__link">{{ __('Open Billing') }} ›</a>
+
+                            <div class="dh-hero__side">
+                                @if ($dhPropCount > 1)
+                                    <label class="dh-switch">
+                                        <i class="ri-building-4-line"></i>
+                                        <select onchange="window.location='{{ route('owner.dashboard') }}' + (this.value ? '?property=' + this.value : '')" aria-label="{{ __('Choose property') }}">
+                                            <option value="">{{ __('All properties') }}</option>
+                                            @foreach ($mpProperties as $pp)
+                                                <option value="{{ $pp->id }}" @selected($mpScope && $mpScope->id === $pp->id)>{{ $pp->name }}</option>
+                                            @endforeach
+                                        </select>
+                                        <i class="ri-arrow-down-s-line"></i>
+                                    </label>
+                                @endif
+                                <div class="dh-hero__wallet">
+                                    <div class="dh-hero__label"><i class="ri-wallet-3-line"></i> {{ __('Wallet balance') }}</div>
+                                    <div class="d-flex align-items-center gap-2">
+                                        <span id="walletBalanceValue" class="dh-hero__money" style="transition:filter .15s;">{{ $cp($walletBalance) }}</span>
+                                        <button type="button" id="walletBalanceToggle" aria-label="{{ __('Show or hide balance') }}" class="dh-eye">
+                                            <i class="ri-eye-line" style="font-size:18px;"></i>
+                                        </button>
+                                    </div>
+                                    <a href="{{ route('owner.wallet.index') }}" class="dh-hero__fine dh-hero__link">{{ __('View wallet') }} ›</a>
+                                </div>
+                                @if (count($mpPhotos))
+                                    <div class="dh-caption"><i class="ri-map-pin-2-line"></i> <span id="dhCaption">{{ $mpPhotos[0]['name'] }}</span></div>
+                                @elseif ($dhPropCount > 0)
+                                    <a href="{{ route('owner.property.show', ($mpScope ?: $mpProperties->first())->id) }}" class="dh-caption dh-caption--nudge"><i class="ri-camera-line"></i> {{ __('Add a photo of your building') }}</a>
                                 @endif
                             </div>
                         </div>
-
-                        <div class="dh-hero__wallet" data-tour-anchor="wallet">
-                            <div class="dh-hero__label"><i class="ri-wallet-3-line"></i> {{ __('Wallet balance') }}</div>
-                            <div class="d-flex align-items-center gap-2">
-                                <span id="walletBalanceValue" class="dh-hero__money" style="transition:filter .15s;">{{ currencyPrice($walletBalance) }}</span>
-                                <button type="button" id="walletBalanceToggle" aria-label="{{ __('Show or hide balance') }}" class="dh-eye">
-                                    <i class="ri-eye-line" style="font-size:18px;"></i>
-                                </button>
-                            </div>
-                            <a href="{{ route('owner.wallet.index') }}" class="dh-hero__fine dh-hero__link">{{ __('View wallet') }} ›</a>
-                        </div>
                     </div>
 
-                    <div class="dash-header mb-4">
-                        <div>
-                            <h2 class="dash-title">{{ __('At a glance') }}</h2>
-                        </div>
-                        @php
-                            $subscriptionService = app(\App\Services\SubscriptionService::class);
-                            $unitLimit = $subscriptionService->getUnitLimit();
-                            $remainingUnits = $unitLimit['remaining'] ?? 0;
-                            $totalUnits = $unitLimit['total'] ?? 0;
-                            $hasReachedLimit = $remainingUnits <= 0 && $totalUnits > 0;
-                            $isNearLimit = $remainingUnits > 0 && $remainingUnits <= 3;
-                        @endphp
-
-                        @if($hasReachedLimit)
-                            {{-- Limit reached - Upgrade CTA --}}
-                            <a href="{{ route('owner.subscription.index', ['current_plan' => 'no']) }}" 
-                            class="theme-btn-primary upgrade-btn"
-                            title="{{ __('You\'ve used all :total units. Upgrade to add more.', ['total' => $totalUnits]) }}">
-                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                                    <polyline points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
-                                </svg>
-                                {{ __('Upgrade to Add Property') }}
-                            </a>
-                        @elseif($isNearLimit)
-                            {{-- Near limit - Add with warning --}}
-                            <a href="{{ route('owner.property.add') }}" 
-                            class="theme-btn-primary near-limit-btn"
-                            title="{{ __('Only :remaining units remaining', ['remaining' => $remainingUnits]) }}">
-                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
-                                    <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
-                                </svg>
-                                {{ __('Add Property') }}
-                                <span class="remaining-badge">{{ $remainingUnits }} left</span>
-                            </a>
-                        @else
-                            {{-- Normal - Plenty of units --}}
-                            <a href="{{ route('owner.property.add') }}" class="theme-btn-primary">
-                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
-                                    <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
-                                </svg>
-                                {{ __('Add Property') }}
-                            </a>
-                        @endif
+                    {{-- ══ The four questions an owner opens the dashboard for ══ --}}
+                    @php
+                        $mpPct = $mpExpected > 0 ? (int) min(100, round(($mpCollected / $mpExpected) * 100)) : 0;
+                        // Tiny sparkline: values → SVG polyline + area in a 120×34 box.
+                        $spark = function (array $vals) {
+                            $n = count($vals); $max = max($vals) ?: 1;
+                            $pts = [];
+                            foreach ($vals as $i => $v) {
+                                $x = $n > 1 ? round($i * (120 / ($n - 1)), 1) : 0;
+                                $y = round(30 - ($v / $max) * 26, 1);
+                                $pts[] = "$x,$y";
+                            }
+                            return ['line' => implode(' ', $pts), 'area' => '0,34 ' . implode(' ', $pts) . ' 120,34'];
+                        };
+                        $kpis = [
+                            ['key' => 'exp', 'icon' => 'ri-home-4-fill', 'label' => __('Rent expected'),
+                             'value' => $cp($mpExpected),
+                             'sub' => $mpProjected ? __('Projected from active leases') : __(':n :inv due this month', ['n' => $mpInvoices, 'inv' => Str::plural(__('invoice'), $mpInvoices)]),
+                             'spark' => $spark($mpTrend['expected'])],
+                            ['key' => 'col', 'icon' => 'ri-checkbox-circle-fill', 'label' => __('Collected this month'),
+                             'value' => $cp($mpCollected),
+                             'sub' => $mpExpected > 0 ? __(':p% of expected', ['p' => $mpPct]) : __('Nothing due yet'),
+                             'spark' => $spark($mpTrend['collected'])],
+                            ['key' => 'occ', 'icon' => 'ri-group-fill', 'label' => __('Occupancy'),
+                             'value' => $dhOcc . '%',
+                             'sub' => __(':o of :u homes occupied', ['o' => $mpOccupied, 'u' => $mpUnits]),
+                             'spark' => null],
+                            ['key' => 'out', 'icon' => 'ri-error-warning-fill', 'label' => __('Outstanding'),
+                             'value' => $cp($mpOutstanding),
+                             'sub' => $mpArrears > 0 ? __('+ :a older arrears', ['a' => $cp($mpArrears)]) : __('No older arrears'),
+                             'spark' => $spark($mpTrend['outstanding'])],
+                        ];
+                    @endphp
+                    <div class="row g-3 mb-4">
+                        @foreach ($kpis as $k)
+                            <div class="col-12 col-sm-6 col-xl-3">
+                                <div class="kpi kpi--{{ $k['key'] }}">
+                                    <div class="kpi__top">
+                                        <span class="kpi__icon"><i class="{{ $k['icon'] }}"></i></span>
+                                        <div style="min-width:0;">
+                                            <div class="kpi__label">{{ $k['label'] }}</div>
+                                            <div class="kpi__value">{{ $k['value'] }}</div>
+                                            <div class="kpi__sub {{ $k['key'] === 'out' && $mpArrears > 0 ? 'is-warn' : '' }}">{{ $k['sub'] }}</div>
+                                        </div>
+                                    </div>
+                                    @if ($k['spark'])
+                                        <svg class="kpi__spark" viewBox="0 0 120 34" preserveAspectRatio="none" aria-hidden="true">
+                                            <polygon points="{{ $k['spark']['area'] }}" class="kpi__area"/>
+                                            <polyline points="{{ $k['spark']['line'] }}" class="kpi__line"/>
+                                        </svg>
+                                    @else
+                                        <div class="kpi__units" title="{{ $mpOccupied }}/{{ $mpUnits }}">
+                                            @for ($u = 0; $u < min($mpUnits, 40); $u++)
+                                                <span class="{{ $u < round($mpOccupied * min($mpUnits, 40) / max($mpUnits, 1)) ? 'on' : '' }}"></span>
+                                            @endfor
+                                        </div>
+                                    @endif
+                                </div>
+                            </div>
+                        @endforeach
                     </div>
 
                     {{-- Reported deposit settlements — highest priority (money + relationship) --}}
@@ -401,337 +459,52 @@
                     </script>
                     @endpush
 
-                    {{-- Summary Cards --}}
+                    {{-- ══ Collection progress · Portfolio performance · Quick actions ══ --}}
+                    @php
+                        $ringC = 2 * M_PI * 54;
+                        if ($mpProjected) {
+                            [$stTone, $stIcon, $stMsg] = ['info', 'ri-information-fill', __('No invoices raised yet this month.')];
+                        } elseif ($mpExpected <= 0) {
+                            [$stTone, $stIcon, $stMsg] = ['info', 'ri-information-fill', __('Nothing due this month yet.')];
+                        } elseif ($mpPct >= 90) {
+                            [$stTone, $stIcon, $stMsg] = ['good', 'ri-checkbox-circle-fill', __('On track — most of this month\'s rent is in.')];
+                        } elseif ($mpPct >= 50) {
+                            [$stTone, $stIcon, $stMsg] = ['mid', 'ri-time-fill', __(':a still to come in this month.', ['a' => $cp($mpOutstanding)])];
+                        } else {
+                            [$stTone, $stIcon, $stMsg] = ['low', 'ri-alarm-warning-fill', __('Collections are behind — follow up on :a.', ['a' => $cp($mpOutstanding)])];
+                        }
+                    @endphp
                     <div class="row g-3 mb-4">
-
-                        {{-- Total Properties --}}
-                        <div class="col-6 col-md-4 col-lg-3">
-                            <div class="stat-card stat-card--illustrated"
-                            onclick="window.location='{{ route('owner.property.allProperty') }}'">
-                                <div class="stat-card__illustration stat-card__illustration--coral">
-                                    <svg viewBox="0 0 120 72" fill="none" xmlns="http://www.w3.org/2000/svg">
-                                        <rect x="6"  y="38" width="16" height="30" fill="#F5C4B3" rx="2"/>
-                                        <rect x="26" y="28" width="14" height="40" fill="#F5C4B3" rx="2" opacity=".7"/>
-                                        <rect x="68" y="12" width="44" height="56" fill="#FAECE7" rx="4"/>
-                                        <rect x="76" y="20" width="9" height="11" fill="#993C1D" rx="1.5" opacity=".55"/>
-                                        <rect x="90" y="20" width="9" height="11" fill="#993C1D" rx="1.5" opacity=".55"/>
-                                        <rect x="76" y="36" width="9" height="11" fill="#993C1D" rx="1.5" opacity=".55"/>
-                                        <rect x="90" y="36" width="9" height="11" fill="#993C1D" rx="1.5" opacity=".55"/>
-                                        <rect x="76" y="52" width="9" height="16" fill="#993C1D" rx="1.5" opacity=".45"/>
-                                        <rect x="87" y="52" width="12" height="16" fill="#993C1D" rx="1.5" opacity=".3"/>
-                                        <path d="M68 12 L90 2 L112 12" stroke="#993C1D" stroke-width="1.8" fill="none" opacity=".5" stroke-linecap="round"/>
-                                    </svg>
-                                </div>
-                                <div class="stat-card__content">
-                                    <p class="stat-card__label">Total Properties</p>
-                                    <p class="stat-card__value stat-card__value--coral">{{ $totalProperties }}</p>
-                                </div>
-                            </div>
-                        </div>
-
-                        {{-- Total Units --}}
-                        <div class="col-6 col-md-4 col-lg-3">
-                            <div class="stat-card stat-card--illustrated"
-                                onclick="window.location='{{ route('owner.property.allUnit') }}'">
-                                <div class="stat-card__illustration stat-card__illustration--blue">
-                                    <svg viewBox="0 0 120 72" fill="none" xmlns="http://www.w3.org/2000/svg">
-                                        <rect x="10" y="18" width="100" height="50" fill="#E6F1FB" rx="4"/>
-                                        <rect x="22" y="28" width="76" height="40" fill="#185FA5" rx="2" opacity=".1"/>
-                                        <rect x="30" y="34" width="60" height="34" fill="#185FA5" rx="2" opacity=".18"/>
-                                        <circle cx="83" cy="52" r="3" fill="#185FA5" opacity=".6"/>
-                                        <rect x="18" y="26" width="8" height="18" fill="#185FA5" rx="1" opacity=".18"/>
-                                        <rect x="94" y="26" width="8" height="18" fill="#185FA5" rx="1" opacity=".18"/>
-                                        <text x="60" y="53" font-size="9" fill="#185FA5" text-anchor="middle" font-weight="bold" opacity=".45" font-family="system-ui,sans-serif">101</text>
-                                    </svg>
-                                </div>
-                                <div class="stat-card__content">
-                                    <p class="stat-card__label">Total Units</p>
-                                    <p class="stat-card__value stat-card__value--blue">{{ $totalUnitsdash }}</p>
-                                </div>
-                            </div>
-                        </div>
-
-                        {{-- Total Tenants --}}
-                        <div class="col-6 col-md-4 col-lg-3">
-                            <div class="stat-card stat-card--illustrated"
-                             onclick="window.location='{{ route('owner.tenant.index') }}'">
-                                <div class="stat-card__illustration stat-card__illustration--teal">
-                                    <svg viewBox="0 0 120 72" fill="none" xmlns="http://www.w3.org/2000/svg">
-                                        <circle cx="28" cy="28" r="11" fill="#1D9E75" opacity=".18"/>
-                                        <circle cx="28" cy="25" r="7"  fill="#1D9E75" opacity=".45"/>
-                                        <rect   x="20" y="38" width="16" height="20" fill="#1D9E75" rx="3" opacity=".28"/>
-                                        <circle cx="60" cy="24" r="11" fill="#1D9E75" opacity=".18"/>
-                                        <circle cx="60" cy="21" r="7"  fill="#1D9E75" opacity=".5"/>
-                                        <rect   x="52" y="34" width="16" height="20" fill="#1D9E75" rx="3" opacity=".32"/>
-                                        <circle cx="92" cy="30" r="11" fill="#1D9E75" opacity=".13"/>
-                                        <circle cx="92" cy="27" r="7"  fill="#1D9E75" opacity=".38"/>
-                                        <rect   x="84" y="40" width="16" height="20" fill="#1D9E75" rx="3" opacity=".22"/>
-                                    </svg>
-                                </div>
-                                <div class="stat-card__content">
-                                    <p class="stat-card__label">Total Tenants</p>
-                                    <p class="stat-card__value stat-card__value--teal">{{ $totalTenants }}</p>
-                                </div>
-                            </div>
-                        </div>
-
-                        {{-- Available Units --}}
-                        <div class="col-6 col-md-4 col-lg-3">
-                            <div class="stat-card stat-card--illustrated">
-                                <div class="stat-card__illustration stat-card__illustration--amber">
-                                    <svg viewBox="0 0 120 72" fill="none" xmlns="http://www.w3.org/2000/svg">
-                                        <rect x="14" y="16" width="46" height="54" fill="#FAEEDA" rx="3"/>
-                                        <rect x="24" y="30" width="26" height="40" fill="#854F0B" rx="2" opacity=".1"/>
-                                        <circle cx="50" cy="45" r="3"   fill="#854F0B" opacity=".35"/>
-                                        <rect   x="48.5" y="48" width="3" height="5" fill="#854F0B" rx=".5" opacity=".35"/>
-                                        <circle cx="84" cy="38" r="9"   stroke="#854F0B" stroke-width="2.5" fill="none" opacity=".45"/>
-                                        <rect   x="82" y="45" width="4" height="18" fill="#854F0B" rx="1" opacity=".45" transform="rotate(-12 84 54)"/>
-                                        <rect   x="89" y="55" width="9" height="3"  fill="#854F0B" rx="1" opacity=".45" transform="rotate(-12 93 56)"/>
-                                        <rect   x="86" y="61" width="9" height="3"  fill="#854F0B" rx="1" opacity=".45" transform="rotate(-12 90 62)"/>
-                                    </svg>
-                                </div>
-                                <div class="stat-card__content">
-                                    <p class="stat-card__label">Available Units</p>
-                                    <p class="stat-card__value stat-card__value--amber">{{ $totalUnitsdash - $totalTenants }}</p>
-                                </div>
-                            </div>
-                        </div>
-
-                        {{-- Total Maintainers --}}
-                        <div class="col-6 col-md-4 col-lg-3">
-                            <div class="stat-card stat-card--illustrated"
-                             onclick="window.location='{{ route('owner.maintainer.index') }}'">
-                                <div class="stat-card__illustration stat-card__illustration--purple">
-                                    <svg viewBox="0 0 120 72" fill="none" xmlns="http://www.w3.org/2000/svg">
-                                        <circle cx="48" cy="26" r="9"  fill="#534AB7" opacity=".2"/>
-                                        <circle cx="48" cy="23" r="6"  fill="#534AB7" opacity=".5"/>
-                                        <rect   x="42" y="36" width="12" height="20" fill="#534AB7" rx="3" opacity=".28"/>
-                                        <rect   x="38" y="42" width="20" height="4"  fill="#534AB7" rx="1" opacity=".4"/>
-                                        <circle cx="72" cy="32" r="7"  stroke="#534AB7" stroke-width="2.5" fill="none" opacity=".4"/>
-                                        <rect   x="70" y="37" width="4" height="18" fill="#534AB7" rx="1" opacity=".38" transform="rotate(12 72 46)"/>
-                                        <rect   x="32" y="36" width="3" height="14" fill="#534AB7" rx="1" opacity=".32" transform="rotate(-18 33 43)"/>
-                                        <rect   x="86" y="50" width="22" height="14" fill="#534AB7" rx="2" opacity=".12"/>
-                                        <rect   x="90" y="52" width="5" height="3"  fill="#534AB7" rx=".5" opacity=".22"/>
-                                    </svg>
-                                </div>
-                                <div class="stat-card__content">
-                                    <p class="stat-card__label">Maintainers</p>
-                                    <p class="stat-card__value stat-card__value--purple">{{ $totalMaintainers }}</p>
-                                </div>
-                            </div>
-                        </div>
-
-                        {{-- Occupancy Rate --}}
-                        <div class="col-6 col-md-4 col-lg-3">
-                            <div class="stat-card stat-card--illustrated">
-                                <div class="stat-card__illustration stat-card__illustration--green">
-                                    <svg viewBox="0 0 120 80" fill="none" xmlns="http://www.w3.org/2000/svg">
-                                        <!-- Pie chart / occupancy indicator -->
-                                        <circle cx="45" cy="40" r="28" stroke="#E1F5EE" stroke-width="12" fill="none"/>
-                                        <circle cx="45" cy="40" r="28" stroke="#0F6E56" stroke-width="12" fill="none"
-                                                stroke-dasharray="{{ round(($totalTenants / max($totalUnitsdash, 1)) * 176) }} 176"
-                                                stroke-linecap="round" opacity="0.7"
-                                                transform="rotate(-90 45 40)"/>
-                                        <!-- Home icon inside -->
-                                        <path d="M35 48 L35 38 L45 30 L55 38 L55 48 L50 48 L50 42 L40 42 L40 48 L35 48Z" fill="#0F6E56" opacity="0.5"/>
-                                        <!-- Upward trend arrow -->
-                                        <path d="M80 55 L80 30 L95 30" stroke="#0F6E56" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" opacity="0.6" fill="none"/>
-                                        <path d="M88 25 L95 30 L88 35" stroke="#0F6E56" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" opacity="0.6" fill="none"/>
-                                    </svg>
-                                </div>
-                                <div class="stat-card__content">
-                                    <p class="stat-card__label">Occupancy Rate</p>
-                                    <p class="stat-card__value stat-card__value--green">
-                                        {{ $totalUnitsdash > 0 ? round(($totalTenants / $totalUnitsdash) * 100) : 0 }}%
-                                    </p>
-                                </div>
-                            </div>
-                        </div>
-
-                        {{-- Total Tickets --}}
-                        <div class="col-6 col-md-4 col-lg-3">
-                            <div class="stat-card stat-card--illustrated"
-                             onclick="window.location='{{ route('owner.ticket.index') }}'">
-                                <div class="stat-card__illustration stat-card__illustration--coral">
-                                    <svg viewBox="0 0 120 72" fill="none" xmlns="http://www.w3.org/2000/svg">
-                                        <rect x="14" y="18" width="68" height="46" fill="#FAECE7" rx="4"/>
-                                        <circle cx="14" cy="41" r="4" fill="#fff"/>
-                                        <circle cx="82" cy="41" r="4" fill="#fff"/>
-                                        <rect x="24" y="28" width="48" height="14" fill="#993C1D" rx="2" opacity=".12"/>
-                                        <line x1="29" y1="33" x2="67" y2="33" stroke="#993C1D" stroke-width="2" stroke-linecap="round" opacity=".3"/>
-                                        <line x1="29" y1="38" x2="52" y2="38" stroke="#993C1D" stroke-width="2" stroke-linecap="round" opacity=".2"/>
-                                        <rect x="28" y="48" width="40" height="10" fill="#993C1D" rx="2" opacity=".08"/>
-                                        <line x1="33" y1="52" x2="63" y2="52" stroke="#993C1D" stroke-width="1.5" stroke-linecap="round" opacity=".18"/>
-                                        <rect x="70" y="16" width="24" height="10" fill="#993C1D" rx="2" opacity=".55"/>
-                                        <text x="82" y="23" font-size="5.5" fill="#fff" text-anchor="middle" font-weight="bold" font-family="system-ui,sans-serif">OPEN</text>
-                                        <circle cx="100" cy="48" r="10" fill="#993C1D" opacity=".08"/>
-                                        <path d="M100 43 L100 49 M100 52.5 L100 53" stroke="#993C1D" stroke-width="1.8" stroke-linecap="round" opacity=".45"/>
-                                    </svg>
-                                </div>
-                                <div class="stat-card__content">
-                                    <p class="stat-card__label">Total Tickets</p>
-                                    <p class="stat-card__value stat-card__value--coral">{{ $tickets->count() }}</p>
-                                </div>
-                            </div>
-                        </div>
-
-                        {{-- Listed Products --}}
-                        <div class="col-6 col-md-4 col-lg-3">
-                            <div class="stat-card stat-card--illustrated"
-                             onclick="window.location='{{ route('owner.products.index') }}'">
-                                <div class="stat-card__illustration stat-card__illustration--blue">
-                                    <svg viewBox="0 0 120 72" fill="none" xmlns="http://www.w3.org/2000/svg">
-                                        <rect x="14" y="18" width="68" height="46" fill="#E7F0FA" rx="4"/>
-                                        <circle cx="14" cy="41" r="4" fill="#fff"/>
-                                        <circle cx="82" cy="41" r="4" fill="#fff"/>
-                                        <rect x="24" y="28" width="48" height="14" fill="#1D3C99" rx="2" opacity=".12"/>
-                                        <line x1="29" y1="33" x2="67" y2="33" stroke="#1D3C99" stroke-width="2" stroke-linecap="round" opacity=".3"/>
-                                        <line x1="29" y1="38" x2="52" y2="38" stroke="#1D3C99" stroke-width="2" stroke-linecap="round" opacity=".2"/>
-                                        <rect x="28" y="48" width="40" height="10" fill="#1D3C99" rx="2" opacity=".08"/>
-                                        <line x1="33" y1="52" x2="63" y2="52" stroke="#1D3C99" stroke-width="1.5" stroke-linecap="round" opacity=".18"/>
-                                        <rect x="70" y="16" width="24" height="10" fill="#1D3C99" rx="2" opacity=".55"/>
-                                        <text x="82" y="23" font-size="5.5" fill="#fff" text-anchor="middle" font-weight="bold" font-family="system-ui,sans-serif">LISTED</text>
-                                        <circle cx="100" cy="48" r="10" fill="#1D3C99" opacity=".08"/>
-                                        <path d="M96 48h8M100 44v8" stroke="#1D3C99" stroke-width="1.8" stroke-linecap="round" opacity=".45"/>
-                                    </svg>
-                                </div>
-                                <div class="stat-card__content">
-                                    @if($listedProductsCount > 0)
-                                        <p class="stat-card__label">Listed Products</p>
-                                        <p class="stat-card__value stat-card__value--blue">{{ $listedProductsCount }}</p>
-                                    @else
-                                        <p class="stat-card__label">No Products Yet</p>
-                                        <p class="stat-card__value stat-card__value--blue">0</p>
-                                        <a href="{{ route('owner.products.create') }}" class="stat-card__cta">
-                                            Add Your First Product
-                                        </a>
-                                    @endif
-                                </div>
-                            </div>
-                        </div>
-
-                        {{-- SMS Credits --}}
-                        <div class="col-6 col-md-4 col-lg-3">
-                            <div class="stat-card stat-card--illustrated">
-                                <div class="stat-card__illustration stat-card__illustration--{{ $smsCredits <= $smsLowThreshold ? 'coral' : 'teal' }}">
-                                    <svg viewBox="0 0 120 72" fill="none" xmlns="http://www.w3.org/2000/svg">
-                                        <rect x="10" y="14" width="76" height="48" rx="6"
-                                            fill="{{ $smsCredits <= $smsLowThreshold ? '#FAECE7' : '#E1F5EE' }}"/>
-                                        <rect x="10" y="14" width="76" height="48" rx="6"
-                                            stroke="{{ $smsCredits <= $smsLowThreshold ? '#993C1D' : '#1D9E75' }}"
-                                            stroke-width="2" fill="none" opacity=".3"/>
-                                        <line x1="24" y1="30" x2="72" y2="30"
-                                            stroke="{{ $smsCredits <= $smsLowThreshold ? '#993C1D' : '#1D9E75' }}"
-                                            stroke-width="2.5" stroke-linecap="round" opacity=".5"/>
-                                        <line x1="24" y1="38" x2="60" y2="38"
-                                            stroke="{{ $smsCredits <= $smsLowThreshold ? '#993C1D' : '#1D9E75' }}"
-                                            stroke-width="2.5" stroke-linecap="round" opacity=".35"/>
-                                        <line x1="24" y1="46" x2="50" y2="46"
-                                            stroke="{{ $smsCredits <= $smsLowThreshold ? '#993C1D' : '#1D9E75' }}"
-                                            stroke-width="2.5" stroke-linecap="round" opacity=".2"/>
-                                        <polygon points="86,52 96,40 106,52"
-                                                fill="{{ $smsCredits <= $smsLowThreshold ? '#993C1D' : '#1D9E75' }}"
-                                                opacity=".6"/>
-                                    </svg>
-                                </div>
-                                <div class="stat-card__content">
-                                    <p class="stat-card__label">{{ __('SMS Credits') }}</p>
-                                    <p class="stat-card__value stat-card__value--{{ $smsCredits <= $smsLowThreshold ? 'coral' : 'teal' }}">
-                                        {{ number_format($smsCredits) }}
-                                    </p>
-                                    <a href="#" data-bs-toggle="modal" data-bs-target="#smsTopupModal"
-                                    class="stat-card__cta"
-                                    style="background:{{ $smsCredits <= $smsLowThreshold ? '#FAECE7' : '#E1F5EE' }};
-                                            border-color:{{ $smsCredits <= $smsLowThreshold ? '#F5C4B3' : '#9FE1CB' }};
-                                            color:{{ $smsCredits <= $smsLowThreshold ? '#993C1D' : '#0F6E56' }};">
-                                        {{ $smsCredits <= $smsLowThreshold ? __('Top Up Now') : __('Buy More') }}
-                                    </a>
-                                </div>
-                            </div>
-                        </div>
-
-                    </div>
-
-                    {{-- Chart --}}
-                    <div class="dash-card mb-4">
-                        <div class="dash-card__head d-flex align-items-center justify-content-between">
-                            <span style="font-weight:500;font-size:14px;">Rent Overview</span>
-                            <span style="font-size:12px;color:#9ca3af;">Annual Revenue</span>
-                        </div>
-                        <div class="dash-card__body" style="padding:1.25rem 1.5rem;">
-                            <div class="d-flex align-items-center mb-3">
-                                <h3 class="mb-0" style="font-size:24px;font-weight:500;color:#111827;">{{ currencyPrice($yearlyTotalAmount) }}</h3>
-                                <span class="ms-3" style="background:#E1F5EE;color:#0F6E56;border-radius:99px;font-size:11px;font-weight:500;padding:3px 10px;">Annual Total</span>
-                            </div>
-                            <div id="chart1"></div>
-                        </div>
-                    </div>
-
-                    {{-- Properties & Tickets --}}
-                    <div class="row g-3">
-                        <div class="col-lg-7">
+                        <div class="col-lg-4">
                             <div class="dash-card h-100">
                                 <div class="dash-card__head d-flex align-items-center justify-content-between">
-                                    <span style="font-weight:500;font-size:14px;">My Properties</span>
-                                    <a href="{{ route('owner.property.allProperty') }}" class="theme-link" style="font-size:12px;display:inline-flex;align-items:center;gap:4px;text-decoration:none;">
-                                        View All
-                                        <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                                    </a>
+                                    <span>{{ __('Rent collection') }}</span>
+                                    <span class="dash-card__meta">{{ now()->format('F Y') }}</span>
                                 </div>
-                                <div class="table-responsive">
-                                    <table class="table table-hover align-middle mb-0">
-                                        <thead>
-                                            <tr style="border-bottom:0.5px solid #e5e7eb;background:#fafafa;">
-                                                <th class="dash-th">Property</th>
-                                                <th class="dash-th text-center">Units</th>
-                                                <th class="dash-th text-center">Available</th>
-                                                <th class="dash-th text-center">Tenants</th>
-                                                <th class="dash-th text-center">Maint.</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            @forelse ($properties as $property)
-                                                @php
-                                                    $vacant = $property->number_of_unit - $property->total_tenant;
-                                                    $pOcc = $property->number_of_unit > 0 ? (int) min(100, round(($property->total_tenant / $property->number_of_unit) * 100)) : 0;
-                                                    $pHues = ['#185FA5', '#E07B2D', '#1D9E75', '#534AB7', '#C2410C', '#0E7490'];
-                                                    $pHue = $pHues[crc32((string) $property->name) % count($pHues)];
-                                                    $pInit = collect(preg_split('/\s+/', trim((string) $property->name)))->filter()->take(2)->map(fn ($w) => mb_strtoupper(mb_substr($w, 0, 1)))->implode('');
-                                                @endphp
-                                                <tr style="border-bottom:0.5px solid #f3f4f6;">
-                                                    <td class="dash-td">
-                                                        <div class="d-flex align-items-center gap-3">
-                                                            <span class="prop-avatar" style="--hue: {{ $pHue }};">{{ $pInit ?: 'P' }}</span>
-                                                            <div style="min-width:0;">
-                                                                <p style="font-weight:600;font-size:14px;margin:0 0 2px;color:#111827;">{{ $property->name }}</p>
-                                                                <p style="font-size:12px;color:#9ca3af;margin:0;">{{ Str::limit($property->address, 38) }}</p>
-                                                                <div class="prop-occ" title="{{ $pOcc }}% {{ __('occupied') }}"><span style="width: {{ $pOcc }}%; background: {{ $pHue }};"></span></div>
-                                                            </div>
-                                                        </div>
-                                                    </td>
-                                                    <td class="dash-td text-center">
-                                                        <span class="prop-pill prop-pill--unit">{{ $property->number_of_unit }}</span>
-                                                    </td>
-                                                    <td class="dash-td text-center">
-                                                        <span class="prop-pill {{ $vacant > 0 ? 'prop-pill--vacant' : 'prop-pill--full' }}">{{ $vacant }}</span>
-                                                    </td>
-                                                    <td class="dash-td text-center">
-                                                        <span class="prop-pill prop-pill--tenant">{{ $property->total_tenant }}</span>
-                                                    </td>
-                                                    <td class="dash-td text-center">
-                                                        <span class="prop-pill prop-pill--maint">{{ $property->total_maintainers }}</span>
-                                                    </td>
-                                                </tr>
-                                            @empty
-                                                <tr>
-                                                    <td colspan="5" class="text-center py-5" style="color:#9ca3af;font-size:14px;">
-                                                        No properties yet.
-                                                        <a href="{{ route('owner.property.add') }}" class="theme-link">Add your first property</a>
-                                                    </td>
-                                                </tr>
-                                            @endforelse
-                                        </tbody>
-                                    </table>
+                                <div class="dash-card__body p-3 p-xl-4">
+                                    <div class="d-flex align-items-center gap-3 flex-wrap">
+                                        <div class="cp-ring">
+                                            <svg viewBox="0 0 128 128">
+                                                <circle cx="64" cy="64" r="54" class="cp-ring__bg"/>
+                                                <circle cx="64" cy="64" r="54" class="cp-ring__fg"
+                                                        stroke-dasharray="{{ round($ringC * $mpPct / 100, 1) }} {{ round($ringC, 1) }}"/>
+                                            </svg>
+                                            <div class="cp-ring__txt">
+                                                <strong>{{ $mpExpected > 0 && ! $mpProjected ? $mpPct . '%' : '—' }}</strong>
+                                                <span>{{ __('collected') }}</span>
+                                            </div>
+                                        </div>
+                                        <div class="cp-legend flex-grow-1">
+                                            <div><i class="dot dot--col"></i>{{ __('Collected') }}<b>{{ $cp($mpCollected) }}</b></div>
+                                            <div><i class="dot dot--out"></i>{{ __('Outstanding') }}<b>{{ $cp($mpOutstanding) }}</b></div>
+                                            <div class="cp-legend__total">{{ $mpProjected ? __('Projected') : __('Expected') }}<b>{{ $cp($mpExpected) }}</b></div>
+                                        </div>
+                                    </div>
+                                    <div class="cp-status cp-status--{{ $stTone }}">
+                                        <i class="{{ $stIcon }}"></i>
+                                        <span>{{ $stMsg }}</span>
+                                        <a href="{{ route('owner.invoice.index') }}">{{ $mpProjected ? __('Generate') : __('Invoices') }} ›</a>
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -739,54 +512,115 @@
                         <div class="col-lg-5">
                             <div class="dash-card h-100">
                                 <div class="dash-card__head d-flex align-items-center justify-content-between">
-                                    <span style="font-weight:500;font-size:14px;">Recent Tickets</span>
-                                    <a href="{{ route('owner.ticket.index') }}" class="theme-link" style="font-size:12px;display:inline-flex;align-items:center;gap:4px;text-decoration:none;">
-                                        View All
-                                        <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                                    </a>
+                                    <span>{{ __('Collected vs expected') }}</span>
+                                    <span class="dash-card__meta">{{ __('This year') }}: <b style="color:#10294D;">{{ $cp($yearlyTotalAmount) }}</b></span>
                                 </div>
-                                @forelse ($tickets->take(5) as $ticket)
-                                    <a href="{{ route('owner.ticket.details', $ticket->id) }}" class="ticket-item text-decoration-none">
-                                        <div class="d-flex align-items-center">
-                                            <div class="flex-shrink-0">
-                                                @if($ticket->user?->image)
-                                                    <div class="ticket-avatar">
-                                                        <img src="{{ $ticket->user->image }}" alt="" class="w-100 h-100 object-fit-cover">
-                                                    </div>
-                                                @else
-                                                    <div class="ticket-avatar ticket-avatar--initials">
-                                                        {{ strtoupper(substr($ticket->user?->name ?? 'T', 0, 2)) }}
-                                                    </div>
-                                                @endif
-                                            </div>
-                                            <div class="flex-grow-1 ms-3" style="min-width:0;">
-                                                <p class="ticket-title">{{ Str::limit($ticket->title, 38, '...') }}</p>
-                                                {{-- Where + who the ticket is from (single expression — avoids
-                                                     adjacent @endif@if which Blade mis-compiles). --}}
-                                                <p class="ticket-src">{{ trim(($ticket->property->name ?? '—') . ($ticket->unit ? ' · '.$ticket->unit->unit_name : '') . ($ticket->user ? ' · '.$ticket->user->name : '')) }}</p>
-                                                <div class="d-flex gap-2 mt-1">
-                                                    <span class="ticket-badge ticket-badge--cat">{{ $ticket->topic->name ?? 'General' }}</span>
-                                                    @php
-                                                        $tkMap = [
-                                                            TICKET_STATUS_OPEN       => [__('Open'), 'open'],
-                                                            TICKET_STATUS_INPROGRESS => [__('In progress'), 'inprogress'],
-                                                            TICKET_STATUS_REOPEN     => [__('Reopened'), 'reopen'],
-                                                            TICKET_STATUS_RESOLVED   => [__('Resolved'), 'resolved'],
-                                                            TICKET_STATUS_CLOSE      => [__('Closed'), 'closed'],
-                                                        ];
-                                                        $tk = $tkMap[$ticket->status] ?? [__('Open'), 'open'];
-                                                    @endphp
-                                                    <span class="ticket-badge ticket-badge--{{ $tk[1] }}">{{ $tk[0] }}</span>
-                                                </div>
-                                            </div>
-                                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" style="color:#d1d5db;flex-shrink:0;margin-left:8px;">
-                                                <path d="M9 18l6-6-6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                                            </svg>
-                                        </div>
+                                <div class="dash-card__body" style="padding:.5rem 1rem 0;">
+                                    <div id="perfChart"></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="col-lg-3">
+                            <div class="qa h-100">
+                                <div class="qa__title">{{ __('Quick actions') }}</div>
+                                <div class="qa__grid">
+                                    <a href="{{ route('owner.invoice.index') }}" class="qa__tile"><i class="ri-file-list-3-line"></i>{{ __('Generate invoices') }}</a>
+                                    <a href="{{ route('owner.ticket.index') }}" class="qa__tile"><i class="ri-tools-line"></i>{{ __('Maintenance') }}</a>
+                                    <a href="{{ route('owner.tenant.create') }}" class="qa__tile"><i class="ri-user-add-line"></i>{{ __('Add tenant') }}</a>
+                                    <a href="{{ route('owner.vacancy.share') }}" class="qa__tile"><i class="ri-qr-code-line"></i>{{ __('Share vacancies') }}</a>
+                                    <a href="{{ route('owner.noticeboard.index') }}" class="qa__tile"><i class="ri-megaphone-line"></i>{{ __('Notice board') }}</a>
+                                    @if ($hasReachedLimit)
+                                        <a href="{{ route('owner.subscription.index', ['current_plan' => 'no']) }}" class="qa__tile qa__tile--up" title="{{ __('You\'ve used all :total units. Upgrade to add more.', ['total' => $totalUnits]) }}"><i class="ri-flashlight-line"></i>{{ __('Upgrade to add') }}</a>
+                                    @else
+                                        <a href="{{ route('owner.property.add') }}" class="qa__tile"><i class="ri-building-2-line"></i>{{ __('Add property') }}@if ($isNearLimit)<small>{{ $remainingUnits }} {{ __('units left') }}</small>@endif</a>
+                                    @endif
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    {{-- ══ Recent activity · Your properties (pictures) · Toolkit ══ --}}
+                    <div class="row g-3">
+                        <div class="col-lg-4">
+                            <div class="dash-card h-100">
+                                <div class="dash-card__head d-flex align-items-center justify-content-between">
+                                    <span>{{ __('Recent activity') }}</span>
+                                </div>
+                                @forelse ($mpActivity as $ev)
+                                    <a href="{{ $ev['url'] }}" class="act text-decoration-none">
+                                        <span class="act__ic act__ic--{{ $ev['kind'] }}">
+                                            <i class="{{ ['paid' => 'ri-money-dollar-circle-line', 'ticket' => 'ri-tools-line', 'tenant' => 'ri-user-add-line'][$ev['kind']] }}"></i>
+                                        </span>
+                                        <span class="act__body">
+                                            <span class="act__t">{{ $ev['title'] }}</span>
+                                            <span class="act__s">{{ $ev['sub'] }}{{ $ev['sub'] ? ' · ' : '' }}{{ \Carbon\Carbon::parse($ev['at'])->diffForHumans() }}</span>
+                                        </span>
+                                        <span class="act__b act__b--{{ $ev['kind'] }}">{{ $ev['badge'] }}</span>
                                     </a>
                                 @empty
-                                    <div class="text-center py-5" style="color:#9ca3af;font-size:14px;">No tickets found</div>
+                                    <div class="text-center py-5" style="color:#9ca3af;font-size:14px;">{{ __('Nothing yet — activity shows up here as rent comes in.') }}</div>
                                 @endforelse
+                            </div>
+                        </div>
+
+                        <div class="col-lg-5">
+                            <div class="dash-card h-100">
+                                <div class="dash-card__head d-flex align-items-center justify-content-between">
+                                    <span>{{ __('Your properties') }}</span>
+                                    <span class="d-flex align-items-center gap-2">
+                                        @if ($properties->count() > 1)
+                                            <button type="button" class="pc-nav" data-dir="-1" aria-label="{{ __('Previous') }}"><i class="ri-arrow-left-s-line"></i></button>
+                                            <button type="button" class="pc-nav" data-dir="1" aria-label="{{ __('Next') }}"><i class="ri-arrow-right-s-line"></i></button>
+                                        @endif
+                                        <a href="{{ route('owner.property.allProperty') }}" class="theme-link" style="font-size:12px;text-decoration:none;">{{ __('View all') }} ›</a>
+                                    </span>
+                                </div>
+                                <div class="pc-track" id="pcTrack">
+                                    @forelse ($properties as $property)
+                                        @php
+                                            $pUnits = (int) $property->number_of_unit;
+                                            $pTen = (int) $property->total_tenant;
+                                            $pVac = max(0, $pUnits - $pTen);
+                                            $pOcc = $pUnits > 0 ? (int) min(100, round(($pTen / $pUnits) * 100)) : 0;
+                                            $pHues = ['#185FA5', '#E07B2D', '#1D9E75', '#534AB7', '#C2410C', '#0E7490'];
+                                            $pHue = $pHues[crc32((string) $property->name) % count($pHues)];
+                                            $pInit = collect(preg_split('/\s+/', trim((string) $property->name)))->filter()->take(2)->map(fn ($w) => mb_strtoupper(mb_substr($w, 0, 1)))->implode('');
+                                            $pPhoto = $property->thumbnail_image_id ? $property->thumbnail_image : null;
+                                        @endphp
+                                        <a href="{{ route('owner.property.show', $property->id) }}" class="pc text-decoration-none">
+                                            <span class="pc__img" style="--hue: {{ $pHue }};{{ $pPhoto ? "background-image:url('".$pPhoto."');" : '' }}">
+                                                @unless ($pPhoto)<b>{{ $pInit ?: 'P' }}</b>@endunless
+                                            </span>
+                                            <span class="pc__body">
+                                                <span class="pc__name">{{ $property->name }}</span>
+                                                <span class="pc__meta">{{ $pUnits }} {{ Str::plural(__('unit'), $pUnits) }} · {{ $pOcc }}% {{ __('occupied') }}</span>
+                                                <span class="pc__bar"><span style="width: {{ $pOcc }}%;"></span></span>
+                                                <span class="pc__stats">
+                                                    <span><b>{{ $pUnits }}</b>{{ __('Units') }}</span>
+                                                    <span><b>{{ $pTen }}</b>{{ __('Occupied') }}</span>
+                                                    <span class="{{ $pVac > 0 ? 'is-vac' : '' }}"><b>{{ $pVac }}</b>{{ __('Vacant') }}</span>
+                                                </span>
+                                            </span>
+                                        </a>
+                                    @empty
+                                        <div class="text-center py-5 w-100" style="color:#9ca3af;font-size:14px;">
+                                            {{ __('No properties yet.') }}
+                                            <a href="{{ route('owner.property.add') }}" class="theme-link">{{ __('Add your first property') }}</a>
+                                        </div>
+                                    @endforelse
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="col-lg-3">
+                            <div class="tk h-100">
+                                <div class="tk__title">{{ __('Your toolkit') }}</div>
+                                <a href="{{ route('owner.ticket.index') }}" class="tk__row"><i class="ri-coupon-3-line"></i>{{ __('Open tickets') }}<b>{{ $pendingTickets }}</b></a>
+                                <a href="{{ route('owner.maintainer.index') }}" class="tk__row"><i class="ri-user-settings-line"></i>{{ __('Maintainers') }}<b>{{ $totalMaintainers }}</b></a>
+                                <a href="{{ $listedProductsCount > 0 ? route('owner.products.index') : route('owner.products.create') }}" class="tk__row"><i class="ri-store-2-line"></i>{{ $listedProductsCount > 0 ? __('Shop products') : __('Open your shop') }}<b>{{ $listedProductsCount ?: '+' }}</b></a>
+                                <a href="#" data-bs-toggle="modal" data-bs-target="#smsTopupModal" class="tk__row {{ $smsCredits <= $smsLowThreshold ? 'is-low' : '' }}"><i class="ri-message-3-line"></i>{{ __('SMS credits') }}<b>{{ number_format($smsCredits) }}</b></a>
+                                <a href="#" data-bs-toggle="modal" data-bs-target="#smsTopupModal" class="tk__cta">{{ $smsCredits <= $smsLowThreshold ? __('Top up SMS now') : __('Buy SMS credits') }} <i class="ri-arrow-right-line"></i></a>
                             </div>
                         </div>
                     </div>
@@ -1362,79 +1196,215 @@
     .ticket-src { font-size:11px; color:#9ca3af; margin:2px 0 0; line-height:1.4;
         white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 
-    /* ══ Personal hero (dusk + sunset — same family as the screening panel) ══ */
+    /* ══ Personal hero — the owner's own building behind a dusk shade ══ */
     .dh-hero {
-        position: relative; overflow: hidden; border-radius: 18px; padding: 22px 24px;
-        display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, .9fr); gap: 18px; align-items: center;
-        color: #E6EEF8;
+        position: relative; overflow: hidden; border-radius: 20px; min-height: 232px; color: #E6EEF8;
         background:
             radial-gradient(70% 120% at 100% 110%, rgba(239, 140, 52, .42) 0%, rgba(239, 140, 52, 0) 60%),
             radial-gradient(60% 90% at 0% -20%, rgba(56, 189, 248, .20) 0%, rgba(56, 189, 248, 0) 60%),
             linear-gradient(135deg, #0B1E3A 0%, #10294D 50%, #185FA5 130%);
-        box-shadow: 0 14px 34px -18px rgba(11, 30, 58, .65);
+        box-shadow: 0 18px 40px -22px rgba(11, 30, 58, .7);
     }
-    .dh-hero__eyebrow { font-size: 12px; letter-spacing: .04em; color: #FFD08A; font-weight: 600; display: flex; align-items: center; gap: 6px; }
-    .dh-hero__title { font-size: 26px; font-weight: 800; color: #fff; margin: 4px 0 4px; letter-spacing: -.01em; }
-    .dh-hero__sub { font-size: 13.5px; color: rgba(230, 238, 248, .78); margin: 0 0 12px; }
+    .dh-slide {
+        position: absolute; inset: 0; background-size: cover; background-position: center;
+        opacity: 0; transform: scale(1.04); transition: opacity 1.2s ease, transform 7s ease;
+    }
+    .dh-slide.is-on { opacity: 1; transform: scale(1); }
+    .dh-skyline { position: absolute; right: 0; bottom: 0; height: 88%; width: 60%; }
+    .dh-hero__shade { position: absolute; inset: 0; pointer-events: none; }
+    .dh-hero.has-photo .dh-hero__shade {
+        background:
+            linear-gradient(90deg, rgba(11, 30, 58, .94) 0%, rgba(11, 30, 58, .78) 38%, rgba(11, 30, 58, .25) 70%, rgba(11, 30, 58, .45) 100%),
+            linear-gradient(0deg, rgba(239, 123, 45, .22) 0%, rgba(239, 123, 45, 0) 45%);
+    }
+    .dh-hero__body {
+        position: relative; z-index: 1; padding: 26px 28px; min-height: 232px;
+        display: flex; justify-content: space-between; align-items: stretch; gap: 20px; flex-wrap: wrap;
+    }
+    .dh-hero__main { max-width: 560px; align-self: center; }
+    .dh-hero__eyebrow { font-size: 11.5px; letter-spacing: .12em; text-transform: uppercase; color: #FFD08A; font-weight: 700; }
+    .dh-hero__title { font-size: 32px; font-weight: 800; color: #fff; margin: 8px 0 6px; letter-spacing: -.015em; line-height: 1.15; text-shadow: 0 2px 14px rgba(0, 0, 0, .25); }
+    .dh-hero__sub { font-size: 14.5px; color: rgba(230, 238, 248, .85); margin: 0 0 14px; }
     .dh-hero__link, .dh-hero__link:hover { color: #FFD08A !important; font-weight: 600; text-decoration: none; margin-left: 6px; white-space: nowrap; }
     .dh-hero__chips { display: flex; flex-wrap: wrap; gap: 8px; }
     .dh-chip {
         display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600;
         padding: 5px 11px; border-radius: 99px; color: #fff;
-        background: rgba(255, 255, 255, .10); border: 1px solid rgba(255, 255, 255, .16);
+        background: rgba(255, 255, 255, .12); border: 1px solid rgba(255, 255, 255, .2); backdrop-filter: blur(6px);
     }
-    .dh-chip--good { background: rgba(52, 211, 153, .18); border-color: rgba(52, 211, 153, .45); }
-    .dh-chip--mid  { background: rgba(251, 191, 36, .16); border-color: rgba(251, 191, 36, .45); }
-    .dh-chip--low  { background: rgba(251, 146, 60, .18); border-color: rgba(251, 146, 60, .5); }
-    .dh-hero__month, .dh-hero__wallet {
-        background: rgba(255, 255, 255, .07); border: 1px solid rgba(255, 255, 255, .13);
-        border-radius: 14px; padding: 14px 16px; backdrop-filter: blur(4px);
+    .dh-chip--good { background: rgba(52, 211, 153, .22); border-color: rgba(52, 211, 153, .5); }
+    .dh-chip--mid  { background: rgba(251, 191, 36, .2); border-color: rgba(251, 191, 36, .5); }
+    .dh-chip--low  { background: rgba(251, 146, 60, .22); border-color: rgba(251, 146, 60, .55); }
+    .dh-hero__side { display: flex; flex-direction: column; align-items: flex-end; justify-content: space-between; gap: 10px; min-width: 220px; }
+    .dh-switch {
+        display: inline-flex; align-items: center; gap: 6px; margin: 0; cursor: pointer;
+        background: rgba(255, 255, 255, .95); color: #10294D; border-radius: 11px; padding: 7px 10px;
+        box-shadow: 0 6px 16px -8px rgba(0, 0, 0, .5); font-weight: 700; font-size: 13px;
     }
-    .dh-hero__month { display: flex; align-items: center; gap: 14px; }
-    .dh-hero__label { font-size: 11.5px; color: rgba(230, 238, 248, .72); letter-spacing: .03em; display: flex; align-items: center; gap: 5px; }
+    .dh-switch select { border: 0; background: transparent; font-weight: 700; color: #10294D; appearance: none; -webkit-appearance: none; padding-right: 2px; max-width: 190px; cursor: pointer; outline: none; }
+    .dh-hero__wallet {
+        background: rgba(11, 30, 58, .45); border: 1px solid rgba(255, 255, 255, .16);
+        border-radius: 14px; padding: 12px 16px; backdrop-filter: blur(8px); min-width: 220px;
+    }
+    .dh-hero__label { font-size: 11.5px; color: rgba(230, 238, 248, .75); letter-spacing: .03em; display: flex; align-items: center; gap: 5px; }
     .dh-hero__money { font-size: 21px; font-weight: 800; color: #fff; line-height: 1.25; }
-    .dh-hero__money--muted { font-size: 16px; color: rgba(255, 255, 255, .85); }
     .dh-hero__fine { font-size: 11.5px; color: rgba(230, 238, 248, .65); display: inline-block; margin-top: 2px; }
     .dh-hero__fine.dh-hero__link { margin-left: 0; }
-    .dh-ring {
-        --pct: 0; --ring: #FBBF24;
-        width: 62px; height: 62px; border-radius: 50%; flex-shrink: 0; display: grid; place-items: center;
-        background: conic-gradient(var(--ring) calc(var(--pct) * 1%), rgba(255, 255, 255, .12) 0);
-        position: relative;
-    }
-    .dh-ring::before { content: ''; position: absolute; inset: 7px; border-radius: 50%; background: #10294D; }
-    .dh-ring span { position: relative; font-size: 13px; font-weight: 800; color: #fff; }
     .dh-eye { background: transparent; border: 0; cursor: pointer; color: rgba(255, 255, 255, .7); padding: 2px; line-height: 0; }
-    @media (max-width: 991px) { .dh-hero { grid-template-columns: 1fr 1fr; } .dh-hero__main { grid-column: 1 / -1; } }
-    @media (max-width: 575px) { .dh-hero { grid-template-columns: 1fr; padding: 18px; } .dh-hero__title { font-size: 22px; } }
+    .dh-caption {
+        display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: #fff;
+        background: rgba(0, 0, 0, .35); border-radius: 99px; padding: 5px 12px; backdrop-filter: blur(6px);
+        text-decoration: none;
+    }
+    .dh-caption--nudge, .dh-caption--nudge:hover { color: #FFD08A !important; border: 1px dashed rgba(255, 208, 138, .55); background: rgba(11, 30, 58, .4); }
+    @media (max-width: 767px) {
+        .dh-hero__body { padding: 20px; }
+        .dh-hero__title { font-size: 24px; }
+        .dh-hero__side { align-items: stretch; width: 100%; }
+        .dh-hero.has-photo .dh-hero__shade { background: linear-gradient(180deg, rgba(11, 30, 58, .9) 0%, rgba(11, 30, 58, .7) 60%, rgba(11, 30, 58, .85) 100%); }
+    }
 
-    /* ══ Vibrance lift ══ */
-    .dash-title { font-size: 15px !important; font-weight: 700 !important; color: #10294D !important; letter-spacing: .01em; }
-    .stat-card { border: 1px solid #e8edf3; box-shadow: 0 1px 2px rgba(16, 41, 77, .04); }
-    .stat-card:hover { box-shadow: 0 10px 24px -10px rgba(16, 41, 77, .22); }
-    .stat-card__illustration--coral  { background: linear-gradient(160deg, #FDE3D8 0%, #FAECE7 100%); }
-    .stat-card__illustration--blue   { background: linear-gradient(160deg, #D6E8FA 0%, #EEF5FD 100%); }
-    .stat-card__illustration--teal   { background: linear-gradient(160deg, #CFF1E3 0%, #E9F8F2 100%); }
-    .stat-card__illustration--purple { background: linear-gradient(160deg, #E2E0FD 0%, #F2F1FE 100%); }
-    .stat-card__illustration--amber  { background: linear-gradient(160deg, #FCE5BF 0%, #FBF1E0 100%); }
-    .stat-card__illustration--green  { background: linear-gradient(160deg, #CDEFE1 0%, #E9F8F2 100%); }
-    .stat-card__label { color: #64748b; font-weight: 600; }
-    .stat-card__value { font-size: 24px; font-weight: 800; letter-spacing: -.01em; }
-    .dash-card { border: 1px solid #e8edf3; box-shadow: 0 1px 2px rgba(16, 41, 77, .04); }
-    .dash-card__head { background: linear-gradient(90deg, #F4F8FD 0%, #FFF7EE 100%); border-bottom: 1px solid #e8edf3; }
-    .dash-card__head > span:first-child { font-weight: 700 !important; color: #10294D; position: relative; padding-left: 12px; }
+    /* ══ KPI cards — expected / collected / occupancy / outstanding ══ */
+    .kpi {
+        --c: #185FA5; --c2: #E6F1FB;
+        position: relative; height: 100%; background: #fff; border: 1px solid #e8edf3; border-radius: 16px;
+        padding: 16px 16px 10px; overflow: hidden; box-shadow: 0 1px 2px rgba(16, 41, 77, .04);
+        transition: transform .2s, box-shadow .2s;
+    }
+    .kpi:hover { transform: translateY(-2px); box-shadow: 0 12px 26px -14px rgba(16, 41, 77, .3); }
+    .kpi--col { --c: #16A34A; --c2: #DCFCE7; }
+    .kpi--occ { --c: #7C3AED; --c2: #EDE9FE; }
+    .kpi--out { --c: #EA580C; --c2: #FFEDD5; }
+    .kpi__top { display: flex; gap: 12px; align-items: flex-start; }
+    .kpi__icon {
+        width: 44px; height: 44px; border-radius: 50%; flex-shrink: 0; display: grid; place-items: center;
+        background: var(--c); color: #fff; font-size: 21px; box-shadow: 0 8px 16px -8px var(--c);
+    }
+    .kpi__label { font-size: 13px; font-weight: 700; color: #10294D; }
+    .kpi__value { font-size: 22px; font-weight: 800; color: #0B1E3A; letter-spacing: -.01em; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .kpi__sub { font-size: 12px; font-weight: 600; color: var(--c); margin-top: 2px; }
+    .kpi__sub.is-warn { color: #B91C1C; }
+    .kpi__spark { display: block; width: 100%; height: 38px; margin-top: 8px; }
+    .kpi__line { fill: none; stroke: var(--c); stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; }
+    .kpi__area { fill: var(--c2); opacity: .9; }
+    .kpi__units { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 12px; }
+    .kpi__units span { width: 9px; height: 9px; border-radius: 3px; background: var(--c2); }
+    .kpi__units span.on { background: var(--c); }
+    @media (max-width: 575px) { .kpi__value { font-size: 17px; } .kpi__icon { width: 36px; height: 36px; font-size: 17px; } }
+
+    /* ══ Collection progress ══ */
+    .dash-card__meta { font-size: 12px; color: #64748b; }
+    .cp-ring { position: relative; width: 132px; height: 132px; flex-shrink: 0; }
+    .cp-ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+    .cp-ring__bg { fill: none; stroke: #E6F1FB; stroke-width: 13; }
+    .cp-ring__fg { fill: none; stroke: #185FA5; stroke-width: 13; stroke-linecap: round; transition: stroke-dasharray 1s ease; }
+    .cp-ring__txt { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+    .cp-ring__txt strong { font-size: 28px; font-weight: 800; color: #0B1E3A; line-height: 1; }
+    .cp-ring__txt span { font-size: 11.5px; color: #64748b; margin-top: 3px; }
+    .cp-legend { font-size: 13px; color: #475569; min-width: 170px; }
+    .cp-legend > div { display: flex; align-items: center; gap: 8px; padding: 5px 0; }
+    .cp-legend b { margin-left: auto; color: #0B1E3A; font-weight: 700; white-space: nowrap; }
+    .cp-legend__total { border-top: 1px dashed #e2e8f0; margin-top: 4px; padding-top: 8px !important; font-weight: 700; color: #10294D !important; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+    .dot--col { background: #185FA5; } .dot--out { background: #FDBA74; }
+    .cp-status { display: flex; align-items: center; gap: 8px; margin-top: 14px; padding: 9px 12px; border-radius: 10px; font-size: 12.5px; font-weight: 600; }
+    .cp-status a { margin-left: auto; font-weight: 700; text-decoration: none; white-space: nowrap; color: inherit !important; }
+    .cp-status i { font-size: 16px; }
+    .cp-status--good { background: #DCFCE7; color: #166534; }
+    .cp-status--mid  { background: #FEF3C7; color: #92400E; }
+    .cp-status--low  { background: #FFEDD5; color: #9A3412; }
+    .cp-status--info { background: #E6F1FB; color: #0C447C; }
+
+    /* ══ Quick actions — dark brand panel ══ */
+    .qa {
+        border-radius: 16px; padding: 18px; color: #fff;
+        background:
+            radial-gradient(90% 70% at 100% 100%, rgba(239, 140, 52, .35) 0%, rgba(239, 140, 52, 0) 60%),
+            linear-gradient(150deg, #0B1E3A 0%, #10294D 55%, #185FA5 140%);
+        box-shadow: 0 14px 30px -18px rgba(11, 30, 58, .7);
+    }
+    .qa__title { font-size: 17px; font-weight: 800; margin-bottom: 14px; }
+    .qa__grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .qa__tile, .qa__tile:hover {
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; text-align: center;
+        min-height: 92px; padding: 10px 6px; border-radius: 12px; color: #fff !important; text-decoration: none;
+        font-size: 12.5px; font-weight: 700; line-height: 1.25;
+        background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .14);
+        transition: background .15s, transform .15s;
+    }
+    .qa__tile:hover { background: rgba(255, 255, 255, .16); transform: translateY(-2px); }
+    .qa__tile i { font-size: 24px; color: #FFD08A; }
+    .qa__tile small { font-size: 10.5px; font-weight: 600; color: rgba(255, 255, 255, .7); }
+    .qa__tile--up, .qa__tile--up:hover { background: linear-gradient(100deg, #FFD08A 0%, #E7A339 40%, #EF7B2D 100%); color: #1A1206 !important; border: 0; }
+    .qa__tile--up i { color: #1A1206; }
+
+    /* ══ Recent activity ══ */
+    .act { display: flex; align-items: center; gap: 12px; padding: 11px 1.1rem; border-bottom: 1px solid #f1f5f9; transition: background .15s; }
+    .act:last-child { border-bottom: 0; }
+    .act:hover { background: #F8FAFD; }
+    .act__ic { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; font-size: 18px; flex-shrink: 0; }
+    .act__ic--paid { background: #DCFCE7; color: #16A34A; }
+    .act__ic--ticket { background: #FFEDD5; color: #EA580C; }
+    .act__ic--tenant { background: #E6F1FB; color: #185FA5; }
+    .act__body { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+    .act__t { font-size: 13px; font-weight: 700; color: #0B1E3A; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .act__s { font-size: 11.5px; color: #94a3b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .act__b { font-size: 10.5px; font-weight: 700; padding: 3px 9px; border-radius: 99px; flex-shrink: 0; }
+    .act__b--paid { background: #DCFCE7; color: #166534; }
+    .act__b--ticket { background: #FFEDD5; color: #9A3412; }
+    .act__b--tenant { background: #E6F1FB; color: #0C447C; }
+
+    /* ══ Your properties — picture cards that slide ══ */
+    .pc-track { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; scroll-behavior: smooth; }
+    .pc-track::-webkit-scrollbar { display: none; }
+    .pc { flex: 0 0 100%; scroll-snap-align: start; display: flex; gap: 16px; padding: 16px 1.1rem; align-items: center; }
+    .pc__img {
+        width: 132px; height: 112px; border-radius: 14px; flex-shrink: 0; background-size: cover; background-position: center;
+        background-color: var(--hue);
+        background-image: linear-gradient(140deg, var(--hue) 0%, color-mix(in srgb, var(--hue) 65%, #000) 100%);
+        display: grid; place-items: center; box-shadow: 0 10px 20px -12px rgba(11, 30, 58, .6);
+    }
+    .pc__img b { font-size: 30px; font-weight: 800; color: rgba(255, 255, 255, .92); letter-spacing: .02em; }
+    .pc__body { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+    .pc__name { font-size: 16px; font-weight: 800; color: #0B1E3A; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pc__meta { font-size: 12.5px; color: #64748b; margin-top: 1px; }
+    .pc__bar { height: 7px; border-radius: 7px; background: #eef2f7; margin: 9px 0 10px; overflow: hidden; }
+    .pc__bar span { display: block; height: 100%; border-radius: 7px; background: linear-gradient(90deg, #16A34A, #34D399); }
+    .pc__stats { display: flex; gap: 8px; }
+    .pc__stats > span { flex: 1; background: #F5F8FC; border-radius: 10px; padding: 6px 8px; font-size: 11px; color: #64748b; display: flex; flex-direction: column; }
+    .pc__stats b { font-size: 15px; color: #0B1E3A; }
+    .pc__stats .is-vac b { color: #EA580C; }
+    .pc-nav { width: 26px; height: 26px; border-radius: 8px; border: 1px solid #e2e8f0; background: #fff; color: #10294D; display: grid; place-items: center; cursor: pointer; padding: 0; }
+    .pc-nav:hover { background: #E6F1FB; }
+    @media (max-width: 575px) { .pc__img { width: 96px; height: 96px; } }
+
+    /* ══ Toolkit ══ */
+    .tk {
+        border-radius: 16px; padding: 18px; border: 1px solid #e8edf3;
+        background: linear-gradient(160deg, #F4F8FD 0%, #FFF7EE 100%);
+    }
+    .tk__title { font-size: 15px; font-weight: 800; color: #10294D; margin-bottom: 8px; }
+    .tk__row, .tk__row:hover {
+        display: flex; align-items: center; gap: 10px; padding: 9px 2px; border-bottom: 1px dashed #dbe4ef;
+        font-size: 13px; font-weight: 600; color: #334155 !important; text-decoration: none;
+    }
+    .tk__row i { font-size: 17px; color: #185FA5; }
+    .tk__row b { margin-left: auto; font-size: 15px; color: #0B1E3A; }
+    .tk__row.is-low i, .tk__row.is-low b { color: #C2410C; }
+    .tk__cta, .tk__cta:hover {
+        display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 14px; padding: 9px 12px;
+        border-radius: 10px; font-size: 12.5px; font-weight: 700; color: #fff !important; text-decoration: none;
+        background: #10294D; box-shadow: 0 8px 16px -10px rgba(11, 30, 58, .8);
+    }
+
+    /* ══ Shared card polish ══ */
+    .dash-card { border: 1px solid #e8edf3; border-radius: 16px; box-shadow: 0 1px 2px rgba(16, 41, 77, .04); }
+    .dash-card__head { background: #fff; border-bottom: 1px solid #f1f5f9; padding: .95rem 1.1rem; }
+    .dash-card__head > span:first-child { font-weight: 800; font-size: 15px; color: #10294D; position: relative; padding-left: 12px; }
     .dash-card__head > span:first-child::before {
         content: ''; position: absolute; left: 0; top: 3px; bottom: 3px; width: 4px; border-radius: 4px;
         background: linear-gradient(180deg, #185FA5 0%, #EF7B2D 100%);
     }
-    .prop-avatar {
-        width: 38px; height: 38px; border-radius: 11px; flex-shrink: 0; display: grid; place-items: center;
-        font-size: 13px; font-weight: 800; color: #fff; letter-spacing: .02em;
-        background: linear-gradient(140deg, var(--hue) 0%, color-mix(in srgb, var(--hue) 70%, #000) 100%);
-        box-shadow: 0 4px 10px -4px var(--hue);
-    }
-    .prop-occ { height: 4px; width: 120px; max-width: 100%; border-radius: 4px; background: #eef2f7; margin-top: 6px; overflow: hidden; }
-    .prop-occ span { display: block; height: 100%; border-radius: 4px; }
 
     /* ── Responsive ───────────────────────────────────────── */
     @media (max-width: 768px) {
@@ -1447,10 +1417,53 @@
 
 @push('script')
     <script>
-        const MONTHS = @json($months);
-        const INVOICEMONTLYAMOUNT = @json($invoiceMonthlyAmount);
+        const MP_TREND = @json($mpTrend);
     </script>
     <script src="{{ asset('assets/libs/apexcharts/apexcharts.min.js') }}"></script>
-    <script src="{{ asset('assets/js/pages/index-charts.js') }}?v=20261130"></script>
+    <script>
+    (function () {
+        // Collected vs expected — last 6 months (due-date months).
+        var el = document.getElementById('perfChart');
+        if (el && window.ApexCharts) {
+            new ApexCharts(el, {
+                chart: { type: 'bar', height: 250, toolbar: { show: false }, fontFamily: 'inherit' },
+                series: [
+                    { name: @json(__('Collected')), data: MP_TREND.collected },
+                    { name: @json(__('Expected')),  data: MP_TREND.expected }
+                ],
+                colors: ['#185FA5', '#9CC7F0'],
+                plotOptions: { bar: { columnWidth: '58%', borderRadius: 5, borderRadiusApplication: 'end' } },
+                dataLabels: { enabled: false },
+                stroke: { show: true, width: 3, colors: ['transparent'] },
+                xaxis: { categories: MP_TREND.labels, axisBorder: { show: false }, axisTicks: { show: false },
+                         labels: { style: { fontSize: '12px', colors: '#64748b' } } },
+                yaxis: { labels: { style: { fontSize: '11px', colors: '#94a3b8' },
+                         formatter: function (v) { return v >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : v >= 1e3 ? Math.round(v / 1e3) + 'k' : v; } } },
+                grid: { borderColor: '#f1f5f9', strokeDashArray: 4 },
+                legend: { position: 'top', horizontalAlign: 'right', fontSize: '12px', markers: { radius: 12 } },
+                tooltip: { y: { formatter: function (v) { return 'KSh ' + Number(v).toLocaleString(); } } }
+            }).render();
+        }
+
+        // Hero: crossfade the owner's property photos.
+        var slides = document.querySelectorAll('.dh-slide'), cap = document.getElementById('dhCaption'), k = 0;
+        if (slides.length > 1) {
+            setInterval(function () {
+                slides[k].classList.remove('is-on');
+                k = (k + 1) % slides.length;
+                slides[k].classList.add('is-on');
+                if (cap) cap.textContent = slides[k].getAttribute('data-name');
+            }, 6000);
+        }
+
+        // Your properties: arrows slide the picture cards.
+        var track = document.getElementById('pcTrack');
+        document.querySelectorAll('.pc-nav').forEach(function (b) {
+            b.addEventListener('click', function () {
+                if (track) track.scrollBy({ left: track.clientWidth * parseInt(b.dataset.dir, 10), behavior: 'smooth' });
+            });
+        });
+    })();
+    </script>
 @endpush
 @endsection

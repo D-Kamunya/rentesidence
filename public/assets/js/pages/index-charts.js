@@ -39,15 +39,15 @@ $(function () {
             gradient: {
                 shade: 'light',
                 type: 'vertical',
-                shadeIntensity: 0.15,
-                gradientToColors: ['#185FA5'],
+                shadeIntensity: 0.2,
+                gradientToColors: ['#3b82f6'],
                 inverseColors: false,
                 opacityFrom: 1,
                 opacityTo: 0.82,
                 stops: [0, 100]
             }
         },
-        colors: ["#EF9B3D"],
+        colors: ["#185FA5"],
         states: { hover: { filter: { type: 'darken', value: 0.92 } } },
         xaxis: {
             categories: MONTHS,
