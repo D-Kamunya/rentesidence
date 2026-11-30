@@ -311,6 +311,13 @@ class HouseHuntController extends Controller
                 ],
                 'footnote' => __('Review applicants in your dashboard under Tenants → Tenant Applications.'),
             ]);
+
+            // SMS from the owner's own SMS credits (1 credit) — skipped free when they have none.
+            app(\App\Services\TenantApplicationService::class)->smsOwner((int) $owner->id,
+                __(':app: :applicant applied for :unit at :property (:phone). Review under Tenants → Tenant Applications.', [
+                    'app' => getOption('app_name') ?: 'Centresidence', 'applicant' => $applicant,
+                    'unit' => $unitLabel, 'property' => $propName, 'phone' => $application->contact_number,
+                ]));
         } catch (\Throwable $e) {
             Log::channel('sms-mail')->info('House-hunt owner notify failed: ' . $e->getMessage());
         }

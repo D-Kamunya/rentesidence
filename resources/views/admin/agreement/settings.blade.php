@@ -53,6 +53,13 @@
                                     <p style="font-size:11.5px;color:#9ca3af;margin:6px 0 0;">{{ __('What owners pay per credit (one credit = one agreement) once the free quota is used. Subscription & transaction plans are unlimited.') }}</p>
                                 </div>
 
+                                <div style="margin-bottom:20px;">
+                                    <label style="display:block;font-size:12px;font-weight:500;color:#374151;margin-bottom:6px;">{{ __('Unit reservation while an applicant signs (days)') }}</label>
+                                    <input type="number" name="application_hold_days" min="1" max="60" value="{{ $holdDays }}" required
+                                           style="width:180px;border:0.5px solid #e5e7eb;border-radius:9px;padding:10px 12px;font-size:14px;outline:none;">
+                                    <p style="font-size:11.5px;color:#9ca3af;margin:6px 0 0;">{{ __('When an owner approves an applicant with an agreement, the unit shows as Reserved for this many days. If unsigned by then it relists automatically (owners can re-reserve).') }}</p>
+                                </div>
+
                                 <button type="submit"
                                         style="background:#185FA5;color:#fff;border:none;border-radius:9px;font-size:13.5px;font-weight:500;padding:10px 22px;cursor:pointer;">
                                     {{ __('Save Settings') }}

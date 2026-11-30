@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Jobs\SendSmsJob;
 use App\Mail\Concerns\SendsCsMail;
 use App\Models\Agreement;
 use App\Models\EmailTemplate;
@@ -13,6 +14,7 @@ use App\Models\TenantDetails;
 use App\Models\User;
 use App\Services\Agreement\AgreementService;
 use App\Services\Screening\ScreeningLookupService;
+use App\Services\Sms\SmsCreditsService;
 use App\Services\SmsMail\MailService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -328,7 +330,10 @@ class TenantApplicationService
                             'name' => trim($user->first_name . ' ' . $user->last_name), 'unit' => $this->unitLabel($unit),
                         ]),
                         route('owner.tenant.index') . '?first_invoice=' . $tenant->id,
-                        __('Raise the move-in invoice'));
+                        __('Raise the move-in invoice'),
+                        __(':app: :name signed the agreement for :unit — tenancy is now active. Raise the move-in invoice in your dashboard.', [
+                            'app' => $this->appName(), 'name' => trim($user->first_name . ' ' . $user->last_name), 'unit' => $this->unitLabel($unit),
+                        ]));
                 }
             }
         }
@@ -379,7 +384,15 @@ class TenantApplicationService
                 'reason' => $agreement->decline_reason ? ' "' . $agreement->decline_reason . '".' : '.',
             ]),
             route('owner.tenant.applications.index'),
-            __('Review the application'));
+            __('Review the application'),
+            __(':app: :name declined the tenancy agreement. Resend it or drop the application under Tenants → Tenant Applications.', [
+                'app' => $this->appName(), 'name' => trim($app->first_name . ' ' . $app->last_name),
+            ]));
+    }
+
+    private function appName(): string
+    {
+        return getOption('app_name') ?: 'Centresidence';
     }
 
     /* ─────────────────────── Resend / extend hold / drop ────────────────── */
@@ -490,8 +503,29 @@ class TenantApplicationService
         return ($unit->unit_name ?: 'Unit ' . $unit->id) . ($unit->property ? ' · ' . $unit->property->name : '');
     }
 
-    private function notifyOwner(int $ownerId, string $title, string $body, string $url, string $cta): void
+    /**
+     * SMS the owner from THEIR SMS credits (1 credit; AdvantaSmsService deducts on send). Skipped
+     * silently — never charged, never queued as a blocked send — when they have no phone or no
+     * credits; in-app + email always go regardless. Never throws.
+     */
+    public function smsOwner(int $ownerId, string $message): void
     {
+        try {
+            $owner = User::find($ownerId);
+            if (! $owner || empty($owner->contact_number) || SmsCreditsService::balance($ownerId) < 1) {
+                return;
+            }
+            SendSmsJob::dispatch([$owner->contact_number], $message, $ownerId);
+        } catch (\Throwable $e) {
+            Log::warning('Owner application SMS failed', ['owner' => $ownerId, 'error' => $e->getMessage()]);
+        }
+    }
+
+    private function notifyOwner(int $ownerId, string $title, string $body, string $url, string $cta, ?string $sms = null): void
+    {
+        if ($sms !== null) {
+            $this->smsOwner($ownerId, $sms);
+        }
         try {
             $owner = User::find($ownerId);
             if (! $owner) {
