@@ -439,6 +439,12 @@
                     <div class="sf-rent">KES {{ number_format($unit->general_rent) }}<small>{{ __('per month') }}</small></div>
                   </div>
 
+                  @if($unit->holdingApplication)
+                  {{-- An approved applicant is signing for it — relists by itself if the hold lapses. --}}
+                  <div class="sf-apply" style="background:rgba(255,255,255,.08);color:var(--stone-300,#d6d3d1) !important;cursor:default;transform:none" title="{{ __('An approved applicant is completing their agreement') }}">
+                    {{ __('Reserved — application in progress') }}
+                  </div>
+                  @else
                   <button type="button" class="sf-apply"
                           onclick="openApplyModal(
                               {{ $unit->id }},
@@ -452,6 +458,7 @@
                     {{ __('Apply for this unit') }}
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="15" height="15"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
                   </button>
+                  @endif
                 </div>
               </div>
             @endforeach

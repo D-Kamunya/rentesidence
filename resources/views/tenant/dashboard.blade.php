@@ -49,6 +49,17 @@
 
                     {{-- Live-tenancy nudges — suppressed once the tenancy has ended (see banner above). --}}
                     @if (empty($tenancyEnded))
+                    {{-- Approved applicant: the tenancy is a DRAFT until they sign — make that the first thing they see. --}}
+                    @if (!empty($moveInAgreement))
+                        <a href="{{ route('tenant.agreement.show', $moveInAgreement->id) }}" class="tmo-nudge tmo-nudge--action">
+                            <span class="tmo-nudge__ic"><i class="ri-quill-pen-line"></i></span>
+                            <span class="tmo-nudge__body">
+                                <strong>{{ __('Sign your tenancy agreement to complete your move-in') }}</strong>
+                                <span>{{ __('Your application was approved. Review and sign ":title" — your tenancy activates as soon as you sign.', ['title' => $moveInAgreement->title]) }}</span>
+                            </span>
+                            <span class="tmo-nudge__go"><i class="ri-arrow-right-line"></i></span>
+                        </a>
+                    @endif
                     {{-- Complete-your-profile nudge — your own job/age/household strengthens your
                          rental record (Global Tenant ID). Self-resolves once filled. --}}
                     @if (!empty($profileIncomplete))

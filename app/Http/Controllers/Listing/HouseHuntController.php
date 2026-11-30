@@ -206,7 +206,7 @@ class HouseHuntController extends Controller
         // Eager-load images + property.owner so the blade never triggers N+1
         // (the unit card reads $unit->property?->owner?->profile_photo for the avatar).
         $units = PropertyUnit::query()
-            ->with(['images', 'property.owner'])
+            ->with(['images', 'property.owner', 'holdingApplication'])
             ->where('property_id', $propertyId)
             ->whereDoesntHave('activeTenant')
             ->orderBy('id')
@@ -237,6 +237,12 @@ class HouseHuntController extends Controller
 
             if ($existing) {
                 return $this->error([], 'You have already applied for this unit.');
+            }
+
+            // Reserved: an approved applicant is signing for this unit — no new applications
+            // until that hold lapses (then it relists on its own).
+            if (HouseHuntApplication::where('property_unit_id', $request->property_unit_id)->holdingUnit()->exists()) {
+                return $this->error([], __('This unit is reserved for an approved applicant. Ask to be notified if it becomes available again.'));
             }
 
             $application = HouseHuntApplication::create([
