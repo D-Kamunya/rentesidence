@@ -36,5 +36,27 @@ class OwnerAnnouncementSeeder extends Seeder
                 'published_at'  => now(),
             ]
         );
+
+        // Application → move-in pipeline (2026-11-30, vacancy run F) — screen, approve with a signed
+        // agreement, unit Reserved while they sign, auto move-in on signature.
+        $applicationsArticle = KnowledgeBaseArticle::where('slug', 'ow-tenant-applications')->first();
+
+        FeatureAnnouncement::updateOrCreate(
+            ['title' => 'From applicant to signed tenant — on one card'],
+            [
+                'body'          => 'Tenant Applications now takes an applicant all the way to move-in. Screen them '
+                    . 'with one tap to see how they’ve actually paid rent (no record = no charge). Approve, and they '
+                    . 'get a tenancy agreement to sign — the unit shows as Reserved on your vacancy page meanwhile. '
+                    . 'The moment they sign, their tenancy goes live and you’re prompted to raise the move-in invoice. '
+                    . 'You’ll also get an SMS when someone applies (1 SMS credit).',
+                'icon'          => '✍️',
+                'kb_article_id' => $applicationsArticle?->id,
+                'link_url'      => null,
+                'link_label'    => 'How approving applicants works',
+                'audience'      => (string) USER_ROLE_OWNER,
+                'is_active'     => true,
+                'published_at'  => now(),
+            ]
+        );
     }
 }
