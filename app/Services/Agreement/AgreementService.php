@@ -240,7 +240,10 @@ class AgreementService
             'unit_name'      => $unit->unit_name ?? '',
             'rent_amount'    => $lease ? currencyPrice($lease->general_rent) : '',
             'deposit_amount' => $lease && (float) $lease->security_deposit > 0 ? currencyPrice($lease->security_deposit) : '—',
-            'lease_start'    => $lease?->created_at ? $lease->created_at->format('d M Y') : now()->format('d M Y'),
+            // The real lease start (agreements can now go out BEFORE move-in, from an application).
+            'lease_start'    => $lease?->lease_start_date
+                ? \Carbon\Carbon::parse($lease->lease_start_date)->format('d M Y')
+                : ($lease?->created_at ? $lease->created_at->format('d M Y') : now()->format('d M Y')),
             'today'          => now()->format('d M Y'),
         ];
     }
@@ -376,6 +379,10 @@ class AgreementService
 
         $agreement->logEvent(AgreementSignatureEvent::EVENT_SIGNED, ['method' => $method]);
 
+        // Application pipeline: a DRAFT tenancy waiting on this signature activates now.
+        // Best-effort — the hook swallows its own failures, signing is already committed.
+        app(\App\Services\TenantApplicationService::class)->onAgreementSigned($agreement);
+
         // ── Certified artifact ───────────────────────────────────────────────
         // template → one generated PDF (terms + signature + certificate).
         // upload   → the owner's PDF stays untouched (original_file_id); we generate a
@@ -482,6 +489,8 @@ class AgreementService
         $agreement->decline_reason = $reason ? Str::limit($reason, 240) : null;
         $agreement->save();
         $agreement->logEvent(AgreementSignatureEvent::EVENT_DECLINED, ['reason' => $agreement->decline_reason]);
+
+        app(\App\Services\TenantApplicationService::class)->onAgreementDeclined($agreement);
 
         return $agreement;
     }
