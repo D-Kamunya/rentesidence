@@ -66,6 +66,10 @@
 
 <link rel="stylesheet" href="{{ asset('assets/css/responsive.css') }}">
 
+{{-- Dusk nav chrome (sidebar + mobile drawer + topbar buttons/dropdowns) for EVERY account
+     type — see the header of the file. After responsive.css so it wins; mtime-busted. --}}
+<link rel="stylesheet" href="{{ asset('assets/css/cs-nav-dusk.css') }}?v={{ @filemtime(public_path('assets/css/cs-nav-dusk.css')) }}">
+
 {{-- Universal mobile fix: every page's content sits in a white box
      (.page-content-wrapper.p-30). Its 30px side padding eats too much width on
      phones and crushes inner content into tall narrow columns. Trim it on small

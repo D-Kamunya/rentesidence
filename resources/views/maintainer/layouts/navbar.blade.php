@@ -41,9 +41,7 @@
                 <button type="button" class="header-item noti-icon" id="page-header-notifications-dropdown"
                     data-bs-toggle="dropdown" aria-expanded="false">
                     <i class="ri-notification-2-fill"></i>
-                    @if (count(getNotificationLimit(auth()->id())) > 0)
-                        <span class="noti-dot pulse"></span>
-                    @endif
+                    @include('common.partials.notification-bell-count', ['count' => count(getNotificationLimit(auth()->id()))])
                 <div class="dropdown-menu dropdown-menu-lg {{ selectedLanguage()->rtl == 1 ? 'dropdown-menu-start' : 'dropdown-menu-end' }} p-0"
                     aria-labelledby="page-header-notifications-dropdown">
                     <div class="p-3">
@@ -99,6 +97,7 @@
                 </button>
                 <div class="dropdown-menu {{ selectedLanguage()->rtl == 1 ? 'dropdown-menu-start' : 'dropdown-menu-end' }}"
                     aria-labelledby="page-header-user-dropdown">
+                    @include('common.partials.user-menu-head')
                     <a class="dropdown-item" href="{{ route('profile') }}"><i
                             class="ri-user-line align-middle me-1"></i>{{ __('Profile') }}</a>
                     <div class="dropdown-divider"></div>
