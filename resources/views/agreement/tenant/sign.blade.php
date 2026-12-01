@@ -71,16 +71,16 @@
                             <input type="hidden" name="terms_hash" value="{{ \App\Services\Agreement\AgreementService::termsHash($agreement) }}">
 
                             <h3 class="ag-sign__h">{{ __('Sign this agreement') }}</h3>
+                            <p class="ag-sign__lead">{{ __('Three quick steps. Nothing is signed until you press "Sign agreement" at the end.') }}</p>
 
-                            {{-- Name --}}
-                            <div class="mb-3">
-                                <label class="ag-label">{{ __('Your full name') }}</label>
-                                <input type="text" name="signer_full_name" id="signer_full_name" class="ag-input"
-                                       value="{{ auth()->user()->name }}" required autocomplete="name">
-                            </div>
-
-                            {{-- Signature --}}
-                            <div class="mb-3">
+                            {{-- ── Step 1: signature ── --}}
+                            <div class="ag-step">
+                                <div class="ag-step__head"><span class="ag-step__n">1</span>{{ __('Your signature') }}</div>
+                                <div class="mb-3">
+                                    <label class="ag-label" for="signer_full_name">{{ __('Your full name') }}</label>
+                                    <input type="text" name="signer_full_name" id="signer_full_name" class="ag-input"
+                                           value="{{ auth()->user()->name }}" required autocomplete="name">
+                                </div>
                                 <div class="ag-sig-tabs">
                                     <button type="button" class="ag-sig-tab is-active" data-mode="typed">{{ __('Type') }}</button>
                                     <button type="button" class="ag-sig-tab" data-mode="drawn">{{ __('Draw') }}</button>
@@ -88,31 +88,52 @@
                                 <div id="sigTyped" class="ag-sig-preview" aria-hidden="false">{{ auth()->user()->name }}</div>
                                 <div id="sigDrawn" class="ag-sig-canvas-wrap" style="display:none;">
                                     <canvas id="sigCanvas" class="ag-sig-canvas" width="600" height="150"></canvas>
+                                    <p class="ag-hint">{{ __('Use your finger or mouse to sign in the box.') }}</p>
                                     <button type="button" id="sigClear" class="ag-btn ag-btn--ghost" style="margin-top:8px;padding:6px 14px;font-size:12.5px;">
                                         <i class="ri-eraser-line"></i>{{ __('Clear') }}
                                     </button>
                                 </div>
                             </div>
 
-                            {{-- OTP --}}
-                            <div class="mb-3">
-                                <label class="ag-label">{{ __('Signing code (sent to your phone)') }}</label>
-                                <div class="d-flex gap-2 flex-wrap align-items-center">
-                                    <input type="text" name="otp" id="otp" class="ag-input" style="max-width:160px;letter-spacing:.3em;"
-                                           inputmode="numeric" maxlength="6" placeholder="••••••" autocomplete="one-time-code">
-                                    <button type="button" id="sendOtpBtn" class="ag-btn ag-btn--ghost">{{ __('Send code') }}</button>
-                                    <span id="otpMsg" class="ag-hint" style="margin:0;"></span>
+                            {{-- ── Step 2: confirm it's you (SMS code) ──
+                                 The code box only appears AFTER a code was actually sent, so nobody reads
+                                 "enter the code" before one exists. --}}
+                            @php
+                                $agPhone = auth()->user()->contact_number ? maskPhone((string) auth()->user()->contact_number) : __('on your account');
+                                // A code already sent and still valid (page reloaded, wrong code, terms refreshed) → keep the box open.
+                                $otpLive = $agreement->sign_otp && $agreement->sign_otp_expires_at && $agreement->sign_otp_expires_at->isFuture();
+                            @endphp
+                            <div class="ag-step" id="otpStep">
+                                <div class="ag-step__head"><span class="ag-step__n">2</span>{{ __('Confirm it\'s you') }}</div>
+                                <p class="ag-step__text" id="otpIntro">
+                                    {{ __('We\'ll text a 6-digit code to your phone number') }} <strong>{{ $agPhone }}</strong>.
+                                    {{ __('You\'ll type it in below to confirm it\'s really you signing.') }}
+                                </p>
+                                <button type="button" id="sendOtpBtn" class="ag-btn ag-btn--primary ag-otp-send" @if($otpLive) hidden @endif>
+                                    <i class="ri-message-3-line"></i><span id="sendOtpLabel">{{ __('Text me my code') }}</span>
+                                </button>
+                                <div id="otpMsg" class="ag-otp-msg {{ $otpLive ? 'is-ok' : '' }}" role="status" aria-live="polite">@if($otpLive){{ __('A code was already sent to :phone — use the latest one.', ['phone' => $agPhone]) }}@endif</div>
+
+                                <div id="otpEntry" class="ag-otp-entry" @unless($otpLive) hidden @endunless>
+                                    <label class="ag-label" for="otp">{{ __('Enter the 6-digit code from the text message') }}</label>
+                                    <input type="text" name="otp" id="otp" class="ag-input ag-otp-input"
+                                           inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="••••••" autocomplete="one-time-code">
+                                    <p class="ag-hint">{{ __('The code works for 5 minutes.') }}
+                                        <button type="button" id="resendOtpBtn" class="ag-resend" @unless($otpLive) disabled @endunless>{{ __('Didn\'t get it? Send again') }}</button>
+                                    </p>
                                 </div>
                             </div>
 
-                            {{-- Consent --}}
-                            <label class="ag-consent">
-                                <input type="checkbox" name="consent" value="1" required>
-                                <span>{{ __('I have read this agreement and I agree to sign it electronically. I understand this signature is legally binding.') }}</span>
-                            </label>
-
-                            <div class="mt-3">
-                                <button type="submit" class="ag-btn ag-btn--primary">{{ __('Sign Agreement') }}</button>
+                            {{-- ── Step 3: agree + sign ── --}}
+                            <div class="ag-step ag-step--last">
+                                <div class="ag-step__head"><span class="ag-step__n">3</span>{{ __('Agree and sign') }}</div>
+                                <label class="ag-consent">
+                                    <input type="checkbox" name="consent" value="1" required>
+                                    <span>{{ __('I have read this agreement and I agree to sign it electronically. I understand this signature is legally binding.') }}</span>
+                                </label>
+                                <div class="mt-3">
+                                    <button type="submit" class="ag-btn ag-btn--primary ag-sign-submit">{{ __('Sign agreement') }}</button>
+                                </div>
                             </div>
                         </form>
 
@@ -183,26 +204,53 @@
         if (clr) clr.addEventListener('click', function () { ctx.clearRect(0, 0, canvas.width, canvas.height); drawn = false; });
     }
 
-    // ── Request OTP ──
-    var sendBtn = document.getElementById('sendOtpBtn');
-    var otpMsg  = document.getElementById('otpMsg');
-    if (sendBtn) {
-        sendBtn.addEventListener('click', function () {
-            sendBtn.disabled = true; otpMsg.textContent = "{{ __('Sending…') }}";
-            fetch(otpUrl, { method: 'POST', headers: { 'X-CSRF-TOKEN': csrf, 'Accept': 'application/json' } })
-                .then(function (r) { return r.json(); })
-                .then(function (d) {
-                    otpMsg.textContent = (d && d.message) ? d.message : "{{ __('Code sent.') }}";
-                    // DEV convenience: auto-fill the field when the server returns the code.
-                    if (d && d.data && d.data.dev_otp) {
-                        var otpInput = document.getElementById('otp');
-                        if (otpInput) otpInput.value = d.data.dev_otp;
-                    }
-                })
-                .catch(function () { otpMsg.textContent = "{{ __('Could not send the code. Try again.') }}"; })
-                .finally(function () { setTimeout(function () { sendBtn.disabled = false; }, 8000); });
-        });
+    // ── Request OTP (step 2) ──
+    // Before sending: only the "Text me my code" button. After a real send: the code box appears,
+    // the button steps aside, and "Send again" unlocks after a short countdown.
+    var sendBtn   = document.getElementById('sendOtpBtn');
+    var resendBtn = document.getElementById('resendOtpBtn');
+    var otpMsg    = document.getElementById('otpMsg');
+    var otpEntry  = document.getElementById('otpEntry');
+    var otpInput  = document.getElementById('otp');
+    var resendTxt = resendBtn ? resendBtn.textContent : '';
+    var cdTimer   = null;
+
+    function otpNote(text, kind) { otpMsg.textContent = text || ''; otpMsg.className = 'ag-otp-msg' + (kind ? ' is-' + kind : ''); }
+    function startCountdown(sec) {
+        if (!resendBtn) return;
+        clearInterval(cdTimer); resendBtn.disabled = true;
+        cdTimer = setInterval(function () {
+            sec--;
+            if (sec <= 0) { clearInterval(cdTimer); resendBtn.disabled = false; resendBtn.textContent = resendTxt; return; }
+            resendBtn.textContent = resendTxt + ' (' + sec + 's)';
+        }, 1000);
+        resendBtn.textContent = resendTxt + ' (' + sec + 's)';
     }
+    function requestCode(btn) {
+        btn.disabled = true;
+        otpNote(@js(__('Sending your code…')));
+        fetch(otpUrl, { method: 'POST', headers: { 'X-CSRF-TOKEN': csrf, 'Accept': 'application/json' } })
+            .then(function (r) { return r.json(); })
+            .then(function (d) {
+                if (!d || !d.status) {
+                    otpNote((d && d.message) || @js(__('We couldn\'t send the code. Please try again.')), 'err');
+                    btn.disabled = false;
+                    return;
+                }
+                otpNote(@js(__('Code sent to :phone. Check your text messages.', ['phone' => $agPhone])), 'ok');
+                if (sendBtn) sendBtn.hidden = true;
+                otpEntry.hidden = false;
+                if (otpInput) {
+                    // DEV convenience: the server returns the code only when app.debug is on.
+                    if (d.data && d.data.dev_otp) otpInput.value = d.data.dev_otp;
+                    otpInput.focus();
+                }
+                startCountdown(30);
+            })
+            .catch(function () { otpNote(@js(__('We couldn\'t send the code. Check your connection and try again.')), 'err'); btn.disabled = false; });
+    }
+    if (sendBtn) sendBtn.addEventListener('click', function () { requestCode(sendBtn); });
+    if (resendBtn) resendBtn.addEventListener('click', function () { requestCode(resendBtn); });
 
     // ── Decline toggle ──
     var dToggle = document.getElementById('declineToggle');
@@ -217,6 +265,16 @@
     var form = document.getElementById('signForm');
     if (form) {
         form.addEventListener('submit', function (e) {
+            var code = (otpInput && otpInput.value || '').replace(/\D/g, '');
+            if (code.length !== 6) {
+                e.preventDefault();
+                var m = otpEntry && !otpEntry.hidden
+                    ? @js(__('Enter the 6-digit code we texted you (step 2).'))
+                    : @js(__('First tap "Text me my code" in step 2 to confirm it\'s you.'));
+                window.toastr ? toastr.error(m) : csAlert(m);
+                document.getElementById('otpStep').scrollIntoView({ behavior: 'smooth', block: 'center' });
+                return;
+            }
             if (methodEl.value === 'drawn') {
                 if (!drawn) { e.preventDefault(); (window.toastr ? toastr.error("{{ __('Please draw your signature, or switch to Type.') }}") : csAlert("{{ __('Please draw your signature, or switch to Type.') }}")); return; }
                 document.getElementById('signature_data').value = canvas.toDataURL('image/png');
@@ -237,7 +295,29 @@
         .ag-note--green { background:#E1F5EE; color:#0F6E56; border:0.5px solid #A7DFC9; }
         .ag-note--coral { background:#FAECE7; color:#993C1D; border:0.5px solid #F5C4B3; }
         .ag-sign { border:0.5px solid #e5e7eb; border-radius:12px; padding:20px; background:#fafafa; }
-        .ag-sign__h { font-size:15px; font-weight:600; color:#111827; margin:0 0 16px; }
+        .ag-sign__h { font-size:15px; font-weight:600; color:#111827; margin:0 0 4px; }
+        .ag-sign__lead { font-size:12.5px; color:#6b7280; margin:0 0 16px; }
+        .ag-step { position:relative; padding:0 0 20px 40px; margin-bottom:20px; border-bottom:0.5px solid #e5e7eb; }
+        .ag-step--last { border-bottom:none; margin-bottom:0; padding-bottom:0; }
+        .ag-step__head { font-size:14px; font-weight:600; color:#111827; margin-bottom:10px; min-height:28px; display:flex; align-items:center; }
+        .ag-step__n { position:absolute; left:0; top:0; width:28px; height:28px; border-radius:50%; background:#185FA5; color:#fff;
+            font-size:13px; font-weight:700; display:grid; place-items:center; }
+        .ag-step__text { font-size:13px; color:#4b5563; line-height:1.55; margin:0 0 12px; }
+        .ag-otp-send { padding:10px 18px; }
+        .ag-otp-msg { font-size:12.5px; margin-top:8px; }
+        .ag-otp-msg:empty { display:none; }
+        .ag-otp-msg.is-ok { color:#0F6E56; }
+        .ag-otp-msg.is-err { color:#993C1D; }
+        .ag-otp-entry { margin-top:12px; }
+        .ag-otp-input { max-width:200px; font-size:20px; letter-spacing:.35em; text-align:center; }
+        .ag-resend { background:none; border:none; padding:0; margin-left:6px; font-size:11.5px; font-weight:600; color:#185FA5; cursor:pointer; }
+        .ag-resend:disabled { color:#9ca3af; cursor:default; }
+        .ag-sign-submit { padding:11px 22px; font-size:14px; }
+        @media (max-width:575.98px) {
+            .ag-step { padding-left:0; }
+            .ag-step__n { position:static; margin-right:10px; flex:none; }
+            .ag-otp-send, .ag-sign-submit { width:100%; justify-content:center; }
+        }
         .ag-input { width:100%; max-width:420px; border:0.5px solid #e5e7eb; border-radius:9px; padding:10px 13px; font-size:14px; outline:none; background:#fff; }
         .ag-input:focus { border-color:#185FA5; box-shadow:0 0 0 3px rgba(24,95,165,.1); }
         .ag-sig-tabs { display:inline-flex; background:#eef1f4; border-radius:8px; padding:3px; margin-bottom:10px; }

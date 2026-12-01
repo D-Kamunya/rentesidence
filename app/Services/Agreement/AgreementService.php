@@ -412,7 +412,7 @@ class AgreementService
             || empty($agreement->sign_otp_expires_at)
             || $agreement->sign_otp_expires_at->isPast()
             || ! hash_equals((string) $agreement->sign_otp, $otp)) {
-            throw new \RuntimeException(__('Invalid or expired signing code. Please request a new one.'));
+            throw new \RuntimeException(__('That code didn\'t match or has expired (codes last 5 minutes). Check your latest text message, or tap "Didn\'t get it? Send again" in step 2.'));
         }
         $agreement->logEvent(AgreementSignatureEvent::EVENT_OTP_VERIFIED);
         $agreement->logEvent(AgreementSignatureEvent::EVENT_CONSENTED);
