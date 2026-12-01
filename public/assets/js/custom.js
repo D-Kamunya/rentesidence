@@ -56,23 +56,68 @@
                 e.target.closest("div.vertical-menu") ||
                 n("body").removeClass("sidebar-enable");
         }),
-        n("#sidebar-menu a").each(function () {
+        (function () {
+            // Mark a sidebar link as the current page (and open/flag its parent group).
+            function markActive(a) {
+                var $a = n(a);
+                $a.addClass("active"),
+                    $a.parent().addClass("mm-active"),
+                    $a.parent().parent().addClass("mm-show"),
+                    $a.parent().parent().prev().addClass("mm-active"),
+                    $a.parent().parent().parent().addClass("mm-active"),
+                    $a.parent().parent().parent().parent().addClass("mm-show"),
+                    $a.parent().parent().parent().parent().parent().addClass("mm-active");
+            }
+            var here = window.location.href.split(/[?#]/)[0];
             $("#sidebar-menu ul li a").removeClass("mm-active");
-            var e = window.location.href.split(/[?#]/)[0];
-            this.href == e &&
-                (n(this).addClass("active"),
-                n(this).parent().addClass("mm-active"),
-                n(this).parent().parent().addClass("mm-show"),
-                n(this).parent().parent().prev().addClass("mm-active"),
-                n(this).parent().parent().parent().addClass("mm-active"),
-                n(this).parent().parent().parent().parent().addClass("mm-show"),
-                n(this)
-                    .parent()
-                    .parent()
-                    .parent()
-                    .parent()
-                    .parent()
-                    .addClass("mm-active"));
+            n("#sidebar-menu a").each(function () {
+                this.href == here && markActive(this);
+            });
+
+            // Deep pages (e.g. /support/12, /owner/tenant/applications/5) have no exact link,
+            // so the user lost their place. Fall back to the LONGEST link path that is a
+            // segment-prefix of the current path. A one-segment link that other menu links nest
+            // under is a dashboard root (/owner, /admin…) — it would prefix everything, so it
+            // never qualifies; a standalone one like /support does.
+            // Skipped when the page already set a server-side active link.
+            if (n("#sidebar-menu a.active").length) return;
+            var path = window.location.pathname.replace(/\/+$/, ""),
+                links = [],
+                best = null,
+                bestLen = 0;
+            n("#sidebar-menu a[href]").each(function () {
+                if (this.origin !== window.location.origin) return;
+                var p = (this.pathname || "").replace(/\/+$/, "");
+                p && links.push({ el: this, p: p });
+            });
+            n.each(links, function (_, l) {
+                var p = l.p;
+                if (p.split("/").filter(Boolean).length < 2 &&
+                    links.some(function (o) { return o.p.indexOf(p + "/") === 0; })) return;
+                if (path.indexOf(p + "/") === 0 && p.length > bestLen) {
+                    best = l.el;
+                    bestLen = p.length;
+                }
+            });
+            best && markActive(best);
+        })(),
+        // Roll child count badges up onto their collapsed parent group, so e.g. a pending
+        // Tenant Application shows on "Tenants" before the group is opened.
+        n("#sidebar-menu #side-menu > li").each(function () {
+            var $li = n(this),
+                total = 0;
+            $li.find("> ul.sub-menu .cs-nav-count").each(function () {
+                total += parseInt(this.getAttribute("data-n"), 10) || 0;
+            });
+            if (!total) return;
+            var $label = $li.find("> a.has-arrow > span").first();
+            $label.length &&
+                $label.after(
+                    n('<span class="cs-nav-count cs-nav-count--group"></span>')
+                        .text(total > 99 ? "99+" : total)
+                        .attr("data-n", total)
+                        .attr("title", total + " pending inside")
+                );
         }),
         n(".navbar-nav a").each(function () {
             var e = window.location.href.split(/[?#]/)[0];
