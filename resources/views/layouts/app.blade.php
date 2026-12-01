@@ -103,7 +103,7 @@
     <script src="{{ asset('/') }}assets/libs/metismenu/metisMenu.min.js"></script>
     <script src="{{ asset('/') }}assets/libs/simplebar/simplebar.min.js"></script>
 
-    <script src="{{ asset('/') }}assets/js/custom.js"></script>
+    <script src="{{ asset('/') }}assets/js/custom.js?v={{ @filemtime(public_path('assets/js/custom.js')) }}"></script>
     @stack('script')
 
     <script src="{{ asset('assets/js/toastr.min.js') }}"></script>

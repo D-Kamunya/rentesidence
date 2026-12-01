@@ -150,9 +150,11 @@ class TenantApplicationService
             $tenant->lease_end_date        = $terms['lease_end_date'] ?? null;
             $tenant->general_rent          = $terms['general_rent'];
             $tenant->due_date              = $terms['due_date'];
-            $tenant->security_deposit_type = ($terms['security_deposit_type'] ?? null) ?: 'fixed';
+            // Columns are TYPE_FIXED(0)/TYPE_PERCENTAGE(1) tinyints. The old 'fixed'/'percentage'
+            // strings were silently stored as 0 (non-strict MySQL) — a percentage became FIXED.
+            $tenant->security_deposit_type = $this->amountType($terms['security_deposit_type'] ?? null);
             $tenant->security_deposit      = $terms['security_deposit'] ?? 0;
-            $tenant->late_fee_type         = ($terms['late_fee_type'] ?? null) ?: 'fixed';
+            $tenant->late_fee_type         = $this->amountType($terms['late_fee_type'] ?? null);
             $tenant->late_fee              = $terms['late_fee'] ?? 0;
             $tenant->incident_receipt      = $terms['incident_receipt'] ?? 0;
             // DRAFT until signed — never invoiced (see class docblock).
@@ -181,7 +183,9 @@ class TenantApplicationService
                 $app->save();
                 // Last fallible step — its own transaction nests as a savepoint, so a failed
                 // send (race on credits) rolls the whole approval back.
-                $agreement = $agreements->send($ownerId, $templateId, $user->id);
+                // No generic "new agreement" email — notifyApplicantToSign() below is the ONE email
+                // about it (approval + hold date + sign button). In-app + SMS still go from send().
+                $agreement = $agreements->send($ownerId, $templateId, $user->id, false, false);
                 $app->agreement_id = $agreement->id;
             } else {
                 $app->status = HOUSE_HUNT_APPLICATION_ACCEPTED;
@@ -207,6 +211,12 @@ class TenantApplicationService
         }
 
         return ['tenant' => $result['tenant'], 'awaiting' => $result['awaiting'], 'agreement' => $result['agreement']];
+    }
+
+    /** 'percentage' / '1' / 1 → TYPE_PERCENTAGE; anything else (incl. empty) → TYPE_FIXED. */
+    private function amountType($v): int
+    {
+        return in_array(strtolower((string) $v), ['percentage', (string) TYPE_PERCENTAGE], true) ? TYPE_PERCENTAGE : TYPE_FIXED;
     }
 
     /**
@@ -317,6 +327,18 @@ class TenantApplicationService
         });
 
         $tenant = $done['tenant'];
+
+        // Owner override: the e-agreement stays OPEN (the tenant can still sign it, and keeps being
+        // asked to), but the audit trail records that the tenancy started without that signature.
+        if ($via === 'owner' && $done['changed'] && $done['app']->agreement_id) {
+            $agr = Agreement::find($done['app']->agreement_id);
+            if ($agr && ! $agr->isSigned()) {
+                $agr->logEvent(\App\Models\AgreementSignatureEvent::EVENT_OWNER_ACTIVATED, [
+                    'note' => 'Owner activated the tenancy before this agreement was e-signed (e.g. signed on paper).',
+                ]);
+            }
+        }
+
         if ($done['changed']) {
             app(InvoiceRecurringService::class)->ensureUnitRecurringSetting($tenant);
             $user = User::find($tenant->user_id);

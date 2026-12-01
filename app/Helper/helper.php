@@ -981,8 +981,7 @@ until terminated in accordance with this Agreement.</p>
 <p><strong>3. Rent.</strong> The Tenant shall pay rent of <strong>{{rent_amount}}</strong> per month,
 in advance, on or before the due date each month, through the channels provided by the Landlord.</p>
 
-<p><strong>4. Deposit.</strong> The Tenant has paid a deposit of {{deposit_amount}}, refundable at the
-end of the tenancy less any lawful deductions for unpaid rent, utilities or damage beyond fair wear and tear.</p>
+<p><strong>4. Deposit.</strong> {{deposit_clause}}</p>
 
 <p><strong>5. Use &amp; Care.</strong> The Tenant shall keep the Premises clean and in good condition,
 shall not sublet without written consent, and shall not use the Premises for any unlawful purpose.</p>

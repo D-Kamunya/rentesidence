@@ -48,7 +48,7 @@
     @include('common.layouts.script')
 
     <!-- App Custom js -->
-    <script src="{{ asset('assets/js/custom.js') }}"></script>
+    <script src="{{ asset('assets/js/custom.js') }}?v={{ @filemtime(public_path('assets/js/custom.js')) }}"></script>
     @stack('scripts')
 </body>
 

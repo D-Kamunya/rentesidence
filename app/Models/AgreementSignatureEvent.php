@@ -20,6 +20,8 @@ class AgreementSignatureEvent extends Model
     public const EVENT_SIGNED       = 'signed';
     public const EVENT_DECLINED     = 'declined';
     public const EVENT_DOWNLOADED   = 'downloaded';
+    public const EVENT_TERMS_UPDATED   = 'terms_updated';   // unsigned body re-synced to current terms
+    public const EVENT_OWNER_ACTIVATED = 'owner_activated'; // owner moved the tenant in without this e-signature
 
     protected $fillable = [
         'agreement_id', 'event', 'actor_user_id', 'actor_role', 'ip_address', 'user_agent', 'meta', 'created_at',
