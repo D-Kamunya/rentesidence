@@ -88,7 +88,9 @@
                                 <div id="sigTyped" class="ag-sig-preview" aria-hidden="false">{{ auth()->user()->name }}</div>
                                 <div id="sigDrawn" class="ag-sig-canvas-wrap" style="display:none;">
                                     <canvas id="sigCanvas" class="ag-sig-canvas" width="600" height="150"></canvas>
-                                    <button type="button" id="sigClear" class="ag-link" style="margin-top:6px;">{{ __('Clear') }}</button>
+                                    <button type="button" id="sigClear" class="ag-btn ag-btn--ghost" style="margin-top:8px;padding:6px 14px;font-size:12.5px;">
+                                        <i class="ri-eraser-line"></i>{{ __('Clear') }}
+                                    </button>
                                 </div>
                             </div>
 
