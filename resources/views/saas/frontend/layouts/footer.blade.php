@@ -93,6 +93,8 @@
                     <li><a href="{{ route('frontend') }}#faq">{{ __('FAQs') }}</a></li>
                     <li><a href="{{ route('frontend') }}#howitworks">{{ __('How it Works') }}</a></li>
                     <li><a href="{{ route('frontend') }}#contact-us">{{ __('Contact Us') }}</a></li>
+                    <li><a href="{{ route('digital.card') }}">{{ __('Digital business card') }}</a></li>
+                    <li><a href="{{ route('digital.card.contact') }}">{{ __('Save our contact') }}</a></li>
                 </ul>
             </div>
         </div>

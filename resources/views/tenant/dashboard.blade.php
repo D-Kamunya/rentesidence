@@ -277,24 +277,25 @@
                          to-dos that resolve and disappear; this is a capability that stays. Only for a LIVE
                          tenancy (not a DRAFT awaiting signature — no pre-paying a tenancy that hasn't started),
                          with a landlord, and no pending move-out (don't pre-pay months they won't be here). --}}
-                    @if (empty($ownerless) && empty($activeNotice) && empty($tenancyEnded) && (int) $tenant->status === TENANT_STATUS_ACTIVE)
-                    @php $paStart = \Carbon\Carbon::now()->startOfMonth()->addMonthNoOverflow(); @endphp
-                    <a href="{{ route('tenant.invoice.index', ['pay_ahead' => 1]) }}" class="pa-tile pa-tile-btn mb-4">
-                        <span class="pa-tile__text">
+                    @if (empty($ownerless) && empty($activeNotice) && empty($tenancyEnded) && (int) $tenant->status === TENANT_STATUS_ACTIVE && ! empty($payAheadOptions))
+                    <div class="pa-tile mb-4">
+                        <div class="pa-tile__text">
                             <span class="pa-tile__eyebrow"><i class="ri-calendar-check-line"></i>{{ __('Pay ahead') }}</span>
                             <span class="pa-tile__title">{{ __('Settle upcoming months in one go') }}</span>
-                            <span class="pa-tile__sub">{{ __('Pick how many months to cover at :rent a month — each due date is taken care of before it arrives.', ['rent' => currencyPrice($tenant->general_rent)]) }}</span>
-                        </span>
-                        <span class="pa-tile__months" aria-hidden="true">
-                            @for ($i = 0; $i < 3; $i++)
-                                <span class="pa-tile__month">
-                                    <span class="pa-tile__mname">{{ $paStart->copy()->addMonthsNoOverflow($i)->format('M') }}</span>
-                                    <i class="ri-add-line"></i>
-                                </span>
-                            @endfor
-                        </span>
-                        <span class="pa-tile__cta">{{ __('Pay ahead') }} <i class="ri-arrow-right-line"></i></span>
-                    </a>
+                            <span class="pa-tile__sub">{{ __('Tap how many months to cover — each due date is taken care of before it arrives.') }}</span>
+                        </div>
+                        {{-- Real quick-picks: each opens the pay-ahead modal with exactly those months already ticked. --}}
+                        <div class="pa-tile__picks">
+                            @foreach ($payAheadOptions as $opt)
+                                <a href="{{ route('tenant.invoice.index', ['pay_ahead' => 1, 'months' => $opt['months']]) }}" class="pa-pick pa-pick-btn">
+                                    <span class="pa-pick__n">{{ $opt['months'] }} {{ \Illuminate\Support\Str::plural(__('month'), $opt['months']) }}</span>
+                                    <span class="pa-pick__range">{{ $opt['range'] }}</span>
+                                    <span class="pa-pick__amt">{{ preg_replace('/\.00\b/', '', currencyPrice($opt['total'])) }}</span>
+                                </a>
+                            @endforeach
+                        </div>
+                        <a href="{{ route('tenant.invoice.index', ['pay_ahead' => 1]) }}" class="pa-tile__cta">{{ __('Choose months') }} <i class="ri-arrow-right-line"></i></a>
+                    </div>
                     @endif
 
                     {{-- Invite-a-landlord — the growth funnel. Shown to every tenant while the funnel is
@@ -726,25 +727,26 @@
     /* ── Pay-ahead feature tile (dusk) — a capability, not a to-do ── */
     .pa-tile { display:flex; align-items:center; gap:22px; flex-wrap:wrap; text-decoration:none; border-radius:16px;
         padding:20px 22px; color:#fff; background:linear-gradient(120deg,#0B1E3A 0%,#10294D 55%,#185FA5 100%);
-        box-shadow:0 8px 24px rgba(11,30,58,.18); transition:transform .14s, box-shadow .14s; }
-    .pa-tile:hover { transform:translateY(-1px); box-shadow:0 12px 28px rgba(11,30,58,.24); }
+        box-shadow:0 8px 24px rgba(11,30,58,.18); }
     .pa-tile__text { flex:1 1 260px; min-width:0; display:flex; flex-direction:column; gap:4px; }
     .pa-tile__eyebrow { display:inline-flex; align-items:center; gap:6px; font-size:11.5px; font-weight:700;
         letter-spacing:.08em; text-transform:uppercase; color:#FFD08A; }
     .pa-tile__eyebrow i { font-size:15px; }
     .pa-tile__title { font-size:17px; font-weight:700; line-height:1.3; color:#fff; }
     .pa-tile__sub { font-size:13px; line-height:1.5; color:#C9DAEE; }
-    .pa-tile__months { flex:none; display:flex; gap:8px; }
-    .pa-tile__month { width:54px; height:58px; border-radius:11px; display:flex; flex-direction:column; align-items:center;
-        justify-content:center; gap:2px; background:rgba(255,255,255,.07); border:1px dashed rgba(255,208,138,.55); }
-    .pa-tile__mname { font-size:13px; font-weight:700; color:#fff; }
-    .pa-tile__month i { font-size:14px; color:#FFD08A; }
-    .pa-tile__cta { flex:none; display:inline-flex; align-items:center; gap:6px; font-size:14px; font-weight:700;
+    .pa-tile__picks { flex:none; display:flex; gap:8px; }
+    .pa-pick { min-width:92px; padding:9px 10px; border-radius:12px; display:flex; flex-direction:column; align-items:center; gap:1px;
+        text-decoration:none; background:rgba(255,255,255,.08); border:1px solid rgba(255,208,138,.45); transition:background .14s, border-color .14s, transform .14s; }
+    .pa-pick:hover { background:rgba(255,208,138,.18); border-color:#FFD08A; transform:translateY(-1px); }
+    .pa-pick__n { font-size:13px; font-weight:700; color:#fff; }
+    .pa-pick__range { font-size:11.5px; color:#FFD08A; font-weight:600; }
+    .pa-pick__amt { font-size:11px; color:#C9DAEE; font-variant-numeric:tabular-nums; margin-top:2px; }
+    .pa-tile__cta { flex:none; text-decoration:none; display:inline-flex; align-items:center; gap:6px; font-size:14px; font-weight:700;
         padding:11px 18px; border-radius:11px; background:linear-gradient(135deg,#FFD08A,#E7A339); color:#10294D; }
     @media (max-width:640px) {
         .pa-tile { gap:14px; padding:18px; }
-        .pa-tile__months { width:100%; justify-content:space-between; }
-        .pa-tile__month { flex:1; }
+        .pa-tile__picks { width:100%; }
+        .pa-pick { flex:1; min-width:0; }
         .pa-tile__cta { width:100%; justify-content:center; }
     }
 

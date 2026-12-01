@@ -31,6 +31,7 @@ class SitemapController extends Controller
             'about'             => '0.7',
             'affiliate.apply'   => '0.7',
             'get-started'       => '0.6',
+            'digital.card'      => '0.4',
             'terms-conditions'  => '0.3',
             'privacy-policy'    => '0.3',
             'cookie-policy'     => '0.3',
