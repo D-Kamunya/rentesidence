@@ -35,6 +35,7 @@
     .csft__divider{height:1px;background:#E4E7EC;margin:44px 0 20px}
     .csft__bottom{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;
         font-size:13px;color:#7C828C}
+    .csft__group{margin-top:10px;font-size:12.5px;color:#7C828C}
     .csft__bottom a{color:#5A626D;text-decoration:none}
     .csft__bottom a:hover{color:#185FA5}
 </style>
@@ -102,5 +103,9 @@
             <span>&copy; {{ date('Y') }} Centresidence. {{ __('All rights reserved.') }}</span>
             <span>{{ __('Made for landlords and tenants across Kenya.') }}</span>
         </div>
+        @if (config('brand.group'))
+            {{-- Corporate affiliation — lets anyone confirm who we are (e.g. the shared CRYLAC SMS sender ID). --}}
+            <div class="csft__group">{{ __('Centresidence is part of the :group of companies.', ['group' => config('brand.group')]) }}</div>
+        @endif
     </div>
 </footer>

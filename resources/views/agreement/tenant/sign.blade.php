@@ -99,29 +99,39 @@
                                  The code box only appears AFTER a code was actually sent, so nobody reads
                                  "enter the code" before one exists. --}}
                             @php
-                                $agPhone = auth()->user()->contact_number ? maskPhone((string) auth()->user()->contact_number) : __('on your account');
+                                // The code goes by SMS when there's a number (platform-funded), else by email.
+                                $agChannel = \App\Services\Agreement\AgreementService::otpChannelFor(auth()->user());
+                                $agPhone   = \App\Services\Agreement\AgreementService::otpDestinationMasked(auth()->user());
                                 // A code already sent and still valid (page reloaded, wrong code, terms refreshed) → keep the box open.
                                 $otpLive = $agreement->sign_otp && $agreement->sign_otp_expires_at && $agreement->sign_otp_expires_at->isFuture();
                             @endphp
                             <div class="ag-step" id="otpStep">
                                 <div class="ag-step__head"><span class="ag-step__n">2</span>{{ __('Confirm it\'s you') }}</div>
+                                @if ($agChannel === 'none')
+                                    <div class="ag-note ag-note--coral">{{ __('We can\'t send you a signing code because there\'s no phone number or working email on your account. Please contact your property manager to add one.') }}</div>
+                                @else
                                 <p class="ag-step__text" id="otpIntro">
-                                    {{ __('We\'ll text a 6-digit code to your phone number') }} <strong>{{ $agPhone }}</strong>.
+                                    @if ($agChannel === 'email')
+                                        {{ __('We\'ll email a 6-digit code to') }} <strong>{{ $agPhone }}</strong>.
+                                    @else
+                                        {{ __('We\'ll text a 6-digit code to your phone number') }} <strong>{{ $agPhone }}</strong>.
+                                    @endif
                                     {{ __('You\'ll type it in below to confirm it\'s really you signing.') }}
                                 </p>
                                 <button type="button" id="sendOtpBtn" class="ag-btn ag-btn--primary ag-otp-send" @if($otpLive) hidden @endif>
-                                    <i class="ri-message-3-line"></i><span id="sendOtpLabel">{{ __('Text me my code') }}</span>
+                                    <i class="{{ $agChannel === 'email' ? 'ri-mail-send-line' : 'ri-message-3-line' }}"></i><span id="sendOtpLabel">{{ $agChannel === 'email' ? __('Email me my code') : __('Text me my code') }}</span>
                                 </button>
                                 <div id="otpMsg" class="ag-otp-msg {{ $otpLive ? 'is-ok' : '' }}" role="status" aria-live="polite">@if($otpLive){{ __('A code was already sent to :phone — use the latest one.', ['phone' => $agPhone]) }}@endif</div>
 
                                 <div id="otpEntry" class="ag-otp-entry" @unless($otpLive) hidden @endunless>
-                                    <label class="ag-label" for="otp">{{ __('Enter the 6-digit code from the text message') }}</label>
+                                    <label class="ag-label" for="otp">{{ $agChannel === 'email' ? __('Enter the 6-digit code from the email') : __('Enter the 6-digit code from the text message') }}</label>
                                     <input type="text" name="otp" id="otp" class="ag-input ag-otp-input"
                                            inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="••••••" autocomplete="one-time-code">
                                     <p class="ag-hint">{{ __('The code works for 5 minutes.') }}
                                         <button type="button" id="resendOtpBtn" class="ag-resend" @unless($otpLive) disabled @endunless>{{ __('Didn\'t get it? Send again') }}</button>
                                     </p>
                                 </div>
+                                @endif {{-- /channel none --}}
                             </div>
 
                             {{-- ── Step 3: agree + sign ── --}}
@@ -237,7 +247,9 @@
                     btn.disabled = false;
                     return;
                 }
-                otpNote(@js(__('Code sent to :phone. Check your text messages.', ['phone' => $agPhone])), 'ok');
+                otpNote((d.data && d.data.channel === 'email')
+                    ? @js(__('Code emailed to :to. Check your inbox (and spam).', ['to' => $agPhone]))
+                    : @js(__('Code sent to :to. Check your text messages.', ['to' => $agPhone])), 'ok');
                 if (sendBtn) sendBtn.hidden = true;
                 otpEntry.hidden = false;
                 if (otpInput) {

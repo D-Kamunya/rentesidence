@@ -320,25 +320,64 @@ class AgreementService
 
     /* ─────────────────────────── Sign (tenant) ─────────────────────────────── */
 
-    /** Generate + SMS a fresh signing OTP to the tenant's registered number. */
-    public function requestSignOtp(Agreement $agreement): void
+    /** Max signing codes per agreement per rolling hour, and the minimum gap between two — abuse guard for a platform-funded SMS. */
+    public const OTP_MAX_PER_HOUR = 5;
+    public const OTP_MIN_GAP_SECONDS = 25;
+
+    /**
+     * How a signing code will reach this tenant: 'sms' (a number on file and SMS switched on),
+     * else 'email' (a valid address and mail configured), else 'none'.
+     */
+    public static function otpChannelFor(?User $user): string
+    {
+        if ($user && ! empty($user->contact_number) && getOption('ADVANTA_STATUS', 0) == 1) {
+            return 'sms';
+        }
+        if ($user && filter_var($user->email, FILTER_VALIDATE_EMAIL) && config('mail.status') == 1 && config('mail.mailers.smtp.username')) {
+            return 'email';
+        }
+        return 'none';
+    }
+
+    /** Where the code goes, masked for display ("0714 xxx 005" / "a***@gmail.com"). */
+    public static function otpDestinationMasked(?User $user): string
+    {
+        return match (self::otpChannelFor($user)) {
+            'sms'   => maskPhone((string) $user->contact_number),
+            'email' => preg_replace('/(^.).*(@.*$)/', '$1***$2', (string) $user->email),
+            default => '',
+        };
+    }
+
+    /**
+     * Generate + send a fresh signing code. PLATFORM-FUNDED: the code is the signing ceremony's own
+     * security step, so it must never depend on the owner having SMS credits (SendSmsJob with a null
+     * owner skips the credit gate). One short message — abuse is bounded by a per-agreement cap and
+     * a minimum gap, and it only ever goes to the number/email already on the tenant's account.
+     * Falls back to EMAIL when there's no phone number or SMS is off.
+     *
+     * @return string the channel used: 'sms' | 'email'
+     */
+    public function requestSignOtp(Agreement $agreement): string
     {
         if ($agreement->isSigned()) {
             throw new \RuntimeException(__('This agreement is already signed.'));
         }
 
-        $tenant = $agreement->tenant;
-        $phone  = $tenant?->contact_number;
-
-        // The signing code goes by SMS, funded by the OWNER's credits. Pre-flight it so we never
-        // generate a code the tenant can't receive, and never claim "sent" when it wasn't. The
-        // tenant sees a neutral retry message — we don't leak the owner's credit situation to them.
-        if (empty($phone)) {
-            throw new \RuntimeException(__('We can\'t send a signing code because there\'s no phone number on your account. Please contact your property manager.'));
+        $tenant  = $agreement->tenant;
+        $channel = self::otpChannelFor($tenant);
+        if ($channel === 'none') {
+            throw new \RuntimeException(__('We can\'t send a signing code because there\'s no phone number or working email on your account. Please contact your property manager.'));
         }
-        if (! \App\Services\Sms\SmsCreditsService::hasCredits($agreement->owner_user_id)) {
-            $this->nudgeOwnerOtpBlocked($agreement);
-            throw new \RuntimeException(__('We couldn\'t send your signing code right now. Please try again shortly, or contact your property manager.'));
+
+        // Abuse guard (platform pays for these).
+        $recent = $agreement->events()->where('event', AgreementSignatureEvent::EVENT_OTP_SENT)->where('created_at', '>=', now()->subHour());
+        if ((clone $recent)->count() >= self::OTP_MAX_PER_HOUR) {
+            throw new \RuntimeException(__('You\'ve requested several codes already. Please wait a little before trying again, or contact your property manager.'));
+        }
+        $last = (clone $recent)->reorder()->orderByDesc('id')->first();
+        if ($last && $last->created_at && $last->created_at->gt(now()->subSeconds(self::OTP_MIN_GAP_SECONDS))) {
+            throw new \RuntimeException(__('A code was just sent — please wait a few seconds before asking for another.'));
         }
 
         $otp = (string) random_int(100000, 999999);
@@ -346,39 +385,41 @@ class AgreementService
         $agreement->sign_otp_expires_at = now()->addMinutes(5);
         $agreement->save();
 
-        $message = __('Your signing code for the agreement ":title" is :otp. It expires in 5 minutes.', [
-            'title' => Str::limit($agreement->title, 40),
-            'otp'   => $otp,
-        ]);
-        SendSmsJob::dispatch([$phone], $message, $agreement->owner_user_id);
+        $app = trim((string) getOption('app_name')) ?: 'Centresidence';
 
-        $agreement->logEvent(AgreementSignatureEvent::EVENT_OTP_SENT, ['phone' => maskPhone($phone)]);
+        if ($channel === 'sms') {
+            // ~65 chars: one SMS segment, branded (the sender ID alone says "CRYLAC"), unmistakable.
+            SendSmsJob::dispatch([$tenant->contact_number], __(':app signing code: :otp (valid 5 min). Never share it.', ['app' => $app, 'otp' => $otp]), null);
+            $dest = maskPhone((string) $tenant->contact_number);
+        } else {
+            $this->emailSignOtp($tenant, $agreement, $otp, $app);
+            $dest = self::otpDestinationMasked($tenant);
+        }
+
+        $agreement->logEvent(AgreementSignatureEvent::EVENT_OTP_SENT, ['channel' => $channel, 'to' => $dest]);
+
+        return $channel;
     }
 
-    /**
-     * Nudge the owner (in-app) that a tenant couldn't receive their signing code because SMS credits
-     * are out — their action funds it. Throttled to once per 6h per owner so a retrying tenant can't
-     * spam them. (The standard zero-credit notice only fires at the crossing, which may be long past.)
-     */
-    private function nudgeOwnerOtpBlocked(Agreement $agreement): void
+    /** Email delivery of the signing code — NOT behind send_email_status (like login credentials, a code the tenant can't get blocks them). */
+    private function emailSignOtp(User $tenant, Agreement $agreement, string $otp, string $app): void
     {
-        if (! \Illuminate\Support\Facades\Cache::add('otp_block_nudge_' . $agreement->owner_user_id, 1, now()->addHours(6))) {
-            return;
-        }
         try {
-            // The bell INNER-JOINs users on sender_id, so a null sender is created-but-hidden; this is a
-            // system credit-exhaustion notice → use an admin as the system sender so the owner sees it.
-            $systemSender = User::where('role', USER_ROLE_ADMIN)->min('id');
-            addNotification(
-                __('A tenant couldn\'t receive their signing code'),
-                __('Your SMS credits are exhausted, so a tenant\'s agreement signing code could not be sent. Top up SMS credits so they can sign.'),
-                route('owner.sms.credits.index'),
-                null,
-                $agreement->owner_user_id,
-                $systemSender ? (int) $systemSender : null,
-            );
+            \Illuminate\Support\Facades\Mail::to($tenant->email)->send(new \App\Mail\LifecycleMail(
+                __(':app signing code: :otp', ['app' => $app, 'otp' => $otp]),
+                [
+                    'eyebrow' => __('Sign your agreement'),
+                    'title'   => __('Your signing code'),
+                    'blocks'  => [
+                        ['type' => 'text', 'html' => e(__('Use this code to confirm it\'s really you signing ":title". It is valid for 5 minutes.', ['title' => $agreement->title]))],
+                        ['type' => 'text', 'html' => '<p style="font-size:30px;font-weight:700;letter-spacing:6px;margin:6px 0;">' . e($otp) . '</p>'],
+                    ],
+                    'footnote' => __('Never share this code with anyone — :app will never ask you for it.', ['app' => $app]),
+                ]
+            ));
         } catch (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::error('OTP-blocked owner nudge failed', ['agreement_id' => $agreement->id, 'error' => $e->getMessage()]);
+            Log::warning('Signing-code email failed', ['agreement_id' => $agreement->id, 'error' => $e->getMessage()]);
+            throw new \RuntimeException(__('We couldn\'t send your signing code right now. Please try again shortly.'));
         }
     }
 
