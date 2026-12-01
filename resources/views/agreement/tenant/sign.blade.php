@@ -18,13 +18,30 @@
                     </div>
 
                     {{-- Agreement document --}}
+                    <script>
+                        // Grow the sandboxed agreement frame to its full content height; re-fit on resize/rotate.
+                        window.agFitDoc = window.agFitDoc || function (f) {
+                            try {
+                                var d = f.contentDocument; if (!d || !d.body) return;
+                                f.style.minHeight = '0';
+                                f.style.height = (d.body.scrollHeight + 4) + 'px'; // body (auto height) tracks content, so it can shrink too
+                            } catch (e) { /* not measurable — the min-height fallback stays */ }
+                        };
+                        window.addEventListener('resize', function () {
+                            document.querySelectorAll('.ag-doc__frame--fit').forEach(function (f) { agFitDoc(f); });
+                        });
+                    </script>
                     <div class="ag-doc">
                         @if ($agreement->source === 'upload')
                             {{-- Owner-uploaded PDF — served through a scoped route (auth + tenant match). --}}
                             <iframe class="ag-doc__frame" src="{{ route('tenant.agreement.document', $agreement->id) }}#toolbar=1"></iframe>
                         @else
                             {{-- Template HTML — sandboxed so owner-authored HTML can't run script here. --}}
-                            <iframe class="ag-doc__frame" sandbox
+                            {{-- Sized to its content (no inner scroll — on phones that read as "the agreement ends after
+                                 clause 2"). allow-same-origin only lets THIS page measure the height; without
+                                 allow-scripts the owner-authored HTML still can't run anything or submit forms. --}}
+                            <iframe class="ag-doc__frame ag-doc__frame--fit" sandbox="allow-same-origin" scrolling="no"
+                                onload="window.agFitDoc && agFitDoc(this)"
                                 srcdoc="{{ '<!doctype html><meta charset=utf-8><style>body{font-family:system-ui,Segoe UI,Roboto,sans-serif;color:#1f2937;font-size:14px;line-height:1.6;padding:22px;margin:0}h2{font-size:18px}h3{font-size:15px}</style>' . $agreement->body }}"></iframe>
                         @endif
                     </div>
@@ -213,6 +230,7 @@
     <style>
         .ag-doc { border:0.5px solid #e5e7eb; border-radius:12px; overflow:hidden; background:#fff; }
         .ag-doc__frame { width:100%; height:420px; border:none; display:block; background:#fff; }
+        .ag-doc__frame--fit { height:auto; min-height:420px; overflow:hidden; }
         .ag-note { padding:12px 16px; border-radius:10px; font-size:13px; }
         .ag-note--green { background:#E1F5EE; color:#0F6E56; border:0.5px solid #A7DFC9; }
         .ag-note--coral { background:#FAECE7; color:#993C1D; border:0.5px solid #F5C4B3; }
