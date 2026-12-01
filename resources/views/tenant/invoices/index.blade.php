@@ -1140,7 +1140,12 @@
                 if (params.get('pay_ahead') !== '1') return;
                 // ?months=N (from a dashboard quick-pick) → that many months arrive already ticked.
                 var m = parseInt(params.get('months'), 10);
-                if (m > 0) window.__purPreselect = m;
+                // The modal's own script (above) has already run, so call its picker directly; the
+                // variable is only a fallback for a different script order.
+                if (m > 0) {
+                    window.__purPreselect = m;
+                    if (typeof window.purPickFirst === 'function') window.purPickFirst(m);
+                }
                 var el = document.getElementById('payUpcomingModal');
                 if (el && window.bootstrap && bootstrap.Modal) {
                     new bootstrap.Modal(el).show();
