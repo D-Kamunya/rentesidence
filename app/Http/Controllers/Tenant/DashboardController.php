@@ -65,6 +65,29 @@ class DashboardController extends Controller
         // Move-out lifecycle status the tenant is likely waiting on — surfaced up top for visibility.
         // Persists through completion so the dashboard keeps showing "Moving out" until the owner closes.
         $data['activeNotice'] = app(\App\Services\VacationNoticeService::class)->movingOutNotice((int) $tenantUser->id);
+
+        // Pay-ahead quick-picks for the dashboard tile: the first 1 / 2 / 3 months the tenant can ACTUALLY
+        // pay ahead (state 'available' — not already invoiced or paid), taken from the same list the
+        // "Pay Upcoming Rent" modal shows, so the tile and the modal can never disagree. Same gate as the
+        // modal: a live tenancy with a landlord and no pending move-out.
+        $data['payAheadOptions'] = [];
+        if ((int) $tenantUser->status === TENANT_STATUS_ACTIVE && empty($data['activeNotice']) && ! auth()->user()->isOwnerlessTenant()) {
+            $avail = collect(app(\App\Services\InvoiceRecurringService::class)->upcomingRentMonths($tenantUser))
+                ->where('state', 'available')->values();
+            foreach ([1, 2, 3] as $n) {
+                if ($avail->count() < $n) {
+                    break;
+                }
+                $slice = $avail->take($n);
+                $first = \Carbon\Carbon::parse($slice->first()['period']);
+                $last  = \Carbon\Carbon::parse($slice->last()['period']);
+                $data['payAheadOptions'][] = [
+                    'months' => $n,
+                    'range'  => $n === 1 ? $first->format('M') : $first->format('M') . ' – ' . $last->format('M'),
+                    'total'  => (float) $slice->sum('amount'),
+                ];
+            }
+        }
         $data['pendingSettlement'] = \App\Models\DepositSettlement::where('tenant_id', $tenantUser->id)
             ->where('status', \App\Models\DepositSettlement::STATUS_RECORDED)
             ->latest('id')->first();
