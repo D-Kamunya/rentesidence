@@ -1,8 +1,8 @@
 @extends('saas.frontend.layouts.app')
 
 @php 
-    $pageTitle = 'Centresidence Blog - Insights & Resources for Property Management';
-    $pageDescription = 'Explore expert tips, industry insights, and best practices for property management';
+    $pageTitle = 'Centresidence Blog - Real Estate, Rent & Property Management Insights';
+    $pageDescription = 'Practical guides on rent collection, tenants, deposits and property management for Kenyan landlords';
 @endphp
 
 @section('content')
@@ -18,7 +18,7 @@
                     Insights &amp; Resources
                 </h1>
                 <p style="font-size: 16.5px; color: #E4DED2; margin-bottom: 32px; text-shadow: 0 1px 10px rgba(0,0,0,.4);">
-                    Expert tips, industry insights, and best practices for property management
+                    Practical guides on rent, tenants, deposits and property management for Kenyan landlords
                 </p>
                 
                 {{-- Search Bar --}}
@@ -244,7 +244,7 @@
                 
                 <h3 style="font-size: 16px; font-weight: 600; margin-bottom: 8px; color: #fff;">📧 Stay Updated</h3>
                 <p style="font-size: 13px; color: #ffffff; margin-bottom: 16px; opacity: 1; font-weight: 400; line-height: 1.6;">
-                    Get the latest property management tips delivered to your inbox.
+                    Get the latest real-estate and rent-collection tips delivered to your inbox.
                 </p>
                 <form action="{{ route('blog.subscribe') }}" method="POST" id="subscribeForm">
                     @csrf

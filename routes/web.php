@@ -142,7 +142,7 @@ Route::get('/card/contact', function () {
         'EMAIL;TYPE=WORK:info@centresidence.com',
         'URL:https://centresidence.com/',
         'ADR;TYPE=WORK:;;Nairobi;;;Kenya',
-        'NOTE:Smarter property management. Stronger communities.',
+        'NOTE:Real Estate. Simplified. Connected.',
         'END:VCARD',
         '',
     ]);

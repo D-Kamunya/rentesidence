@@ -277,9 +277,9 @@
     </div>
     <div class="csh-wrap">
       <div class="csh-hero__col">
-        <span class="csh-eyebrow csh-hero__eye">{{ __('Property management, the modern way') }}</span>
+        <span class="csh-eyebrow csh-hero__eye">{{ __('Real-estate fintech, built for Kenya') }}</span>
         <h1>Real Estate. Simplified.<br><span class="csh-con">Connected.</span></h1>
-        <p class="csh-hero__sub">{{ __('Run every property from one place. Automated rent, happier tenants, fewer empty units, and every shilling accounted for. Built for how Kenya rents.') }}</p>
+        <p class="csh-hero__sub">{{ __('Run every property and every shilling from one place. Automated rent, happier tenants, fewer empty units — on the money rails Kenya already uses.') }}</p>
         <div class="csh-hero__cta">
           <a href="#contact-us" data-intent="trial" class="csh-btn csh-btn--amber">{{ __('Get started free') }}
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>

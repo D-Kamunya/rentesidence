@@ -12,7 +12,7 @@
         'rejected'     => [__('Not eligible'),        '#6b7280', '#f3f4f6'],
         'expired'      => [__('Expired'),             '#6b7280', '#f3f4f6'],
     ];
-    $shareText = __('I use Centresidence for my rent — it\'s a full rental property management system. You should put your rental properties on it. Get set up here: ') . $inviteUrl;
+    $shareText = __('I use Centresidence for my rent — it\'s a real-estate fintech platform that handles rent, receipts and property management in one place. You should put your rental properties on it. Get set up here: ') . $inviteUrl;
 @endphp
 
 <style>
