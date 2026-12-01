@@ -68,6 +68,7 @@ class AgreementController extends Controller
     {
         $agreement = $this->agreementService->forOwner((int) auth()->id(), (int) $id);
         abort_if(! $agreement, 404);
+        $this->agreementService->refreshUnsigned($agreement); // unsigned → shows the CURRENT terms
 
         $data['pageTitle'] = __('Agreement');
         $data['agreement'] = $agreement->load(['tenant', 'events']);
@@ -177,6 +178,7 @@ class AgreementController extends Controller
     {
         $agreement = $this->agreementService->forTenant((int) auth()->id(), (int) $id);
         abort_if(! $agreement, 404);
+        $this->agreementService->refreshUnsigned($agreement); // unsigned → shows the CURRENT terms
 
         // Mark viewed once.
         if ($agreement->status === Agreement::STATUS_SENT) {
@@ -222,7 +224,7 @@ class AgreementController extends Controller
 
         try {
             $this->agreementService->sign($agreement, $request->only([
-                'consent', 'otp', 'signer_full_name', 'signature_method', 'signature_data',
+                'consent', 'otp', 'signer_full_name', 'signature_method', 'signature_data', 'terms_hash',
             ]));
         } catch (\Throwable $e) {
             return back()->with('error', $e->getMessage());

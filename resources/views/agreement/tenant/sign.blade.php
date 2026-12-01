@@ -50,6 +50,8 @@
                             @csrf
                             <input type="hidden" name="signature_method" id="signature_method" value="typed">
                             <input type="hidden" name="signature_data" id="signature_data">
+                            {{-- Fingerprint of the terms shown above — sign() refuses if they changed meanwhile. --}}
+                            <input type="hidden" name="terms_hash" value="{{ \App\Services\Agreement\AgreementService::termsHash($agreement) }}">
 
                             <h3 class="ag-sign__h">{{ __('Sign this agreement') }}</h3>
 

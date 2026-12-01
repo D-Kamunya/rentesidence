@@ -571,13 +571,16 @@ select.ta-form-control {
                                 {{-- Card Footer --}}
                                 <div class="ta-card-footer">
                                     @if($awaiting)
-                                        <button type="button" class="ta-btn ta-btn-primary"
+                                        {{-- Override, deliberately SECONDARY: the normal path is "they sign → it activates".
+                                             For a paper-signed agreement or a tenant who can't e-sign. The e-agreement stays
+                                             open (they're still asked to sign) and the audit trail records the override. --}}
+                                        <button type="button" class="ta-btn ta-btn-ghost"
                                                 onclick="taAction(@js(route('owner.tenant.applications.activate', $app->id)), {
-                                                    title: @js(__('Activate tenancy now?')),
-                                                    message: @js(__('Use this if the agreement was signed another way (e.g. on paper). The tenant becomes active and rent automation starts.')),
-                                                    confirmText: @js(__('Activate now'))
+                                                    title: @js(__('Move them in without the e-signature?')),
+                                                    message: @js(__('Only do this if you hold a signed copy another way (e.g. on paper). The tenancy starts and rent is billed WITHOUT an e-signed agreement on record. The e-agreement stays open for them to sign, and this override is written to its audit trail.')),
+                                                    confirmText: @js(__('Activate without e-signature'))
                                                 }, true)">
-                                            {{ __('Activate now') }}
+                                            {{ __('Activate without e-signature') }}
                                         </button>
                                         <div style="display:flex;gap:8px">
                                             <button type="button" class="ta-btn ta-btn-ghost"
@@ -785,13 +788,18 @@ select.ta-form-control {
                                             </button>
 
                                             <div class="ta-optional-section" id="optionals_{{ $app->id }}">
+                                                @if($agreementsAvailable)
+                                                <div class="ta-muted" style="font-size:12.5px;margin-bottom:10px">
+                                                    {{ __('The deposit is written into the agreement. Set it here so the tenant signs the right figure — left blank, the agreement states that no deposit was agreed at signing.') }}
+                                                </div>
+                                                @endif
                                                 <div class="ta-form-row">
                                                     <div class="ta-form-group">
                                                         <label class="ta-form-label">{{ __('Security Deposit Type') }}</label>
                                                         <select class="ta-form-control" name="security_deposit_type">
                                                             <option value="">— {{ __('Select') }} —</option>
-                                                            <option value="fixed">{{ __('Fixed') }}</option>
-                                                            <option value="percentage">{{ __('Percentage') }}</option>
+                                                            <option value="{{ TYPE_FIXED }}">{{ __('Fixed') }}</option>
+                                                            <option value="{{ TYPE_PERCENTAGE }}">{{ __('Percentage of rent') }}</option>
                                                         </select>
                                                     </div>
                                                     <div class="ta-form-group">
@@ -804,8 +812,8 @@ select.ta-form-control {
                                                         <label class="ta-form-label">{{ __('Late Fee Type') }}</label>
                                                         <select class="ta-form-control" name="late_fee_type">
                                                             <option value="">— {{ __('Select') }} —</option>
-                                                            <option value="fixed">{{ __('Fixed') }}</option>
-                                                            <option value="percentage">{{ __('Percentage') }}</option>
+                                                            <option value="{{ TYPE_FIXED }}">{{ __('Fixed') }}</option>
+                                                            <option value="{{ TYPE_PERCENTAGE }}">{{ __('Percentage of rent') }}</option>
                                                         </select>
                                                     </div>
                                                     <div class="ta-form-group">

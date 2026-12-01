@@ -138,10 +138,15 @@ class AgreementService
     /* ─────────────────────────── Send (owner → tenant) ─────────────────────── */
 
     /**
-     * Create + send an agreement to one of the owner's tenants. Snapshots the template
-     * content (autofilled) so later template edits never change an already-sent agreement.
+     * Create + send an agreement to one of the owner's tenants. The body is autofilled now and
+     * kept in step with the CURRENT terms until the tenant signs (see refreshUnsigned) — from the
+     * signature on, it is frozen forever.
+     *
+     * $emailTenant=false skips the generic "new agreement" email for callers that send their own,
+     * richer one (the application pipeline's "approved — sign to secure the unit"), so the tenant
+     * isn't sent two emails about the same agreement. In-app + SMS still go.
      */
-    public function send(int $ownerUserId, int $templateId, int $tenantUserId, bool $skipGate = false): Agreement
+    public function send(int $ownerUserId, int $templateId, int $tenantUserId, bool $skipGate = false, bool $emailTenant = true): Agreement
     {
         // Resolve how this send is covered (plan | free monthly | purchased credit) and
         // enforce the gate server-side. $skipGate is a system/admin hatch (billed as plan).
@@ -217,9 +222,59 @@ class AgreementService
             );
         }
 
-        $this->notifyTenantOfNewAgreement($agreement, $tenantUser);
+        $this->notifyTenantOfNewAgreement($agreement, $tenantUser, $emailTenant);
 
         return $agreement;
+    }
+
+    /**
+     * Keep an UNSIGNED template agreement in step with the current terms — the tenancy's deposit,
+     * rent, dates and the owner's template wording. Until it's signed it isn't a contract yet, so it
+     * should never go out stale (e.g. a deposit fixed after sending). The original "made on" date
+     * is kept. Any change is written to the audit trail; sign() refuses a signature made against an
+     * older version (see termsHash). Signed/declined/cancelled and uploaded-PDF agreements never change.
+     *
+     * @return bool  true when the body changed
+     */
+    public function refreshUnsigned(Agreement $agreement): bool
+    {
+        try {
+            if (! in_array($agreement->status, [Agreement::STATUS_SENT, Agreement::STATUS_VIEWED], true)
+                || $agreement->source !== AgreementTemplate::SOURCE_TEMPLATE) {
+                return false;
+            }
+            $template = $this->templateForOwner((int) $agreement->owner_user_id, (int) $agreement->agreement_template_id);
+            $tenantUser = User::find($agreement->tenant_user_id);
+            if (! $template || $template->source !== AgreementTemplate::SOURCE_TEMPLATE || ! $tenantUser) {
+                return false; // template gone/switched to an upload — keep what was sent
+            }
+            $lease = Tenant::where('user_id', $tenantUser->id)
+                ->where('owner_user_id', $agreement->owner_user_id)
+                ->latest('id')
+                ->first();
+
+            $context = $this->buildContext((int) $agreement->owner_user_id, $tenantUser, $lease);
+            $context['today'] = $agreement->template_data['today'] ?? optional($agreement->sent_at)->format('d M Y') ?? $context['today'];
+
+            $body = $this->autofill((string) $template->body, $context);
+            if ($body === $agreement->body) {
+                return false;
+            }
+            $agreement->body          = $body;
+            $agreement->template_data = $context;
+            $agreement->save();
+            $agreement->logEvent(AgreementSignatureEvent::EVENT_TERMS_UPDATED, ['reason' => 'unsigned agreement synced to current terms']);
+            return true;
+        } catch (\Throwable $e) {
+            Log::warning('Agreement refresh failed', ['agreement_id' => $agreement->id, 'error' => $e->getMessage()]);
+            return false;
+        }
+    }
+
+    /** Fingerprint of the exact terms on screen — the sign form posts it back (see sign()). */
+    public static function termsHash(Agreement $agreement): string
+    {
+        return hash('sha256', (string) $agreement->body);
     }
 
     /** Gather the autofill values for the template placeholders. */
@@ -230,6 +285,8 @@ class AgreementService
 
         $property = $lease?->property_id ? Property::find($lease->property_id) : null;
         $unit     = $lease?->unit_id ? PropertyUnit::find($lease->unit_id) : null;
+        // Resolved to an absolute figure — a PERCENTAGE deposit is a % of rent, not a currency amount.
+        $deposit  = $lease ? app(\App\Services\DepositService::class)->configuredDepositAmount($lease, (float) $lease->general_rent) : 0.0;
 
         return [
             'owner_name'     => $ownerName ?: trim(($owner->first_name ?? '') . ' ' . ($owner->last_name ?? '')),
@@ -239,7 +296,12 @@ class AgreementService
             'property_name'  => $property->name ?? '',
             'unit_name'      => $unit->unit_name ?? '',
             'rent_amount'    => $lease ? currencyPrice($lease->general_rent) : '',
-            'deposit_amount' => $lease && (float) $lease->security_deposit > 0 ? currencyPrice($lease->security_deposit) : '—',
+            'deposit_amount' => $deposit > 0 ? currencyPrice($deposit) : '—',
+            // A whole sentence, so the default template reads correctly with OR without a deposit
+            // (an agreement signed before move-in can't say the deposit "has been paid").
+            'deposit_clause' => $deposit > 0
+                ? __('The Tenant shall pay a security deposit of :amount before taking possession of the Premises, refundable at the end of the tenancy less any lawful deductions for unpaid rent, utilities or damage beyond fair wear and tear.', ['amount' => currencyPrice($deposit)])
+                : __('No security deposit has been agreed at the time of signing. Any deposit the Landlord later requires must be agreed with the Tenant in writing.'),
             // The real lease start (agreements can now go out BEFORE move-in, from an application).
             'lease_start'    => $lease?->lease_start_date
                 ? \Carbon\Carbon::parse($lease->lease_start_date)->format('d M Y')
@@ -333,6 +395,15 @@ class AgreementService
 
         if (empty($input['consent'])) {
             throw new \RuntimeException(__('You must agree to sign electronically.'));
+        }
+
+        // The tenant must sign the terms they actually READ. Bring the body up to date, then refuse
+        // if it differs from what their page showed (checked before the OTP, so the code isn't burnt).
+        if ($agreement->source === AgreementTemplate::SOURCE_TEMPLATE) {
+            $this->refreshUnsigned($agreement);
+            if (! hash_equals(self::termsHash($agreement), (string) ($input['terms_hash'] ?? ''))) {
+                throw new \RuntimeException(__('The agreement terms were updated after you opened this page. Please review the updated agreement below, then sign.'));
+            }
         }
 
         // ── OTP check ────────────────────────────────────────────────────────
@@ -570,7 +641,7 @@ class AgreementService
 
     /* ─────────────────────────── Notifications ─────────────────────────────── */
 
-    private function notifyTenantOfNewAgreement(Agreement $agreement, User $tenantUser): void
+    private function notifyTenantOfNewAgreement(Agreement $agreement, User $tenantUser, bool $email = true): void
     {
         try {
             addNotification(
@@ -592,7 +663,7 @@ class AgreementService
             }
 
             // Email (queued — AgreementSentMail is ShouldQueue), gated on the app's email toggle.
-            if (getOption('send_email_status', 0) == ACTIVE && filter_var($tenantUser->email, FILTER_VALIDATE_EMAIL)) {
+            if ($email && getOption('send_email_status', 0) == ACTIVE && filter_var($tenantUser->email, FILTER_VALIDATE_EMAIL)) {
                 \Illuminate\Support\Facades\Mail::to($tenantUser->email)->send(new \App\Mail\AgreementSentMail([
                     'subject'        => __('New agreement to sign'),
                     'title'          => __('Agreement to sign'),

@@ -131,6 +131,10 @@
     background:var(--cs-blue);color:#fff !important;font-weight:650;font-size:15px;padding:13px;border-radius:11px;
     border:none;cursor:pointer;transition:.18s}
   .sf-apply:hover{background:var(--cs-blue-2);transform:translateY(-1px)}
+  /* Reserved: same shape as Apply, faded cs-blue — reads as a disabled button, not loose text */
+  .sf-apply.sf-apply--reserved,.sf-apply.sf-apply--reserved:hover{background:color-mix(in srgb,var(--cs-blue) 10%,#fff);
+    color:color-mix(in srgb,var(--cs-blue) 62%,#fff) !important;border:1px solid color-mix(in srgb,var(--cs-blue) 22%,#fff);
+    cursor:not-allowed;transform:none;font-weight:600}
 
   .sf-propgroup{margin-top:10px}
   .sf-propgroup > h3{font-size:18px;font-weight:800;color:var(--stone-900);margin:26px 0 2px;
@@ -441,8 +445,8 @@
 
                   @if($unit->holdingApplication)
                   {{-- An approved applicant is signing for it — relists by itself if the hold lapses. --}}
-                  <div class="sf-apply" style="background:rgba(255,255,255,.08);color:var(--stone-300,#d6d3d1) !important;cursor:default;transform:none" title="{{ __('An approved applicant is completing their agreement') }}">
-                    {{ __('Reserved — application in progress') }}
+                  <div class="sf-apply sf-apply--reserved" aria-disabled="true" title="{{ __('An approved applicant is completing their agreement') }}">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span>{{ __('Reserved — application in progress') }}</span>
                   </div>
                   @else
                   <button type="button" class="sf-apply"
