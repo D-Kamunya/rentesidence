@@ -10,6 +10,7 @@
 
     <meta property="og:title" content="Centresidence — Infrastructure & Finance OS">
     <meta property="og:description" content="Real Estate. Simplified. Connected.">
+    <link rel="canonical" href="https://centresidence.com/card">
     <meta property="og:url" content="https://centresidence.com/card">
     <meta property="og:type" content="website">
 

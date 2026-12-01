@@ -934,80 +934,145 @@
 
 {{-- Pay Upcoming / Advance Rent --}}
 <style>
-    .pur-list { display:flex; flex-direction:column; border:0.5px solid #e5e7eb; border-radius:10px; overflow:hidden; }
-    .pur-row { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:0;
-        padding:11px 14px; border-bottom:0.5px solid #f3f4f6; cursor:pointer; font-size:13px; }
-    .pur-row:last-child { border-bottom:none; }
-    .pur-row--available:hover { background:#f7f9fc; }
-    .pur-row--paid, .pur-row--invoiced { cursor:default; background:#fafafa; }
-    .pur-row__left { display:flex; align-items:center; gap:10px; min-width:0; }
-    .pur-check { width:16px; height:16px; accent-color:#185FA5; flex:none; }
-    .pur-check-spacer { width:16px; flex:none; }
-    .pur-row__month { font-weight:500; color:#1f2937; }
-    .pur-row--paid .pur-row__month, .pur-row--invoiced .pur-row__month { color:#9ca3af; }
+    .pur-modal .modal-content { border:none; border-radius:18px; overflow:hidden; box-shadow:0 24px 60px rgba(11,30,58,.28); }
+    .pur-head { display:flex; align-items:center; gap:12px; padding:18px 20px; color:#fff;
+        background:linear-gradient(120deg,#0B1E3A 0%,#10294D 55%,#185FA5 100%); }
+    .pur-head__ic { flex:none; width:40px; height:40px; border-radius:12px; display:grid; place-items:center; font-size:20px;
+        background:rgba(255,255,255,.1); color:#FFD08A; }
+    .pur-head__t { font-size:16px; font-weight:700; margin:0; color:#fff; line-height:1.25; }
+    .pur-head__s { font-size:12.5px; color:#C9DAEE; margin:2px 0 0; }
+    .pur-head .btn-close { margin-left:auto; filter:invert(1) grayscale(1) brightness(2); opacity:.8; }
+    .pur-body { padding:18px 20px 6px; background:#fff; }
+    .pur-quick { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:14px; }
+    .pur-quick__l { font-size:12px; font-weight:600; color:#6b7280; margin-right:2px; }
+    .pur-qbtn { border:1px solid #cfe0f3; background:#EAF3FC; color:#185FA5; font-size:12.5px; font-weight:600; padding:6px 13px;
+        border-radius:999px; cursor:pointer; transition:background .13s, color .13s; }
+    .pur-qbtn:hover { background:#185FA5; color:#fff; }
+    .pur-qbtn--clear { background:transparent; border-color:transparent; color:#6b7280; font-weight:500; }
+    .pur-qbtn--clear:hover { background:#f3f4f6; color:#111827; }
+    .pur-list { display:flex; flex-direction:column; gap:8px; }
+    .pur-row { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:0; padding:12px 14px;
+        border:1.5px solid #e5e7eb; border-radius:12px; background:#fff; transition:border-color .13s, background .13s, box-shadow .13s; }
+    .pur-row--available { cursor:pointer; }
+    .pur-row--available:hover { border-color:#9CC3EE; background:#F7FAFE; }
+    .pur-row.is-selected { border-color:#185FA5; background:#EAF3FC; box-shadow:0 0 0 3px rgba(24,95,165,.10); }
+    .pur-row--paid, .pur-row--invoiced { background:#fafafa; cursor:default; }
+    .pur-row__left { display:flex; align-items:center; gap:12px; min-width:0; }
+    .pur-check { position:absolute; opacity:0; pointer-events:none; }
+    .pur-tick { flex:none; width:22px; height:22px; border-radius:7px; border:1.5px solid #cbd5e1; background:#fff; display:grid; place-items:center;
+        color:transparent; font-size:14px; transition:all .13s; }
+    .pur-row.is-selected .pur-tick { background:#185FA5; border-color:#185FA5; color:#fff; }
+    .pur-tick--static { border-color:transparent; background:transparent; }
+    .pur-row__month { font-size:14.5px; font-weight:650; color:#111827; line-height:1.2; }
+    .pur-row__year { font-size:11.5px; color:#9ca3af; font-weight:500; margin-left:5px; }
+    .pur-row--paid .pur-row__month, .pur-row--invoiced .pur-row__month { color:#6b7280; }
     .pur-row__right { display:flex; align-items:center; gap:10px; flex:none; }
-    .pur-row__amt { font-variant-numeric:tabular-nums; color:#374151; font-weight:500; }
-    .pur-badge { font-size:10px; font-weight:600; padding:2px 9px; border-radius:99px; text-decoration:none; white-space:nowrap; }
+    .pur-row__amt { font-variant-numeric:tabular-nums; font-size:13.5px; font-weight:600; color:#374151; }
+    .pur-badge { font-size:11px; font-weight:650; padding:3px 10px; border-radius:99px; white-space:nowrap; display:inline-flex; align-items:center; gap:4px; }
     .pur-badge--paid { background:#E1F5EE; color:#0F6E56; }
-    .pur-badge--pay { background:#E6F1FB; color:#0C447C; border:0.5px solid #B5D4F4; }
-    .pur-badge--pay:hover { background:#185FA5; color:#fff !important; }
-    .pur-total { display:flex; align-items:center; justify-content:space-between; margin-top:14px;
-        padding-top:12px; border-top:0.5px solid #e5e7eb; font-size:13px; color:#6b7280; }
-    .pur-total strong { font-size:15px; color:#111827; font-variant-numeric:tabular-nums; }
+    .pur-badge--ready { background:#FAEEDA; color:#854F0B; }
+    .pur-btn-pay { font-size:11.5px; font-weight:650; padding:4px 12px; border-radius:99px; text-decoration:none; white-space:nowrap;
+        background:#185FA5; color:#fff; }
+    .pur-btn-pay:hover { background:#0F4A84; color:#fff !important; }
+    .pur-how { display:flex; gap:10px; margin:14px 0 6px; padding:12px 14px; border-radius:12px; background:#f8fafc; border:1px solid #eef2f6;
+        font-size:12px; color:#4b5563; line-height:1.5; }
+    .pur-how i { flex:none; font-size:18px; color:#185FA5; margin-top:1px; }
+    .pur-foot { position:sticky; bottom:0; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;
+        padding:14px 20px; background:#fff; border-top:1px solid #e5e7eb; }
+    .pur-sum { display:flex; flex-direction:column; line-height:1.2; }
+    .pur-sum__n { font-size:11.5px; color:#6b7280; font-weight:600; }
+    .pur-sum strong { font-size:18px; color:#0B1E3A; font-variant-numeric:tabular-nums; }
+    .pur-actions { display:flex; gap:8px; }
+    .pur-go[disabled] { opacity:.45; cursor:not-allowed; }
+    @media (max-width:575.98px) {
+        .pur-modal .modal-dialog { margin:0; max-width:none; min-height:100%; align-items:flex-end; }
+        .pur-modal .modal-content { border-radius:20px 20px 0 0; }
+        .pur-actions { width:100%; } .pur-actions > * { flex:1; justify-content:center; }
+    }
 </style>
-<div class="modal fade" id="payUpcomingModal" tabindex="-1" aria-labelledby="payUpcomingLabel" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered">
-        <div class="modal-content" style="border-radius:14px;overflow:hidden;">
-            <form action="{{ route('tenant.invoice.pay.upcoming') }}" method="POST">
+<div class="modal fade pur-modal" id="payUpcomingModal" tabindex="-1" aria-labelledby="payUpcomingLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <form action="{{ route('tenant.invoice.pay.upcoming') }}" method="POST" id="purForm" style="display:contents;">
                 @csrf
-                <div class="modal-header" style="background:#fafafa;border-bottom:0.5px solid #e5e7eb;">
-                    <h5 class="modal-title" id="payUpcomingLabel" style="font-size:15px;font-weight:600;color:#111827;">{{ __('Pay Upcoming Rent') }}</h5>
+                <div class="pur-head">
+                    <span class="pur-head__ic"><i class="ri-calendar-check-line"></i></span>
+                    <div>
+                        <h5 class="pur-head__t" id="payUpcomingLabel">{{ __('Pay rent ahead') }}</h5>
+                        <p class="pur-head__s">{{ __('Choose the months you\'d like to cover') }}</p>
+                    </div>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
-                <div class="modal-body" style="padding:18px 20px;">
+                <div class="modal-body pur-body">
                     @if (empty($upcomingRentMonths))
-                        <p style="font-size:13px;color:#6b7280;line-height:1.6;margin:0;">
+                        <p style="font-size:13px;color:#6b7280;line-height:1.6;margin:0 0 12px;">
                             {{ __('Advance rent payment isn\'t available for your unit — it applies to monthly-rent units. Please contact your landlord.') }}
                         </p>
                     @else
-                        <p style="font-size:13px;color:#6b7280;line-height:1.6;margin-bottom:14px;">
-                            {{ __('Tick the months you\'d like to pay — you can settle ahead even before an invoice is generated. Each selected month becomes a payable invoice below.') }}
-                        </p>
+                        @php $purAvail = collect($upcomingRentMonths)->where('state', 'available')->count(); @endphp
+                        @if ($purAvail > 0)
+                        <div class="pur-quick">
+                            <span class="pur-quick__l">{{ __('Quick pick') }}</span>
+                            @foreach ([1, 2, 3, 6] as $q)
+                                @if ($purAvail >= $q)
+                                    <button type="button" class="pur-qbtn" data-pick="{{ $q }}">{{ $q }} {{ \Illuminate\Support\Str::plural(__('month'), $q) }}</button>
+                                @endif
+                            @endforeach
+                            <button type="button" class="pur-qbtn pur-qbtn--clear" data-pick="0">{{ __('Clear') }}</button>
+                        </div>
+                        @endif
                         <div class="pur-list">
                             @foreach ($upcomingRentMonths as $month)
+                                @php $mDate = \Carbon\Carbon::parse($month['period']); @endphp
                                 <label class="pur-row pur-row--{{ $month['state'] }}">
                                     <span class="pur-row__left">
                                         @if ($month['state'] === 'available')
                                             <input type="checkbox" name="periods[]" value="{{ $month['period'] }}" class="pur-check" data-amount="{{ $month['amount'] }}">
+                                            <span class="pur-tick"><i class="ri-check-line"></i></span>
+                                        @elseif ($month['state'] === 'paid')
+                                            <span class="pur-tick pur-tick--static" style="color:#0F6E56"><i class="ri-checkbox-circle-fill"></i></span>
                                         @else
-                                            <span class="pur-check-spacer"></span>
+                                            <span class="pur-tick pur-tick--static" style="color:#854F0B"><i class="ri-file-list-3-line"></i></span>
                                         @endif
-                                        <span class="pur-row__month">{{ $month['label'] }}</span>
+                                        <span>
+                                            <span class="pur-row__month">{{ $mDate->format('F') }}</span><span class="pur-row__year">{{ $mDate->format('Y') }}</span>
+                                        </span>
                                     </span>
                                     <span class="pur-row__right">
                                         <span class="pur-row__amt">{{ currencyPrice($month['amount']) }}</span>
                                         @if ($month['state'] === 'paid')
                                             <span class="pur-badge pur-badge--paid">{{ __('Paid') }}</span>
                                         @elseif ($month['state'] === 'invoiced')
-                                            <a href="{{ route('tenant.invoice.pay', $month['invoice_id']) }}" class="pur-badge pur-badge--pay">{{ __('Pay') }}</a>
+                                            <a href="{{ route('tenant.invoice.pay', $month['invoice_id']) }}" class="pur-btn-pay">{{ __('Pay now') }}</a>
                                         @endif
                                     </span>
                                 </label>
                             @endforeach
                         </div>
-                        <div class="pur-total">
-                            <span>{{ __('Selected total') }}</span>
-                            <strong id="purTotal"
-                                    data-symbol="{{ getCurrencySymbol() }}"
-                                    data-placement="{{ getCurrencyPlacement() }}">{{ currencyPrice(0) }}</strong>
+                        <div class="pur-how">
+                            <i class="ri-information-line"></i>
+                            <span>{{ __('We prepare one invoice for each month you pick. You then pay them with M-Pesa from your invoice list — nothing is charged until you do.') }}</span>
                         </div>
                     @endif
                 </div>
-                <div class="modal-footer" style="border-top:0.5px solid #e5e7eb;">
-                    <button type="button" class="inv-btn inv-btn--ghost" data-bs-dismiss="modal">{{ __('Cancel') }}</button>
+                <div class="pur-foot">
                     @if (!empty($upcomingRentMonths))
-                        <button type="submit" class="inv-btn inv-btn--pay">{{ __('Prepare Invoices') }}</button>
+                        <div class="pur-sum">
+                            <span class="pur-sum__n" id="purCount">{{ __('No months selected') }}</span>
+                            <strong id="purTotal"
+                                    data-symbol="{{ getCurrencySymbol() }}"
+                                    data-placement="{{ getCurrencyPlacement() }}"
+                                    data-one="{{ __('1 month selected') }}"
+                                    data-many="{{ __(':n months selected') }}"
+                                    data-none="{{ __('No months selected') }}">{{ currencyPrice(0) }}</strong>
+                        </div>
                     @endif
+                    <div class="pur-actions">
+                        <button type="button" class="inv-btn inv-btn--ghost" data-bs-dismiss="modal">{{ __('Cancel') }}</button>
+                        @if (!empty($upcomingRentMonths))
+                            <button type="submit" class="inv-btn inv-btn--pay pur-go" id="purGo" disabled>{{ __('Prepare invoices') }}</button>
+                        @endif
+                    </div>
                 </div>
             </form>
         </div>
@@ -1025,24 +1090,42 @@
     <script src="{{ asset('/') }}assets/js/pages/alldatatables.init.js"></script>
     <script>
         (function () {
+            // Pay-ahead modal: live selection summary, quick-picks ("first N available months"), and a
+            // preselect handed over by the dashboard tile (?months=N).
             var totalEl = document.getElementById('purTotal');
             if (!totalEl) return;
             var symbol    = totalEl.getAttribute('data-symbol') || '';
             var placement = totalEl.getAttribute('data-placement') || 'before';
+            var countEl   = document.getElementById('purCount');
+            var goBtn     = document.getElementById('purGo');
+            var checks    = Array.prototype.slice.call(document.querySelectorAll('.pur-check'));
             function fmt(n) {
                 var s = Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
                 return placement === 'after' ? (s + ' ' + symbol) : (symbol + s);
             }
             function recalc() {
-                var total = 0;
-                document.querySelectorAll('.pur-check:checked').forEach(function (c) {
-                    total += parseFloat(c.getAttribute('data-amount')) || 0;
+                var total = 0, n = 0;
+                checks.forEach(function (c) {
+                    var on = c.checked;
+                    c.closest('.pur-row').classList.toggle('is-selected', on);
+                    if (on) { n++; total += parseFloat(c.getAttribute('data-amount')) || 0; }
                 });
                 totalEl.textContent = fmt(total);
+                countEl.textContent = n === 0 ? totalEl.getAttribute('data-none')
+                    : (n === 1 ? totalEl.getAttribute('data-one') : totalEl.getAttribute('data-many').replace(':n', n));
+                if (goBtn) goBtn.disabled = n === 0;
             }
-            document.querySelectorAll('.pur-check').forEach(function (c) {
-                c.addEventListener('change', recalc);
+            function pickFirst(n) {
+                checks.forEach(function (c, i) { c.checked = i < n; });
+                recalc();
+            }
+            checks.forEach(function (c) { c.addEventListener('change', recalc); });
+            document.querySelectorAll('.pur-qbtn').forEach(function (b) {
+                b.addEventListener('click', function () { pickFirst(parseInt(b.getAttribute('data-pick'), 10) || 0); });
             });
+            window.purPickFirst = pickFirst;
+            if (window.__purPreselect) pickFirst(window.__purPreselect);
+            else recalc();
         })();
     </script>
 
@@ -1055,6 +1138,9 @@
             try {
                 var params = new URLSearchParams(window.location.search);
                 if (params.get('pay_ahead') !== '1') return;
+                // ?months=N (from a dashboard quick-pick) → that many months arrive already ticked.
+                var m = parseInt(params.get('months'), 10);
+                if (m > 0) window.__purPreselect = m;
                 var el = document.getElementById('payUpcomingModal');
                 if (el && window.bootstrap && bootstrap.Modal) {
                     new bootstrap.Modal(el).show();
