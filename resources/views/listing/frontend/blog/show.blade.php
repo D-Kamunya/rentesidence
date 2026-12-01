@@ -447,7 +447,7 @@
                     {{ substr($post->author->name ?? 'A', 0, 1) }}
                 </div>
                 <h3 style="font-size: 16px; font-weight: 600; color: #111827; margin-bottom: 4px;">{{ $post->author->name ?? 'Admin' }}</h3>
-                <p style="font-size: 13px; color: #6b7280;">Property Management Expert</p>
+                <p style="font-size: 13px; color: #6b7280;">Centresidence Real Estate Technologies</p>
             </div>
 
             {{-- First-step CTA — sticky so it stays with the reader. Classes carry "btn" so the
@@ -518,7 +518,7 @@
                     📧 Never Miss an Update
                 </h2>
                 <p style="font-size: 14px; color: #ffffff; opacity: 1; margin-bottom: 24px; line-height: 1.6;">
-                    Get the latest property management tips and insights delivered straight to your inbox.
+                    Get the latest real-estate and rent-collection insights delivered straight to your inbox.
                 </p>
                 <form action="{{ route('blog.subscribe') }}" method="POST" id="subscribeForm" style="display: flex; gap: 8px; max-width: 400px; margin: 0 auto;">
                     @csrf
