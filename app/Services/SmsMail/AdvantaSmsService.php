@@ -43,6 +43,11 @@ class AdvantaSmsService
         // credit cost. Normalising here means no individual SMS string can ever regress that.
         $message = self::normalizeGsm7((string) $message);
 
+        // Brand guard: every SMS leaves under the shared sender ID (currently CRYLAC), so the BODY must
+        // say who it's from. Idempotent — a message that already names the app (the usual case) is
+        // untouched, and a retry of an already-prefixed message is never double-prefixed.
+        $message = self::ensureBrand($message);
+
         // Credit gate is only active for owner-initiated sends.
         // null  → system/platform SMS (e.g. Centresidence → owner) — skip gate
         // admin → role check fails                                  — skip gate
@@ -171,6 +176,20 @@ class AdvantaSmsService
         }
 
         return 'success';
+    }
+
+    /**
+     * Make sure an SMS names the platform. Prefixes "<App>: " only when the body doesn't already
+     * mention it. Cost note: an owner pays ONE credit per SMS whatever its length; only the 160-char
+     * GSM-7 segment count (our gateway cost) moves, and only for messages that were already >145 chars.
+     */
+    public static function ensureBrand(string $message): string
+    {
+        $brand = trim((string) getOption('app_name')) ?: 'Centresidence';
+        if (stripos($message, $brand) !== false || stripos($message, 'centresidence') !== false) {
+            return $message;
+        }
+        return $brand . ': ' . ltrim($message);
     }
 
     /**

@@ -53,7 +53,7 @@
         'url'      => url('/'),
         'logo'     => getSettingImage('app_logo'),
         'description' => getOption('meta_description') ?: null,
-    ], JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT) !!}
+    ] + (config('brand.group') ? ['parentOrganization' => ['@type' => 'Organization', 'name' => config('brand.group')]] : []), JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT) !!}
     </script>
 
     {{-- Per-page extra head tags + structured data. --}}

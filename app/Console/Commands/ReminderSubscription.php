@@ -105,8 +105,8 @@ class ReminderSubscription extends Command
         SendSubscriptionReminderJob::dispatch($subscription,$emailData,$notificationData);
 
         $message = $expired
-            ? __('Your :name subscription expired :when. Renew: :url', ['name' => $subscription->name, 'when' => $when, 'url' => $renewUrl])
-            : __('Your :name subscription expires :when. Renew: :url', ['name' => $subscription->name, 'when' => $when, 'url' => $renewUrl]);
+            ? __(':app: your :name subscription expired :when. Renew: :url', ['app' => getOption('app_name') ?: 'Centresidence', 'name' => $subscription->name, 'when' => $when, 'url' => $renewUrl])
+            : __(':app: your :name subscription expires :when. Renew: :url', ['app' => getOption('app_name') ?: 'Centresidence', 'name' => $subscription->name, 'when' => $when, 'url' => $renewUrl]);
         // Platform-paid (null), NOT the owner's credits: this is our dunning to get them to renew.
         // Charging their pool would silently drop the reminder exactly when they're out of credits
         // near expiry — the worst moment to lose the nudge. Mirrors the Centresidence platform notices.

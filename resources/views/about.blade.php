@@ -121,6 +121,17 @@
         </div>
     </section>
 
+    @if (config('brand.group'))
+    {{-- Who we are — corporate affiliation, for anyone confirming us (e.g. after an SMS from CRYLAC). --}}
+    <section class="csab__band">
+        <div class="csab__wrap">
+            <p class="csab__eyebrow">{{ __('Who we are') }}</p>
+            <h2 class="csab__lead">{{ __('Part of the :group', ['group' => config('brand.group')]) }}</h2>
+            <p class="csab__muted">{{ __('Centresidence is part of the :group of companies. Text messages from us may show the sender name CRYLAC — that is the group\'s registered sender ID, and the message itself always names Centresidence. If you ever want to confirm a message, sign in to your account or contact us through this website.', ['group' => config('brand.group')]) }}</p>
+        </div>
+    </section>
+    @endif
+
     {{-- CTA --}}
     <section class="csab__band">
         <div class="csab__wrap">

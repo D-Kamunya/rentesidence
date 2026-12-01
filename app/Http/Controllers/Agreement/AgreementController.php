@@ -199,13 +199,13 @@ class AgreementController extends Controller
         abort_if(! $agreement, 404);
 
         try {
-            $this->agreementService->requestSignOtp($agreement);
+            $channel = $this->agreementService->requestSignOtp($agreement);
         } catch (\Throwable $e) {
             return $this->error([], $e->getMessage());
         }
 
-        $message = __('A signing code has been sent to your phone.');
-        $data    = [];
+        $message = $channel === 'email' ? __('A signing code has been emailed to you.') : __('A signing code has been sent to your phone.');
+        $data    = ['channel' => $channel];
 
         // DEV ONLY: surface the code so it can be tested without a working SMS gateway.
         // config('app.debug') is false in production, so this never leaks live.

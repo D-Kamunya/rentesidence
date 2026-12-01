@@ -58,7 +58,7 @@ class SendLoginDetailsJob implements ShouldQueue
         if (! empty($this->user->contact_number)) {
             try {
                 // GSM-7 only (no em-dash) — keeps a long credential SMS at 160-char segments, not UCS-2's 70.
-                $msg = __('Welcome to :app. Sign in at :url. Email: :email Pass: :pw. You\'ll set your own password on first login.', [
+                $msg = __('Welcome to :app. Login: :url Email: :email Pass: :pw (change it on first login)', [
                     'app'   => $appName,
                     'url'   => $loginUrl,
                     'email' => $this->user->email ?: $this->user->contact_number,

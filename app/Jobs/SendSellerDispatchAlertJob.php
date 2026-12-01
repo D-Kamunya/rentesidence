@@ -170,7 +170,7 @@ class SendSellerDispatchAlertJob implements ShouldQueue
 
             // Maintainer SMS — carved from the OWNER's credits (maintainer acts for the owner).
             if (! empty($maintainerUser->contact_number)) {
-                $msg = __('Order #:id is paid and ready to dispatch. Check your dispatch queue.', ['id' => $orderRef]);
+                $msg = __(':app: order #:id is paid and ready to dispatch. Check your dispatch queue.', ['app' => $appName, 'id' => $orderRef]);
                 SendSmsJob::dispatch([$maintainerUser->contact_number], $msg, $ownerUserId);
             }
         } catch (\Throwable $e) {
