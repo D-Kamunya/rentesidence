@@ -54,8 +54,13 @@
                         <a href="{{ route('tenant.agreement.show', $moveInAgreement->id) }}" class="tmo-nudge tmo-nudge--action">
                             <span class="tmo-nudge__ic"><i class="ri-quill-pen-line"></i></span>
                             <span class="tmo-nudge__body">
-                                <strong>{{ __('Sign your tenancy agreement to complete your move-in') }}</strong>
-                                <span>{{ __('Your application was approved. Review and sign ":title" — your tenancy activates as soon as you sign.', ['title' => $moveInAgreement->title]) }}</span>
+                                @if ((int) $tenant->status === TENANT_STATUS_DRAFT)
+                                    <strong>{{ __('Sign your tenancy agreement to complete your move-in') }}</strong>
+                                    <span>{{ __('Your application was approved. Review and sign ":title" — your tenancy activates as soon as you sign.', ['title' => $moveInAgreement->title]) }}</span>
+                                @else
+                                    <strong>{{ __('Please sign your tenancy agreement') }}</strong>
+                                    <span>{{ __('Your tenancy is active. Review and sign ":title" so you both have a signed copy on record.', ['title' => $moveInAgreement->title]) }}</span>
+                                @endif
                             </span>
                             <span class="tmo-nudge__go"><i class="ri-arrow-right-line"></i></span>
                         </a>
@@ -121,20 +126,6 @@
                         </a>
                     @endif
 
-                    {{-- Always-visible pointer: paying rent ahead is easy to miss on the Invoices tab.
-                         Only meaningful with an active landlord AND no pending move-out — an ownerless/
-                         Helper tenant has no upcoming rent, and a tenant who's given notice to vacate
-                         shouldn't be nudged to pre-pay months they won't be around for. --}}
-                    @if (empty($ownerless) && empty($activeNotice))
-                    <a href="{{ route('tenant.invoice.index', ['pay_ahead' => 1]) }}" class="tmo-nudge tmo-nudge--action">
-                        <span class="tmo-nudge__ic"><i class="ri-calendar-check-line"></i></span>
-                        <span class="tmo-nudge__body">
-                            <strong>{{ __('Pay your rent ahead') }}</strong>
-                            <span>{{ __('Cover one or several upcoming months in one go — never miss a due date.') }}</span>
-                        </span>
-                        <span class="tmo-nudge__go"><i class="ri-arrow-right-line"></i></span>
-                    </a>
-                    @endif
                     @endif {{-- /live-tenancy nudges (empty($tenancyEnded)) --}}
 
                     {{-- Summary Cards — owner-bound (unit/rent/tickets) only for an active tenancy. --}}
@@ -281,6 +272,30 @@
                     @endif
                     @endif
                     {{-- End Summary Cards --}}
+
+                    {{-- Pay ahead — a permanent FEATURE tile, deliberately NOT a nudge: the nudges above are
+                         to-dos that resolve and disappear; this is a capability that stays. Only for a LIVE
+                         tenancy (not a DRAFT awaiting signature — no pre-paying a tenancy that hasn't started),
+                         with a landlord, and no pending move-out (don't pre-pay months they won't be here). --}}
+                    @if (empty($ownerless) && empty($activeNotice) && empty($tenancyEnded) && (int) $tenant->status === TENANT_STATUS_ACTIVE)
+                    @php $paStart = \Carbon\Carbon::now()->startOfMonth()->addMonthNoOverflow(); @endphp
+                    <a href="{{ route('tenant.invoice.index', ['pay_ahead' => 1]) }}" class="pa-tile pa-tile-btn mb-4">
+                        <span class="pa-tile__text">
+                            <span class="pa-tile__eyebrow"><i class="ri-calendar-check-line"></i>{{ __('Pay ahead') }}</span>
+                            <span class="pa-tile__title">{{ __('Settle upcoming months in one go') }}</span>
+                            <span class="pa-tile__sub">{{ __('Pick how many months to cover at :rent a month — each due date is taken care of before it arrives.', ['rent' => currencyPrice($tenant->general_rent)]) }}</span>
+                        </span>
+                        <span class="pa-tile__months" aria-hidden="true">
+                            @for ($i = 0; $i < 3; $i++)
+                                <span class="pa-tile__month">
+                                    <span class="pa-tile__mname">{{ $paStart->copy()->addMonthsNoOverflow($i)->format('M') }}</span>
+                                    <i class="ri-add-line"></i>
+                                </span>
+                            @endfor
+                        </span>
+                        <span class="pa-tile__cta">{{ __('Pay ahead') }} <i class="ri-arrow-right-line"></i></span>
+                    </a>
+                    @endif
 
                     {{-- Invite-a-landlord — the growth funnel. Shown to every tenant while the funnel is
                          on; the earning line is only promised when the cash reward is actually enabled. --}}
@@ -708,6 +723,31 @@
 
 @push('style')
 <style>
+    /* ── Pay-ahead feature tile (dusk) — a capability, not a to-do ── */
+    .pa-tile { display:flex; align-items:center; gap:22px; flex-wrap:wrap; text-decoration:none; border-radius:16px;
+        padding:20px 22px; color:#fff; background:linear-gradient(120deg,#0B1E3A 0%,#10294D 55%,#185FA5 100%);
+        box-shadow:0 8px 24px rgba(11,30,58,.18); transition:transform .14s, box-shadow .14s; }
+    .pa-tile:hover { transform:translateY(-1px); box-shadow:0 12px 28px rgba(11,30,58,.24); }
+    .pa-tile__text { flex:1 1 260px; min-width:0; display:flex; flex-direction:column; gap:4px; }
+    .pa-tile__eyebrow { display:inline-flex; align-items:center; gap:6px; font-size:11.5px; font-weight:700;
+        letter-spacing:.08em; text-transform:uppercase; color:#FFD08A; }
+    .pa-tile__eyebrow i { font-size:15px; }
+    .pa-tile__title { font-size:17px; font-weight:700; line-height:1.3; color:#fff; }
+    .pa-tile__sub { font-size:13px; line-height:1.5; color:#C9DAEE; }
+    .pa-tile__months { flex:none; display:flex; gap:8px; }
+    .pa-tile__month { width:54px; height:58px; border-radius:11px; display:flex; flex-direction:column; align-items:center;
+        justify-content:center; gap:2px; background:rgba(255,255,255,.07); border:1px dashed rgba(255,208,138,.55); }
+    .pa-tile__mname { font-size:13px; font-weight:700; color:#fff; }
+    .pa-tile__month i { font-size:14px; color:#FFD08A; }
+    .pa-tile__cta { flex:none; display:inline-flex; align-items:center; gap:6px; font-size:14px; font-weight:700;
+        padding:11px 18px; border-radius:11px; background:linear-gradient(135deg,#FFD08A,#E7A339); color:#10294D; }
+    @media (max-width:640px) {
+        .pa-tile { gap:14px; padding:18px; }
+        .pa-tile__months { width:100%; justify-content:space-between; }
+        .pa-tile__month { flex:1; }
+        .pa-tile__cta { width:100%; justify-content:center; }
+    }
+
     /* ── Move-out nudge ─────────────────────────────────────── */
     .tmo-nudge { display:flex; align-items:center; gap:14px; text-decoration:none; margin-bottom:20px;
         background:#E6F1FB; border:0.5px solid #B5D4F4; border-radius:12px; padding:15px 18px; transition:transform .12s; }

@@ -36,8 +36,10 @@ class DashboardController extends Controller
         // the data that gives the Global Tenant ID its value (an owner's guess would pollute it).
         // Only while the tenancy is live (an ended one shouldn't be asked to fill a profile).
         // Approved-from-application tenancy still a DRAFT → the agreement they must sign to move in.
+        // Also while ACTIVE: an owner may have moved them in without the e-signature (paper override) —
+        // the agreement is still open and they're still asked to sign it.
         $data['moveInAgreement'] = null;
-        if ((int) $tenantUser->status === TENANT_STATUS_DRAFT) {
+        if (in_array((int) $tenantUser->status, [TENANT_STATUS_DRAFT, TENANT_STATUS_ACTIVE], true)) {
             $data['moveInAgreement'] = \App\Models\Agreement::where('tenant_user_id', auth()->id())
                 ->whereIn('status', [\App\Models\Agreement::STATUS_SENT, \App\Models\Agreement::STATUS_VIEWED])
                 ->whereIn('id', \App\Models\HouseHuntApplication::where('tenant_id', $tenantUser->id)->select('agreement_id'))

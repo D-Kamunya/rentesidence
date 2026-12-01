@@ -91,6 +91,10 @@
     background:var(--cs-blue);color:#fff !important;font-weight:650;font-size:15px;padding:13px;border-radius:11px;
     border:none;cursor:pointer;transition:.18s}
   .hd-apply:hover{background:var(--cs-blue-2);transform:translateY(-1px)}
+  /* Reserved: same shape as Apply, faded cs-blue — reads as a disabled button, not loose text */
+  .hd-apply.hd-apply--reserved,.hd-apply.hd-apply--reserved:hover{background:color-mix(in srgb,var(--cs-blue) 10%,#fff);
+    color:color-mix(in srgb,var(--cs-blue) 62%,#fff) !important;border:1px solid color-mix(in srgb,var(--cs-blue) 22%,#fff);
+    cursor:not-allowed;transform:none;font-weight:600}
   .hd-empty{grid-column:1/-1;text-align:center;padding:60px 20px;color:var(--stone-500)}
 
   /* ── Modals (dark) ─────────────────────────────────────────────────── */
@@ -262,8 +266,8 @@
             </div>
 
             @if($unit->holdingApplication)
-            <div class="hd-apply" style="background:rgba(255,255,255,.08);color:var(--stone-300,#d6d3d1) !important;cursor:default;transform:none" title="{{ __('An approved applicant is completing their agreement') }}">
-              {{ __('Reserved — application in progress') }}
+            <div class="hd-apply hd-apply--reserved" aria-disabled="true" title="{{ __('An approved applicant is completing their agreement') }}">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span>{{ __('Reserved — application in progress') }}</span>
             </div>
             @else
             <button type="button" class="hd-apply"
