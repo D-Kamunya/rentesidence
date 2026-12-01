@@ -5,11 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#185FA5">
 
-    <title>Centresidence | Smarter Property Management. Stronger Communities.</title>
-    <meta name="description" content="Centresidence — Infrastructure & Finance OS for smarter property management and stronger communities.">
+    <title>Centresidence | Real Estate. Simplified. Connected.</title>
+    <meta name="description" content="Centresidence — a real-estate fintech company. Infrastructure & Finance OS for rent, payments and property management.">
 
     <meta property="og:title" content="Centresidence — Infrastructure & Finance OS">
-    <meta property="og:description" content="Smarter property management. Stronger communities.">
+    <meta property="og:description" content="Real Estate. Simplified. Connected.">
     <meta property="og:url" content="https://centresidence.com/card">
     <meta property="og:type" content="website">
 
@@ -411,8 +411,8 @@
             <h1>Smarter Property.<br><span>Stronger Communities.</span></h1>
 
             <p class="hero-copy">
-                Centresidence connects property management, payments, services,
-                utilities, finance and tenant experiences in one intelligent platform.
+                Centresidence is a real-estate fintech company. It connects rent, payments, property management, services,
+                utilities and finance in one intelligent platform.
             </p>
         </header>
 

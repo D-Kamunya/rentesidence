@@ -136,7 +136,7 @@
                             Secure Checkout
                         </h5>
                         <p class="mb-0 small text-white-50">
-                            Centresidence Property Management Technologies
+                            Centresidence Real Estate Technologies
                         </p>
                     </div>
 

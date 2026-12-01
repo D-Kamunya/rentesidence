@@ -1,10 +1,10 @@
 @extends('saas.frontend.layouts.app')
 
-@section('meta_description', __('Centresidence (also written Centre Residence or Center Residence) is Kenya\'s property management and rent-collection platform — collect rent on M-Pesa, automate reminders and run every unit from one dashboard. Real Estate. Simplified. Connected.'))
+@section('meta_description', __('Centresidence (also written Centre Residence or Center Residence) is a Kenyan real-estate fintech company. Rent on M-Pesa, deposits, receipts and payouts run on our property management system — every unit, tenant and payment in one dashboard. Real Estate. Simplified. Connected.'))
 @section('meta_keywords', 'Centresidence, Centre Residence, Center Residence, property management Kenya, rent collection, collect rent M-Pesa, landlord software Kenya')
 @section('canonical', route('about'))
-@section('og_title', __('About Centresidence — Property Management & Rent Collection in Kenya'))
-@section('og_description', __('Kenya\'s property management and rent-collection platform. Collect rent on M-Pesa, automate reminders, run every unit from one dashboard.'))
+@section('og_title', __('About Centresidence — Real-Estate Fintech for Rent Collection & Property Management in Kenya'))
+@section('og_description', __('A Kenyan real-estate fintech company. Collect rent on M-Pesa, automate reminders and run every unit from one property management dashboard.'))
 @section('og_image', asset('assets/images/about/building.jpg'))
 
 @section('content')
@@ -64,8 +64,8 @@
         <div class="csab__wrap csab__hero-grid">
             <div>
                 <p class="csab__eyebrow">{{ __('About us') }}</p>
-                <h1>{{ __('Property management, simplified for Kenya.') }}</h1>
-                <p>{{ __('Centresidence — sometimes written Centre Residence or Center Residence — is the property management and rent-collection platform built for Kenyan landlords. Collect rent on M-Pesa, automate reminders, issue instant receipts and run every unit from one dashboard.') }}</p>
+                <h1>{{ __('Real-estate fintech, built for Kenya.') }}</h1>
+                <p>{{ __('Centresidence — sometimes written Centre Residence or Center Residence — is a real-estate fintech company. We build the money rails for how Kenya rents — rent on M-Pesa, deposits, receipts and payouts — and our property management system is what makes those rails work for landlords: every unit, tenant and payment in one dashboard.') }}</p>
                 <a href="{{ $startUrl }}" class="csab__btn csab__btn--primary">{{ __('Start free — 30 units') }}</a>
             </div>
             <div class="csab__hero-img">
@@ -78,7 +78,7 @@
     <section class="csab__band">
         <div class="csab__wrap">
             <h2 class="csab__lead">{{ __('What Centresidence does') }}</h2>
-            <p class="csab__muted">{{ __('We turn the monthly grind of collecting rent into something automatic and quiet — so landlords get paid on time and spend their evenings on anything but admin.') }}</p>
+            <p class="csab__muted">{{ __('We turn the monthly grind of collecting rent into something automatic and quiet — so landlords get paid on time and spend their evenings on anything but admin. Underneath sits a full property management system — units, tenants, agreements, maintenance — that gives every shilling a home.') }}</p>
             <div class="csab__cards">
                 <div class="csab__card"><h3>{{ __('Rent collection') }}</h3><p>{{ __('Automatic invoices, rent paid directly on M-Pesa, and every payment reconciled to the right unit in real time.') }}</p></div>
                 <div class="csab__card"><h3>{{ __('SMS reminders') }}</h3><p>{{ __('Polite, automatic SMS nudges before and after the due date — so late rent stops being a chasing problem.') }}</p></div>
