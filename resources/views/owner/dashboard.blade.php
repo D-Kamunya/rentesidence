@@ -22,7 +22,9 @@
 
                     {{-- Owner Upgrade Advisor — the top personalised nudge (subsumes the old static
                          financing banner; now targeted + server-side dismiss). --}}
-                    @include('owner.partials.upgrade-advisor')
+                    @unless(session('demo_mode'))
+                        @include('owner.partials.upgrade-advisor')
+                    @endunless
 
                     {{-- ══ Personal hero — the owner's own building(s), greeting, wallet (tangibilization:
                          "yes, this is MY property", not a spreadsheet). Photos crossfade for multi-property owners. ══ --}}

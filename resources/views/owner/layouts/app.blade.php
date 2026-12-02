@@ -47,7 +47,9 @@
         @include('owner.layouts.sidebar')
         @yield('content')
     @if(session('demo_mode')) @include('common.partials.demo-banner') @endif
-    @include('partials.feature-announcement')
+    {{-- Real-owner chrome: the demo is a fabricated, read-only account, so "what's new" modals (whose
+         seen-state can't even persist under the write guard) would just pop up over the guided tour. --}}
+    @unless(session('demo_mode')) @include('partials.feature-announcement') @endunless
     </div>
     @include('owner.layouts.modal')
     @include('common.layouts.script')
