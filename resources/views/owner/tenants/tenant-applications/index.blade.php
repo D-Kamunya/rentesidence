@@ -328,7 +328,8 @@ select.ta-form-control {
 .ta-pay-amt { font-size: 18px; font-weight: 800; color: #0B3D2E; line-height: 1.1; }
 .ta-pay-lines { margin: 4px 0 6px; }
 .ta-pay-lines div { display: flex; justify-content: space-between; gap: 8px; font-size: 11.5px; color: #37675A; }
-.ta-firstmonth { display: flex; gap: 8px; flex-wrap: wrap; margin: -6px 0 16px 34px; }
+.ta-firstmonth { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: -6px 0 16px 34px; }
+.ta-firstmonth-title { font-size: 12px; font-weight: 600; color: var(--gray-700); }
 .ta-firstmonth label { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--gray-700); padding: 6px 10px; border-radius: 8px; border: 0.5px solid var(--gray-200); background: #fff; cursor: pointer; }
 .ta-firstmonth input { accent-color: var(--blue); }
 
@@ -804,8 +805,9 @@ select.ta-form-control {
                                                 </div>
                                             </label>
                                             <div class="ta-firstmonth" id="firstMonth{{ $app->id }}">
-                                                <label><input type="radio" name="first_month" value="prorate" checked> {{ __('First month pro-rated from the lease start') }}</label>
-                                                <label><input type="radio" name="first_month" value="full"> {{ __('Full first month') }}</label>
+                                                <div class="ta-firstmonth-title">{{ __('Rent for the month they move in') }}</div>
+                                                <label><input type="radio" name="first_month" value="prorate" checked> {{ __('Only the days they live there (from the lease start)') }}</label>
+                                                <label><input type="radio" name="first_month" value="full"> {{ __('The full month') }}</label>
                                             </div>
 
                                             {{-- Unit (pre-filled, owner can change if needed) --}}

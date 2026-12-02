@@ -30,7 +30,7 @@
                                 <strong>{{ $policyLabel }}</strong>
                                 <span>{{ __('Applies to all your units. Current tenants keep the deposit they agreed to.') }}</span>
                             </div>
-                            <button type="button" class="bk-btn bk-btn-ghost bk-btn-sm" onclick="bkShowOptions(this)">{{ __('Change') }}</button>
+                            <button type="button" class="bk-btn bk-btn-ghost bk-btn-sm" id="bkChangeBtn" onclick="bkShowOptions()">{{ __('Change') }}</button>
                         </div>
                     @else
                         <div class="bk-current">
@@ -105,6 +105,9 @@
                             <button type="button" class="bk-btn bk-btn-primary" id="previewBtn" onclick="bkPreview()">
                                 {{ __('Continue') }}
                             </button>
+                            @if ($policy)
+                                <button type="button" class="bk-btn bk-btn-ghost" onclick="bkHideOptions()">{{ __('Cancel') }}</button>
+                            @endif
                         </div>
                     </form>
 
@@ -188,10 +191,25 @@
                             <span><strong>{{ __('Screen each instant booking') }}</strong>
                                 <small>{{ __('Checks each applicant\'s rental record. A poor result waits for you instead of booking. Uses a screening only when a record is found.') }}</small></span>
                         </label>
-                        <div class="bk-inline-radio">
-                            <span>{{ __('First month\'s rent:') }}</span>
-                            <label><input type="radio" name="first_month" value="prorate" @checked($ibFirstMonth === 'prorate')> {{ __('Only from the move-in day') }}</label>
-                            <label><input type="radio" name="first_month" value="full" @checked($ibFirstMonth === 'full')> {{ __('Full month') }}</label>
+                        {{-- Worked example: rent from the owner's own units, moving in on 20 June (30-day month → 11 days). --}}
+                        @php
+                            $fmRent   = (float) $exampleRent;
+                            $fmPart   = round($fmRent / 30 * 11);
+                            $fmMoney  = fn ($n) => $currencySymbol . ' ' . number_format($n);
+                        @endphp
+                        <div class="bk-fm">
+                            <div class="bk-fm-title">{{ __('Rent for the month they move in') }}</div>
+                            <label class="bk-fm-opt">
+                                <input type="radio" name="first_month" value="prorate" @checked($ibFirstMonth === 'prorate')>
+                                <span><strong>{{ __('Only the days they live there') }}</strong>
+                                    <small>{{ __('Moving in on 20 June with rent of :rent → they pay :part for 20–30 June, then the full rent from July.', ['rent' => $fmMoney($fmRent), 'part' => $fmMoney($fmPart)]) }}</small></span>
+                            </label>
+                            <label class="bk-fm-opt">
+                                <input type="radio" name="first_month" value="full" @checked($ibFirstMonth === 'full')>
+                                <span><strong>{{ __('The full month') }}</strong>
+                                    <small>{{ __('Moving in on 20 June → they pay the full :rent for June, whatever day they arrive.', ['rent' => $fmMoney($fmRent)]) }}</small></span>
+                            </label>
+                            <p class="bk-fm-note">{{ __('Counted from the move-in date the applicant picks when they apply (or the day they book, if they don\'t pick one). Moving in on the 1st? Both options are the same. The deposit is paid on top either way.') }}</p>
                         </div>
                         <button type="button" class="bk-btn bk-btn-ghost bk-btn-sm" onclick="ibSaveOptions()">{{ __('Save options') }}</button>
                     </form>
@@ -265,7 +283,16 @@
     BK_FORM.querySelectorAll('.bk-num').forEach(function (i) { i.addEventListener('input', bkExamples); });
     bkExamples();
 
-    function bkShowOptions(btn) { BK_FORM.hidden = false; btn.hidden = true; }
+    function bkShowOptions() {
+        BK_FORM.hidden = false;
+        var b = document.getElementById('bkChangeBtn'); if (b) b.hidden = true;
+    }
+    // Back out of "Change" without saving: hide the options + any preview, restore the Change button.
+    function bkHideOptions() {
+        BK_FORM.hidden = true;
+        document.getElementById('bkPreview').hidden = true;
+        var b = document.getElementById('bkChangeBtn'); if (b) b.hidden = false;
+    }
 
     function bkPreview() {
         var sel = bkSelected();
@@ -411,8 +438,14 @@
 .bk-switch-row input { margin-top: 3px; accent-color: #185FA5; }
 .bk-switch-row span { display: flex; flex-direction: column; font-size: 13px; color: #111827; }
 .bk-switch-row small { font-size: 12px; color: #6b7280; }
-.bk-inline-radio { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; font-size: 12.5px; color: #374151; }
-.bk-inline-radio input { accent-color: #185FA5; }
+.bk-fm { width: 100%; }
+.bk-fm-title { font-size: 13px; font-weight: 700; color: #111827; margin-bottom: 6px; }
+.bk-fm-opt { display: flex; gap: 10px; align-items: flex-start; padding: 9px 12px; border-radius: 10px; border: 0.5px solid #e5e7eb; margin-bottom: 6px; cursor: pointer; }
+.bk-fm-opt:has(input:checked) { border-color: #185FA5; background: #F4F9FE; }
+.bk-fm-opt input { margin-top: 3px; accent-color: #185FA5; }
+.bk-fm-opt span { display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: #111827; }
+.bk-fm-opt small { font-size: 12px; color: #6b7280; }
+.bk-fm-note { font-size: 11.5px; color: #9ca3af; margin: 2px 0 0; }
 .bk-props { display: flex; flex-direction: column; gap: 6px; }
 .bk-prop { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; border-radius: 10px; border: 0.5px solid #e5e7eb; cursor: pointer; }
 .bk-prop-name { font-size: 13px; font-weight: 600; color: #111827; }
