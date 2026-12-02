@@ -80,6 +80,7 @@ class DepositPolicyTest extends TestCase
 
         $this->assertSame(3, $p['total']);          // only this owner's units
         $this->assertSame(2, $p['changed']);        // B is already one month
+        $this->assertSame(1, $p['overwrites']);     // only A HAD a deposit that would change (C had none)
         $this->assertTrue($p['mixed_rents']);
         $this->assertSame(10000.0, (float) PropertyUnit::find(1)->security_deposit); // nothing written
         $this->assertFalse($this->svc()->isSet(10));

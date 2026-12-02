@@ -19,7 +19,7 @@
     <input type="hidden" name="{{ $typeName }}" @if(!empty($typeId)) id="{{ $typeId }}" @endif value="{{ $dpType }}">
     <input type="hidden" name="{{ $amountName }}" @if(!empty($amountId)) id="{{ $amountId }}" @endif value="{{ $dpAmount }}">
     <span class="dp-locked__val"><i class="ri-lock-line"></i> {{ $dpLabel }}</span>
-    <a href="{{ route('owner.booking.index') }}#depositPolicy" class="dp-locked__link" target="_blank" rel="noopener">{{ __('Set by your deposit policy — change') }}</a>
+    <a href="{{ route('owner.booking.index') }}#depositPolicy" class="dp-locked__link" target="_blank" rel="noopener">{{ __('Set by your deposit rule — change') }}</a>
 </div>
 @once
 <style>

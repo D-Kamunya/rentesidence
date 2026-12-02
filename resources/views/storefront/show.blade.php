@@ -552,6 +552,11 @@
           <div class="modal-body">
             <div class="sf-unitinfo" id="applyUnitInfo"></div>
 
+            <p class="sf-formsec">{{ __('Moving in') }}</p>
+            <div class="sf-field" style="margin-bottom:14px"><label>{{ __('When would you like to move in?') }}</label>
+              <input type="date" name="preferred_move_in" class="form-control" min="{{ now()->toDateString() }}" max="{{ now()->addDays(90)->toDateString() }}" value="{{ old('preferred_move_in') }}">
+              <small style="color:var(--stone-400);font-size:12px">{{ __('Optional. Your first month\'s rent counts from this day.') }}</small></div>
+
             <p class="sf-formsec">{{ __('Personal Information') }}</p>
             <div class="hd-grid2">
               <div class="sf-field"><label>{{ __('First Name') }} <span class="req">*</span></label>

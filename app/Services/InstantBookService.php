@@ -37,34 +37,40 @@ class InstantBookService
         $checks = [];
 
         $rail = $this->paymentRail($ownerId);
-        $checks[] = $this->check('payment', __('A way to receive the move-in payment'), $rail['ok'], true, $rail['hint'],
-            $rail['ok'] ? null : $this->url('owner.setting.gateway.index'), __('Set up M-Pesa'));
+        $payment = $this->check('payment', __('A way to receive the move-in payment'), $rail['ok'], true, $rail['hint'], null, null);
+        // Only the owner's OWN M-Pesa is theirs to fix — offer the same inline Till/Paybill form as the
+        // dashboard. On the Transaction plan the payment goes to the platform account (nothing to set).
+        if (! $rail['ok'] && ! $rail['platform']) {
+            $payment['inline'] = 'mpesa';
+            $payment['url'] = $this->url('owner.setting.gateway.index');
+            $payment['cta'] = __('Set up M-Pesa');
+        }
+        $checks[] = $payment;
 
         $policy = app(DepositPolicyService::class)->forOwner($ownerId);
-        $checks[] = $this->check('deposit', __('A deposit policy'), (bool) $policy, true,
+        $checks[] = $this->check('deposit', __('Your deposit rule'), (bool) $policy, true,
             $policy ? app(DepositPolicyService::class)->label($policy['policy'], $policy['value'])
-                    : __('Choose the one deposit rule your units follow (above).'),
+                    : __('Choose it above.'),
             null, null);
 
         $agr = $this->agreementState($ownerId);
-        $checks[] = $this->check('agreement', __('A tenancy agreement template'), $agr['template'], true,
-            $agr['template'] ? __('Every instant booking is signed before payment.') : __('Instant bookings are always signed — add a template first.'),
-            $agr['template'] ? null : $this->url('owner.agreement.templates'), __('Set up agreements'));
+        $checks[] = $this->check('agreement', __('A tenancy agreement'), $agr['template'], true,
+            $agr['template'] ? __('Tenants sign it before they pay.') : __('Add your tenancy agreement — instant bookings are always signed.'),
+            $agr['template'] ? null : $this->url('owner.agreement.templates'), __('Set up agreement'));
 
-        $checks[] = $this->check('agreement_credits', __('Agreements available to send'), $agr['allowed'], false,
-            $agr['allowed'] ? __('Each instant booking uses one agreement.') : __('Out of agreements this month — bookings will wait for you until you top up.'),
+        $checks[] = $this->check('agreement_credits', __('Agreements left to send'), $agr['allowed'], false,
+            $agr['allowed'] ? __('Each booking uses one.') : __('You’re out for this month — bookings will wait for you until you top up.'),
             $agr['allowed'] ? null : $this->url('owner.agreement.index'), __('Top up'));
 
         $owner = $this->owner($ownerId);
         $screenOn = (bool) optional($owner)->instant_book_screening;
-        $checks[] = $this->check('screening', __('Screen instant bookings'), $screenOn, false,
-            $screenOn ? __('Each booking is screened from your screening allowance; a poor result waits for your review.')
-                      : __('Optional — turn on below to screen each booking automatically.'),
+        $checks[] = $this->check('screening', __('Screen each booking'), $screenOn, false,
+            $screenOn ? __('On — a poor result waits for your review.') : __('Optional — switch it on under Options.'),
             null, null);
 
         $user = User::find($ownerId);
-        $checks[] = $this->check('phone', __('Your phone number for booking alerts'), ! empty(optional($user)->contact_number), false,
-            __('Alerts go in-app and by email for free; SMS uses your SMS credits.'), $this->url('profile'), __('Add phone'));
+        $checks[] = $this->check('phone', __('Your phone number'), ! empty(optional($user)->contact_number), false,
+            __('So we can text you about new bookings.'), $this->url('profile'), __('Add phone'));
 
         $ready = collect($checks)->where('required', true)->every(fn ($c) => $c['ok']);
 
@@ -78,24 +84,29 @@ class InstantBookService
         return $s['template'] && $s['allowed'];
     }
 
-    /** @return array{ok:bool, hint:string} */
+    /**
+     * Can this owner receive the move-in payment? Transaction plan → the platform's collection account
+     * (`platform` = true: nothing the owner can set); otherwise their own active M-Pesa Till/Paybill.
+     *
+     * @return array{ok:bool, hint:string, platform:bool}
+     */
     public function paymentRail(int $ownerId): array
     {
         try {
             $plan = function_exists('ownerCurrentPackage') ? (optional(ownerCurrentPackage($ownerId))->pricing_model ?: 'free') : 'free';
             if ($plan === 'transaction') {
                 $ok = (bool) getOption('centresidence_rent_mpesa_account_id');
-                return ['ok' => $ok, 'hint' => $ok
-                    ? __('Transaction plan — move-in payments land in your Centresidence wallet.')
-                    : __('Rent collection is not configured on the platform yet — contact support.')];
+                return ['ok' => $ok, 'platform' => true, 'hint' => $ok
+                    ? __('Payments go to your Centresidence wallet.')
+                    : __('Payments for your plan aren’t available right now — please contact support.')];
             }
             $ok = Schema::hasTable('mpesa_accounts')
                 && \App\Models\MpesaAccount::where('owner_user_id', $ownerId)->where('status', ACTIVE)->exists();
-            return ['ok' => $ok, 'hint' => $ok
-                ? __('Your M-Pesa Till/Paybill receives the move-in payment.')
-                : __('Add your M-Pesa Till/Paybill so tenants can pay the move-in invoice.')];
+            return ['ok' => $ok, 'platform' => false, 'hint' => $ok
+                ? __('Payments go straight to your M-Pesa.')
+                : __('Add your M-Pesa Till or Paybill so tenants can pay you.')];
         } catch (\Throwable $e) {
-            return ['ok' => false, 'hint' => __('Could not confirm your payment setup.')];
+            return ['ok' => false, 'platform' => false, 'hint' => __('We couldn’t check your payment setup.')];
         }
     }
 
@@ -198,7 +209,9 @@ class InstantBookService
 
             $pipeline->approve($ownerId, $app->id, [
                 'unit_id'               => $unit->id,
-                'lease_start_date'      => now()->toDateString(),
+                // The applicant's chosen move-in day (validated: today … +90 days), else today.
+                'lease_start_date'      => ($app->preferred_move_in && $app->preferred_move_in->gte(today()))
+                    ? $app->preferred_move_in->toDateString() : now()->toDateString(),
                 'lease_end_date'        => null,
                 'general_rent'          => (float) $unit->general_rent,
                 'due_date'              => (int) ($unit->monthly_due_day ?: 5),

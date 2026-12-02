@@ -59,7 +59,8 @@ class InstantBookTest extends TestCase
             $t->id(); $t->unsignedBigInteger('property_unit_id'); $t->unsignedBigInteger('user_id')->nullable();
             $t->string('first_name')->nullable(); $t->string('last_name')->nullable(); $t->string('email')->nullable();
             $t->string('contact_number')->nullable(); $t->unsignedTinyInteger('status')->nullable();
-            $t->timestamp('hold_expires_at')->nullable(); $t->softDeletes(); $t->timestamps();
+            $t->timestamp('hold_expires_at')->nullable(); $t->date('preferred_move_in')->nullable();
+            $t->softDeletes(); $t->timestamps();
         });
 
         User::create(['id' => 10, 'first_name' => 'Owner', 'email' => 'owner@example.test', 'role' => USER_ROLE_OWNER]);
@@ -110,6 +111,15 @@ class InstantBookTest extends TestCase
         })->andReturn([]);
 
         $this->assertSame(['booked' => true, 'reason' => null], $this->svc()->attempt($app));
+    }
+
+    public function test_the_applicants_move_in_date_becomes_the_lease_start(): void
+    {
+        $app = $this->apply(['preferred_move_in' => '2027-01-15']);
+        $this->pipeline->shouldReceive('approve')->once()
+            ->withArgs(fn ($o, $id, $terms) => $terms['lease_start_date'] === '2027-01-15')
+            ->andReturn([]);
+        $this->assertTrue($this->svc()->attempt($app)['booked']);
     }
 
     public function test_a_property_not_on_instant_book_is_left_alone_silently(): void

@@ -9,7 +9,7 @@
                 <div class="bk-head">
                     <div>
                         <h1 class="bk-title">{{ __('Bookings & Deposits') }}</h1>
-                        <p class="bk-sub">{{ __('How new tenants book your units — starting with the one deposit rule every unit follows.') }}</p>
+                        <p class="bk-sub">{{ __('Your deposit rule, and how new tenants book your units.') }}</p>
                     </div>
                 </div>
 
@@ -18,8 +18,8 @@
                     <div class="bk-card-head">
                         <span class="bk-ic"><i class="ri-shield-keyhole-line"></i></span>
                         <div>
-                            <h2 class="bk-card-title">{{ __('Deposit policy') }}</h2>
-                            <p class="bk-card-sub">{{ __('One rule for all your units. It is written into every unit, goes on the agreement, and is collected with the first rent on the move-in invoice.') }}</p>
+                            <h2 class="bk-card-title">{{ __('Deposit rule') }}</h2>
+                            <p class="bk-card-sub">{{ __('One deposit rule for all your units. New tenants pay it together with their first rent.') }}</p>
                         </div>
                     </div>
 
@@ -27,99 +27,106 @@
                         <div class="bk-current is-set">
                             <i class="ri-checkbox-circle-fill"></i>
                             <div>
-                                <strong>{{ __('Your policy:') }} {{ $policyLabel }}</strong>
-                                <span>{{ __('Applied to all your units. Unit deposits are set from here, so they can never drift apart. Changing it only affects new tenancies — existing tenants keep the deposit they agreed to.') }}</span>
+                                <strong>{{ $policyLabel }}</strong>
+                                <span>{{ __('Applies to all your units. Current tenants keep the deposit they agreed to.') }}</span>
                             </div>
+                            <button type="button" class="bk-btn bk-btn-ghost bk-btn-sm" onclick="bkShowOptions(this)">{{ __('Change') }}</button>
                         </div>
                     @else
                         <div class="bk-current">
                             <i class="ri-information-line"></i>
                             <div>
-                                <strong>{{ __('No policy set yet — each unit keeps its own deposit for now.') }}</strong>
+                                <strong>{{ __('No deposit rule yet — each unit keeps its own deposit for now.') }}</strong>
                                 @if (count($currentSummary))
-                                    <span>{{ __('Your units today:') }}
-                                        @foreach ($currentSummary as $g)
-                                            <b class="bk-chip">{{ $g['count'] }} × {{ $g['label'] }}</b>
-                                        @endforeach
-                                    </span>
-                                @else
-                                    <span>{{ __('Add units to a property first; the policy will then apply to them automatically.') }}</span>
+                                    <details class="bk-details">
+                                        <summary>{{ __('Show how your units are set today') }}</summary>
+                                        <div class="bk-chips">
+                                            @foreach (array_slice($currentSummary, 0, 8) as $g)
+                                                <b class="bk-chip">{{ number_format($g['count']) }} × {{ $g['label'] }}</b>
+                                            @endforeach
+                                            @if (count($currentSummary) > 8)
+                                                <span class="bk-chip-more">{{ __('+ :n other amounts', ['n' => count($currentSummary) - 8]) }}</span>
+                                            @endif
+                                        </div>
+                                    </details>
                                 @endif
-                                <span>{{ __('Choose one rule below. You will see exactly what changes before anything is saved.') }}</span>
                             </div>
                         </div>
                     @endif
 
                     @php $cur = $policy['policy'] ?? 'one_month'; $val = $policy['value'] ?? null; @endphp
-                    <form id="policyForm" class="bk-options" onsubmit="return false">
+                    <form id="policyForm" class="bk-options" onsubmit="return false" @if ($policy) hidden @endif
+                          data-rent="{{ $exampleRent }}" data-sym="{{ $currencySymbol }}">
                         <label class="bk-opt">
                             <input type="radio" name="policy" value="one_month" @checked($cur === 'one_month')>
                             <span class="bk-opt-body">
-                                <strong>{{ __("One month's rent") }} <em class="bk-rec">{{ __('Most common in Kenya') }}</em></strong>
-                                <span>{{ __('The tenant pays two months up front: the deposit plus the first rent. Scales with each unit\'s rent.') }}</span>
+                                <strong>{{ __("One month's rent") }} <em class="bk-rec">{{ __('Most common') }}</em></strong>
+                                <span class="bk-eg" data-eg="one_month"></span>
                             </span>
                         </label>
                         <label class="bk-opt">
                             <input type="radio" name="policy" value="months" @checked($cur === 'months')>
                             <span class="bk-opt-body">
-                                <strong>{{ __('Several months\' rent') }}</strong>
-                                <span class="bk-inline">
-                                    <input type="number" class="bk-num" data-for="months" min="1" max="12" step="1" value="{{ $cur === 'months' ? (int) $val : 2 }}"> {{ __('months of rent') }}
-                                </span>
+                                <strong class="bk-inline">
+                                    <input type="number" class="bk-num" data-for="months" min="1" max="12" step="1" value="{{ $cur === 'months' ? (int) $val : 2 }}"> {{ __("months' rent") }}
+                                </strong>
+                                <span class="bk-eg" data-eg="months"></span>
                             </span>
                         </label>
                         <label class="bk-opt">
                             <input type="radio" name="policy" value="percentage" @checked($cur === 'percentage')>
                             <span class="bk-opt-body">
-                                <strong>{{ __('A percentage of rent') }}</strong>
-                                <span class="bk-inline">
-                                    <input type="number" class="bk-num" data-for="percentage" min="1" max="1200" step="any" value="{{ $cur === 'percentage' ? $val + 0 : 50 }}"> % {{ __('of each unit\'s rent') }}
-                                </span>
+                                <strong class="bk-inline">
+                                    <input type="number" class="bk-num" data-for="percentage" min="1" max="1200" step="any" value="{{ $cur === 'percentage' ? $val + 0 : 50 }}"> {{ __('% of the rent') }}
+                                </strong>
+                                <span class="bk-eg" data-eg="percentage"></span>
                             </span>
                         </label>
                         <label class="bk-opt">
                             <input type="radio" name="policy" value="fixed" @checked($cur === 'fixed')>
                             <span class="bk-opt-body">
-                                <strong>{{ __('A fixed amount') }}</strong>
-                                <span class="bk-inline">
-                                    {{ getCurrencySymbol() }} <input type="number" class="bk-num bk-num-wide" data-for="fixed" min="1" step="any" value="{{ $cur === 'fixed' ? $val + 0 : '' }}" placeholder="10000">
-                                </span>
-                                <span class="bk-warn-note">{{ __('The same figure for every unit — usually wrong if your units have different rents. Prefer months of rent.') }}</span>
+                                <strong class="bk-inline">
+                                    {{ __('A fixed amount:') }} {{ $currencySymbol }}
+                                    <input type="number" class="bk-num bk-num-wide" data-for="fixed" min="1" step="any" value="{{ $cur === 'fixed' ? $val + 0 : '' }}" placeholder="10000">
+                                </strong>
+                                <span class="bk-eg" data-eg="fixed"></span>
+                                <span class="bk-warn-note">{{ __('The same amount for every unit — best only if your rents are similar.') }}</span>
                             </span>
                         </label>
                         <label class="bk-opt">
                             <input type="radio" name="policy" value="none" @checked($cur === 'none')>
                             <span class="bk-opt-body">
                                 <strong>{{ __('No deposit') }}</strong>
-                                <span>{{ __('Tenants pay only the first rent to move in. The agreement states that no deposit was taken.') }}</span>
+                                <span class="bk-eg" data-eg="none"></span>
                             </span>
                         </label>
 
                         <div class="bk-actions">
                             <button type="button" class="bk-btn bk-btn-primary" id="previewBtn" onclick="bkPreview()">
-                                <i class="ri-eye-line"></i> {{ __('Preview changes') }}
+                                {{ __('Continue') }}
                             </button>
                         </div>
                     </form>
 
                     {{-- Preview (filled by bkPreview) --}}
                     <div class="bk-preview" id="bkPreview" hidden>
-                        <div class="bk-preview-head">
-                            <strong id="bkPrevTitle"></strong>
-                            <span id="bkPrevMeta"></span>
-                        </div>
+                        <p class="bk-preview-sum" id="bkPrevSum"></p>
                         <div class="bk-warn" id="bkPrevMixed" hidden>
                             <i class="ri-error-warning-line"></i>
-                            <span>{{ __('Your units have different rents, so one fixed amount means very different deposits relative to rent. Consider "One month\'s rent" instead.') }}</span>
+                            <span>{{ __('Your units have different rents, so a fixed amount will be a big deposit for some and a small one for others. "One month\'s rent" may suit you better.') }}</span>
                         </div>
-                        <div class="bk-table-wrap">
-                            <table class="bk-table">
-                                <thead>
-                                    <tr><th>{{ __('Unit') }}</th><th>{{ __('Rent') }}</th><th>{{ __('Deposit now') }}</th><th>{{ __('Deposit after') }}</th></tr>
-                                </thead>
-                                <tbody id="bkPrevRows"></tbody>
-                            </table>
-                        </div>
+                        <details class="bk-details" id="bkPrevDetails">
+                            <summary>{{ __('Show unit by unit') }}</summary>
+                            <div class="bk-table-wrap">
+                                <table class="bk-table">
+                                    <thead>
+                                        <tr><th>{{ __('Unit') }}</th><th>{{ __('Rent') }}</th><th>{{ __('Deposit now') }}</th><th>{{ __('New deposit') }}</th></tr>
+                                    </thead>
+                                    <tbody id="bkPrevRows"></tbody>
+                                </table>
+                            </div>
+                            <p class="bk-foot" id="bkPrevCap" hidden></p>
+                        </details>
                         <div class="bk-actions">
                             <button type="button" class="bk-btn bk-btn-primary" onclick="bkSave()">
                                 <i class="ri-check-line"></i> {{ __('Apply to all units') }}
@@ -128,7 +135,7 @@
                                 {{ __('Cancel') }}
                             </button>
                         </div>
-                        <p class="bk-foot">{{ __('Existing tenancies are not changed — only units, and the deposit new tenants will agree to.') }}</p>
+                        <p class="bk-foot">{{ __('Current tenants keep the deposit they agreed to.') }}</p>
                     </div>
                 </section>
 
@@ -138,7 +145,7 @@
                         <span class="bk-ic bk-ic-amber"><i class="ri-flashlight-line"></i></span>
                         <div>
                             <h2 class="bk-card-title">{{ __('Instant booking') }}</h2>
-                            <p class="bk-card-sub">{{ __('Let applicants book without waiting for you: they are approved on the spot, sign the agreement, and pay the deposit + first rent. Payment is what secures the unit — the tenancy starts the moment it is paid.') }}</p>
+                            <p class="bk-card-sub">{{ __('Applicants can book without waiting for you. They are approved straight away, sign the agreement, then pay the deposit and first rent. The unit is theirs once they pay.') }}</p>
                         </div>
                     </div>
 
@@ -150,22 +157,27 @@
                         <span class="is-end">{{ __('Moved in') }}</span>
                     </div>
 
-                    <div class="bk-sub-title">{{ __('Setup checklist') }}</div>
+                    <div class="bk-sub-title">{{ __('Before you switch it on') }}</div>
                     <ul class="bk-checks">
                         @foreach ($readiness['checks'] as $c)
                             <li class="{{ $c['ok'] ? 'is-ok' : ($c['required'] ? 'is-missing' : 'is-optional') }}">
                                 <i class="{{ $c['ok'] ? 'ri-checkbox-circle-fill' : ($c['required'] ? 'ri-close-circle-fill' : 'ri-checkbox-blank-circle-line') }}"></i>
                                 <div>
                                     <strong>{{ $c['label'] }}
-                                        <em>{{ $c['required'] ? __('Required') : __('Recommended') }}</em></strong>
+                                        <em>{{ $c['required'] ? __('Needed') : __('Optional') }}</em></strong>
                                     <span>{{ $c['hint'] }}</span>
                                 </div>
-                                @if (! $c['ok'] && $c['url'])
+                                @if (! $c['ok'] && ($c['inline'] ?? null) === 'mpesa')
+                                    <button type="button" class="bk-btn bk-btn-ghost bk-btn-sm" onclick="csMpesaToggle()">{{ $c['cta'] }}</button>
+                                @elseif (! $c['ok'] && $c['url'])
                                     <a href="{{ $c['url'] }}" class="bk-btn bk-btn-ghost bk-btn-sm">{{ $c['cta'] }}</a>
                                 @elseif (! $c['ok'] && $c['key'] === 'deposit')
-                                    <a href="#depositPolicy" class="bk-btn bk-btn-ghost bk-btn-sm">{{ __('Set policy') }}</a>
+                                    <a href="#depositPolicy" class="bk-btn bk-btn-ghost bk-btn-sm">{{ __('Choose') }}</a>
                                 @endif
                             </li>
+                            @if (! $c['ok'] && ($c['inline'] ?? null) === 'mpesa')
+                                <li class="bk-inline-form">@include('owner.partials.inline-mpesa', ['moreUrl' => $c['url']])</li>
+                            @endif
                         @endforeach
                     </ul>
 
@@ -174,11 +186,11 @@
                         <label class="bk-switch-row">
                             <input type="checkbox" name="screening" value="1" @checked($ibScreening)>
                             <span><strong>{{ __('Screen each instant booking') }}</strong>
-                                <small>{{ __('Uses one screening from your allowance (only charged when a record is found). A poor result waits for your review instead of booking.') }}</small></span>
+                                <small>{{ __('Checks each applicant\'s rental record. A poor result waits for you instead of booking. Uses a screening only when a record is found.') }}</small></span>
                         </label>
                         <div class="bk-inline-radio">
-                            <span>{{ __('First rent on the move-in invoice:') }}</span>
-                            <label><input type="radio" name="first_month" value="prorate" @checked($ibFirstMonth === 'prorate')> {{ __('Pro-rated from the move-in day') }}</label>
+                            <span>{{ __('First month\'s rent:') }}</span>
+                            <label><input type="radio" name="first_month" value="prorate" @checked($ibFirstMonth === 'prorate')> {{ __('Only from the move-in day') }}</label>
                             <label><input type="radio" name="first_month" value="full" @checked($ibFirstMonth === 'full')> {{ __('Full month') }}</label>
                         </div>
                         <button type="button" class="bk-btn bk-btn-ghost bk-btn-sm" onclick="ibSaveOptions()">{{ __('Save options') }}</button>
@@ -188,8 +200,7 @@
                     @if (! $readiness['ready'])
                         <div class="bk-current" style="margin-bottom:10px">
                             <i class="ri-lock-line"></i>
-                            <div><strong>{{ __('Finish the required steps above to turn instant booking on.') }}</strong>
-                                <span>{{ __('If a required step breaks later (e.g. your M-Pesa is switched off), bookings automatically fall back to waiting for your approval and you are told why.') }}</span></div>
+                            <div><strong>{{ __('Finish the steps marked "Needed" to switch it on.') }}</strong></div>
                         </div>
                     @endif
                     <div class="bk-props">
@@ -203,7 +214,7 @@
                             <p class="bk-foot">{{ __('Add a property first.') }}</p>
                         @endforelse
                     </div>
-                    <p class="bk-foot">{{ __('Off by default. Every booking is checked again as it arrives — an applicant is never lost: anything that needs your eyes waits under Tenant Applications with the reason.') }}</p>
+                    <p class="bk-foot">{{ __('If anything needs your attention, the application waits for you under Tenant Applications.') }}</p>
                 </section>
 
             </div>
@@ -231,14 +242,43 @@
 
     function bkEsc(s) { var d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
 
+    // ── Worked examples, from the owner's own most common rent ─────────────
+    var BK_FORM = document.getElementById('policyForm');
+    var BK_RENT = parseFloat(BK_FORM.dataset.rent) || 20000, BK_SYM = BK_FORM.dataset.sym || 'KES';
+    function bkFmt(n) { return BK_SYM + ' ' + Math.round(n).toLocaleString(); }
+    function bkNum(p) { var i = BK_FORM.querySelector('.bk-num[data-for="' + p + '"]'); return i ? parseFloat(i.value) || 0 : 0; }
+    function bkExamples() {
+        var dep = {
+            one_month: BK_RENT,
+            months: BK_RENT * bkNum('months'),
+            percentage: BK_RENT * bkNum('percentage') / 100,
+            fixed: bkNum('fixed'),
+            none: 0
+        };
+        BK_FORM.querySelectorAll('.bk-eg').forEach(function (el) {
+            var d = dep[el.dataset.eg] || 0;
+            el.textContent = d > 0
+                ? @json(__('e.g. rent')) + ' ' + bkFmt(BK_RENT) + ' → ' + @json(__('deposit')) + ' ' + bkFmt(d) + ' · ' + @json(__('pays')) + ' ' + bkFmt(BK_RENT + d) + ' ' + @json(__('to move in'))
+                : @json(__('e.g. rent')) + ' ' + bkFmt(BK_RENT) + ' → ' + @json(__('pays')) + ' ' + bkFmt(BK_RENT) + ' ' + @json(__('to move in'));
+        });
+    }
+    BK_FORM.querySelectorAll('.bk-num').forEach(function (i) { i.addEventListener('input', bkExamples); });
+    bkExamples();
+
+    function bkShowOptions(btn) { BK_FORM.hidden = false; btn.hidden = true; }
+
     function bkPreview() {
         var sel = bkSelected();
         bkPost(BK_URLS.preview, sel).then(function (res) {
             if (!res.status) { toastr.error(res.message); return; }
             var d = res.data;
-            document.getElementById('bkPrevTitle').textContent = d.label;
-            document.getElementById('bkPrevMeta').textContent = d.changed + ' ' + @json(__('of')) + ' ' + d.total + ' ' + @json(__('units change'));
+            document.getElementById('bkPrevSum').innerHTML = '<strong>' + bkEsc(d.label) + '</strong> — '
+                + (d.changed ? bkEsc(d.changed.toLocaleString()) + ' ' + @json(__('of your')) + ' ' + bkEsc(d.total.toLocaleString()) + ' ' + @json(__('units will get a new deposit.'))
+                             : @json(__('your units already match — nothing changes.')));
             document.getElementById('bkPrevMixed').hidden = !(sel.policy === 'fixed' && d.mixed_rents);
+            var cap = document.getElementById('bkPrevCap');
+            cap.hidden = d.shown >= d.total;
+            cap.textContent = @json(__('Showing')) + ' ' + d.shown + ' ' + @json(__('of')) + ' ' + d.total.toLocaleString() + ' ' + @json(__('units (changes first).'));
             var rows = d.units.map(function (u) {
                 return '<tr class="' + (u.changed ? 'is-changed' : '') + '"><td>' + bkEsc(u.unit) + '<small>' + bkEsc(u.property) + '</small></td><td>' + bkEsc(u.rent_fmt) + '</td><td>' + bkEsc(u.before_fmt) + '</td><td><strong>' + bkEsc(u.after_fmt) + '</strong></td></tr>';
             }).join('');
@@ -251,8 +291,8 @@
 
     function bkSave() {
         csConfirm({
-            title: @json(__('Apply this deposit policy?')),
-            message: @json(__('Every unit takes this deposit rule, and unit deposit fields become read-only (set from here). Existing tenancies keep the deposit they agreed to.')),
+            title: @json(__('Apply this deposit rule?')),
+            message: @json(__('All your units will use this deposit. Current tenants keep the deposit they agreed to.')),
             confirmText: @json(__('Apply to all units'))
         }).then(function (ok) {
             if (!ok) return;
@@ -340,6 +380,15 @@
 .bk-table td small { display: block; color: #9ca3af; font-size: 11px; }
 .bk-table tr.is-changed td { background: #FFFBEB; }
 .bk-foot { font-size: 11.5px; color: #9ca3af; margin: 8px 0 0; }
+.bk-current .bk-btn { margin-left: auto; align-self: center; }
+.bk-details { margin-top: 4px; }
+.bk-details summary { cursor: pointer; font-size: 12px; font-weight: 600; color: #185FA5; list-style: revert; }
+.bk-chips { margin-top: 6px; }
+.bk-chip-more { font-size: 11.5px; color: #8A5A12; }
+.bk-eg { font-size: 12px; color: #0F6E56; }
+.bk-preview-sum { font-size: 13px; color: #374151; margin: 0 0 10px; }
+.bk-inline-form { list-style: none; border: none !important; padding: 0 !important; background: none !important; }
+.bk-inline-form .cs-mpesa { margin: 0 0 4px 0; }
 .bk-ic-amber { color: #B45309; background: #FEF3E2; }
 .bk-flow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0 0 14px; font-size: 12px; }
 .bk-flow span { padding: 3px 10px; border-radius: 99px; background: #F3F4F6; color: #374151; font-weight: 600; }

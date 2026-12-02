@@ -37,7 +37,9 @@ class BookingSettingsController extends Controller
             'pageTitle'      => __('Bookings & Deposits'),
             'policy'         => $policy,
             'policyLabel'    => $policy ? $this->policies->label($policy['policy'], $policy['value']) : null,
-            'currentSummary' => $this->policies->currentSummary($ownerId),
+            'currentSummary' => $policy ? [] : $this->policies->currentSummary($ownerId),
+            'exampleRent'    => $this->policies->exampleRent($ownerId),
+            'currencySymbol' => trim((string) getCurrencySymbol()) ?: 'KES',
             'readiness'      => $this->instant->readiness($ownerId),
             'properties'     => $properties,
             'ibScreening'    => (bool) optional($owner)->instant_book_screening,
@@ -92,7 +94,7 @@ class BookingSettingsController extends Controller
         try {
             $count = $this->policies->apply((int) auth()->id(), (string) $request->input('policy'), $request->input('value'));
             $p = $this->policies->forOwner((int) auth()->id());
-            return $this->success(['units' => $count], __('Deposit policy saved — :label, applied to :n units.', [
+            return $this->success(['units' => $count], __('Deposit rule saved — :label, for all :n units.', [
                 'label' => $this->policies->label($p['policy'], $p['value']), 'n' => $count,
             ]));
         } catch (\InvalidArgumentException $e) {

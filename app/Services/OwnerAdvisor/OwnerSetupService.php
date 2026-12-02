@@ -53,9 +53,16 @@ class OwnerSetupService
                 $payoutStep['inline'] = 'mpesa';
             }
 
+            // Deposit rule — part of every move-in (deposit + first rent), so it's a core step. Choosing
+            // "No deposit" also completes it: what matters is that the owner decided.
+            $depositStep = $this->step('deposit', __('Choose your deposit rule'),
+                app(\App\Services\DepositPolicyService::class)->isSet($userId), __('Set it here'), $this->url('owner.booking.index'));
+            $depositStep['inline'] = 'deposit';
+
             $steps = [
                 $this->step('property', __('Add your first property'), $hasProperty, __('Add property'), $this->url('owner.property.allProperty')),
                 $this->step('units', __('Add units to your property'), $hasUnit, __('Add units'), $this->url('owner.property.allUnit')),
+                $depositStep,
                 $this->step('tenant', __('Add your first tenant'), $hasTenant, __('Add tenant'), $this->url('owner.tenant.index')),
                 $payoutStep,
                 // Recurring turns on automatically with the first tenant, so this ticks itself — kept
@@ -70,7 +77,7 @@ class OwnerSetupService
         // The checklist auto-hides once the CORE setup is done (property → units → tenant →
         // recurring). SMS is a promoted bonus step shown during setup, but it never blocks
         // completion — ongoing SMS adoption is the Upgrade Advisor's job, not a permanent nag.
-        $coreKeys  = ['property', 'units', 'tenant', 'getpaid', 'recurring'];
+        $coreKeys  = ['property', 'units', 'deposit', 'tenant', 'getpaid', 'recurring'];
         $coreSteps = array_filter($steps, fn ($s) => in_array($s['key'], $coreKeys, true));
         $coreDone  = count(array_filter($coreSteps, fn ($s) => $s['done']));
 

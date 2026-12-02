@@ -74,7 +74,7 @@ class DepositPolicyService
     public function normalise(string $policy, $value): array
     {
         if (! in_array($policy, self::POLICIES, true)) {
-            throw new \InvalidArgumentException(__('Choose a deposit policy.'));
+            throw new \InvalidArgumentException(__('Choose a deposit rule.'));
         }
         $v = is_numeric($value) ? round((float) $value, 2) : null;
         switch ($policy) {
@@ -138,6 +138,26 @@ class DepositPolicyService
         return __('Fixed :amount', ['amount' => $this->money($amount)]);
     }
 
+    /**
+     * A rent to use in the owner-facing worked examples: their most common unit rent, so the
+     * example reads like their own building. Falls back to 20,000 when they have no rents yet.
+     */
+    public function exampleRent(int $ownerUserId): float
+    {
+        try {
+            $rent = PropertyUnit::query()
+                ->whereIn('property_id', Property::where('owner_user_id', $ownerUserId)->select('id'))
+                ->where('general_rent', '>', 0)
+                ->select('general_rent', DB::raw('COUNT(*) as n'))
+                ->groupBy('general_rent')
+                ->orderByDesc('n')->orderBy('general_rent')
+                ->value('general_rent');
+            return $rent ? (float) $rent : 20000.0;
+        } catch (\Throwable $e) {
+            return 20000.0;
+        }
+    }
+
     /** The owner's units (not soft-deleted) with the fields the summary/preview need. */
     private function ownerUnits(int $ownerUserId)
     {
@@ -148,13 +168,18 @@ class DepositPolicyService
             ->get(['id', 'property_id', 'unit_name', 'general_rent', 'security_deposit_type', 'security_deposit']);
     }
 
-    /** What the units carry today, grouped by rule. @return array<int, array{label:string, count:int}> */
+    /** What the units carry today, grouped by rule (SQL-grouped — fine at thousands of units). @return array<int, array{label:string, count:int}> */
     public function currentSummary(int $ownerUserId): array
     {
         $groups = [];
-        foreach ($this->ownerUnits($ownerUserId) as $u) {
-            $label = $this->unitLabel((int) $u->security_deposit_type, (float) $u->security_deposit);
-            $groups[$label] = ($groups[$label] ?? 0) + 1;
+        $rows = PropertyUnit::query()
+            ->whereIn('property_id', Property::where('owner_user_id', $ownerUserId)->select('id'))
+            ->select('security_deposit_type', 'security_deposit', DB::raw('COUNT(*) as n'))
+            ->groupBy('security_deposit_type', 'security_deposit')
+            ->get();
+        foreach ($rows as $r) {
+            $label = $this->unitLabel((int) $r->security_deposit_type, (float) $r->security_deposit);
+            $groups[$label] = ($groups[$label] ?? 0) + (int) $r->n;
         }
         arsort($groups);
         $out = [];
@@ -164,30 +189,50 @@ class DepositPolicyService
         return $out;
     }
 
+    /** Most unit rows a preview returns — counts always cover every unit; the list is for a glance. */
+    public const PREVIEW_ROW_CAP = 100;
+
     /**
-     * What saving this policy would change, unit by unit (resolved KES amounts against each unit's rent).
+     * What saving this policy would change (resolved KES amounts against each unit's rent). Counts
+     * cover ALL units; `units` lists at most PREVIEW_ROW_CAP rows, changed ones first, so an owner with
+     * thousands of units gets a quick answer instead of a wall of rows.
      *
-     * @return array{total:int, changed:int, mixed_rents:bool, units:array<int, array{unit:string, property:string, rent:float, before:float, after:float}>}
+     * @return array{total:int, changed:int, overwrites:int, mixed_rents:bool, shown:int, units:array<int, array>}
      */
     public function preview(int $ownerUserId, string $policy, ?float $value): array
     {
         [$type, $amount] = $this->unitTerms($policy, $value);
-        $rows = [];
+        $changedRows = [];
+        $sameRows = [];
+        $total = 0;
         $changed = 0;
+        $overwrites = 0; // units that HAD a deposit that would now differ — the ones worth confirming
         $rents = [];
         foreach ($this->ownerUnits($ownerUserId) as $u) {
+            $total++;
             $rent   = (float) $u->general_rent;
             $before = $this->resolve((int) $u->security_deposit_type, (float) $u->security_deposit, $rent);
             $after  = $this->resolve($type, $amount, $rent);
             $diff   = abs($before - $after) >= 0.01;
-            $changed += $diff ? 1 : 0;
+            $changed    += $diff ? 1 : 0;
+            $overwrites += ($diff && $before > 0) ? 1 : 0;
             $rents[(string) $rent] = true;
-            $rows[] = [
+            $row = [
                 'unit' => $u->unit_name ?: ('#' . $u->id), 'property' => (string) optional($u->property)->name,
                 'rent' => $rent, 'before' => $before, 'after' => $after, 'changed' => $diff,
             ];
+            if ($diff && count($changedRows) < self::PREVIEW_ROW_CAP) {
+                $changedRows[] = $row;
+            } elseif (! $diff && count($sameRows) < self::PREVIEW_ROW_CAP) {
+                $sameRows[] = $row;
+            }
         }
-        return ['total' => count($rows), 'changed' => $changed, 'mixed_rents' => count($rents) > 1, 'units' => $rows];
+        $rows = array_slice(array_merge($changedRows, $sameRows), 0, self::PREVIEW_ROW_CAP);
+
+        return [
+            'total' => $total, 'changed' => $changed, 'overwrites' => $overwrites,
+            'mixed_rents' => count($rents) > 1, 'shown' => count($rows), 'units' => $rows,
+        ];
     }
 
     private function resolve(int $type, float $amount, float $rent): float

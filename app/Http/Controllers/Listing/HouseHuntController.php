@@ -260,6 +260,7 @@ class HouseHuntController extends Controller
                 'permanent_state_id'   => $request->permanent_state_id,
                 'permanent_city_id'    => $request->permanent_city_id,
                 'permanent_zip_code'   => $request->permanent_zip_code,
+                'preferred_move_in'    => $request->preferred_move_in ?: null,
             ]);
 
             DB::commit();

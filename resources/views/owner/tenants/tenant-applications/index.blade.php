@@ -455,6 +455,13 @@ select.ta-form-control {
                                     </div>
                                     @endif
 
+                                    @if($app->preferred_move_in)
+                                    <div class="ta-info-row">
+                                        <span class="ta-info-label">{{ __('Wants to move in') }}</span>
+                                        <span class="ta-info-value" style="font-weight:600">{{ $app->preferred_move_in->format('d M Y') }}</span>
+                                    </div>
+                                    @endif
+
                                     <div class="ta-section-label" style="margin-top:12px">{{ __('Property & Unit') }}</div>
                                     <div class="ta-info-row">
                                         <span class="ta-info-label">{{ __('Property') }}</span>
@@ -839,6 +846,7 @@ select.ta-form-control {
                                                                name="lease_start_date"
                                                                autocomplete="off"
                                                                placeholder="dd-mm-yyyy"
+                                                               value="{{ $app->preferred_move_in ? $app->preferred_move_in->format('d-m-Y') : '' }}"
                                                                required>
                                                         <i class="ri-calendar-2-line" style="position:absolute;right:10px;top:50%;transform:translateY(-50%);color:var(--gray-400);pointer-events:none"></i>
                                                     </div>
@@ -901,8 +909,8 @@ select.ta-form-control {
                                             <div class="ta-optional-section {{ (float) ($unit?->security_deposit ?? 0) > 0 ? 'open' : '' }}" id="optionals_{{ $app->id }}">
                                                 @if($depositPolicyLabel)
                                                 <div class="ta-muted" style="font-size:12.5px;margin-bottom:10px">
-                                                    {{ __('Pre-filled from your deposit policy (:label). Changing it here applies to this tenancy only.', ['label' => $depositPolicyLabel]) }}
-                                                    <a href="{{ route('owner.booking.index') }}#depositPolicy" style="text-decoration:underline">{{ __('Deposit policy') }}</a>
+                                                    {{ __('From your deposit rule (:label). You can change it here for this tenant only.', ['label' => $depositPolicyLabel]) }}
+                                                    <a href="{{ route('owner.booking.index') }}#depositPolicy" style="text-decoration:underline">{{ __('Deposit rule') }}</a>
                                                 </div>
                                                 @elseif($agreementsAvailable)
                                                 <div class="ta-muted" style="font-size:12.5px;margin-bottom:10px">

@@ -25,6 +25,7 @@ class HouseHuntApplication extends Model
         'permanent_state_id',
         'permanent_city_id',
         'permanent_zip_code',
+        'preferred_move_in',
         'status',
     ];
 
@@ -98,5 +99,6 @@ class HouseHuntApplication extends Model
         'approved_at' => 'datetime',
         'hold_expires_at' => 'datetime',
         'paid_at' => 'datetime',
+        'preferred_move_in' => 'date',
     ];
 }
