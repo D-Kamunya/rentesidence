@@ -112,6 +112,45 @@ class InvoiceRecurringService
     }
 
     /**
+     * The first rent period a tenancy may be billed for: this month, or the lease-start month when
+     * the lease starts in a LATER month. A tenancy is never billed for a month before its lease.
+     */
+    public function firstBillablePeriod($tenant): Carbon
+    {
+        $period = now()->startOfMonth();
+        $lease  = $this->leaseStart($tenant);
+        return ($lease && $lease->copy()->startOfMonth()->gt($period)) ? $lease->copy()->startOfMonth() : $period;
+    }
+
+    /**
+     * True when the lease hasn't begun for the purposes of the recurring run: for monthly rent, the
+     * lease starts in a later month; for yearly/custom, the lease date is still in the future. No
+     * lease date → false (bill as before).
+     */
+    public function leaseNotStarted($tenant, int $recurringType): bool
+    {
+        $lease = $this->leaseStart($tenant);
+        if (!$lease) {
+            return false;
+        }
+        return $recurringType === INVOICE_RECURRING_TYPE_MONTHLY
+            ? $lease->copy()->startOfMonth()->gt(now()->startOfMonth())
+            : $lease->copy()->startOfDay()->gt(now()->startOfDay());
+    }
+
+    private function leaseStart($tenant): ?Carbon
+    {
+        if (empty($tenant->lease_start_date)) {
+            return null;
+        }
+        try {
+            return Carbon::parse($tenant->lease_start_date);
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    /**
      * Pro-rated rent for a mid-period move-in: monthly_rent ÷ days_in_that_month × days_remaining,
      * counting the move-in day itself as chargeable. E.g. 30,000 rent, move-in on the 20th of a
      * 30-day month → 11 days → 30000/30×11 = 11,000.
@@ -144,7 +183,8 @@ class InvoiceRecurringService
             return null;
         }
 
-        $period    = now()->startOfMonth();
+        // The lease-start month when the lease begins in a later month — never bill before the lease.
+        $period    = $this->firstBillablePeriod($tenant);
         $isMonthly = (int) $setting->recurring_type === INVOICE_RECURRING_TYPE_MONTHLY;
         $fullAmount = (float) $setting->amount;
 
@@ -213,7 +253,8 @@ class InvoiceRecurringService
             return ['ok' => true, 'message' => __('No move-in invoice created. Rent will bill on the next cycle.'), 'invoice_id' => null];
         }
 
-        $period = now()->startOfMonth();
+        // Must match firstInvoiceContext (what the owner was shown) and the cron's lease guard.
+        $period = $this->firstBillablePeriod($tenant);
 
         try {
             if ($mode === 'skip') {

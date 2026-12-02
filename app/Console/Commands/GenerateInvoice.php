@@ -78,6 +78,11 @@ class GenerateInvoice extends Command
             }
 
             $tenant = Tenant::where('unit_id', $invoiceRecurring->property_unit_id)->where('status', TENANT_STATUS_ACTIVE)->first();
+            // Never bill before the lease begins (e.g. activated today, lease starts next month).
+            if (!is_null($tenant) && $recurringService->leaseNotStarted($tenant, (int) $invoiceRecurring->recurring_type)) {
+                echo "Skipped (lease not started) \n";
+                continue;
+            }
             if (!is_null($tenant)) {
                 if ($invoiceRecurring->recurring_type == INVOICE_RECURRING_TYPE_MONTHLY) {
                     // Idempotency by billing_period (first-of-month) — unambiguous and year-safe,
