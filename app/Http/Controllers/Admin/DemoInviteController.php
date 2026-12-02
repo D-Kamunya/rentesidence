@@ -11,7 +11,8 @@ class DemoInviteController extends Controller
     public function index()
     {
         $invites = DemoInvite::with('creator')->latest()->paginate(25);
-        return view('admin.demo-invites.index', compact('invites'));
+        $pageTitle = __('Demo Links');
+        return view('admin.demo-invites.index', compact('invites', 'pageTitle'));
     }
 
     public function store(Request $request)
