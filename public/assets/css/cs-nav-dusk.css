@@ -190,6 +190,9 @@
 }
 /* Theme paints a tinted square behind icons inside .mm-active .active — drop it on dusk. */
 .vertical-menu .mm-active .active i { background-color: transparent; }
+/* Sub-menu item icons follow the label colour (dim → white on hover → amber when active). The
+   theme otherwise paints the ACTIVE row's icon its primary blue, which clashes with the dusk amber. */
+.vertical-menu #sidebar-menu ul li ul.sub-menu li a i { color: inherit !important; background: transparent !important; }
 
 /* Knowledge-base highlight (shared _kb-nav-style) — keep it the standout blue card, but as a
    rounded pill that fits the dusk layout instead of the flush-left tab. */
