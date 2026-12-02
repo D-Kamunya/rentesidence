@@ -50,6 +50,7 @@ Route::group(['middleware' => ['isFrontend']], function () {
 // Guided-demo sandbox — public, tokenless entry into the read-only demo owner (DemoReadonly
 // guard enforces read-only once in; the guided tour auto-runs). Throttled to blunt abuse.
 Route::get('demo', [\App\Http\Controllers\DemoController::class, 'enter'])->name('demo.enter')->middleware('throttle:30,1');
+Route::get('demo/i/{token}', [\App\Http\Controllers\DemoController::class, 'enterInvite'])->name('demo.invite')->middleware('throttle:30,1');
 Route::get('demo/exit', [\App\Http\Controllers\DemoController::class, 'exit'])->name('demo.exit');
 // Engagement beacon — the guided tour pings this at ~80% viewed; records demo_viewed on the lead
 // the share link carried. GET (passes the read-only guard); writes only to the affiliate's lead.

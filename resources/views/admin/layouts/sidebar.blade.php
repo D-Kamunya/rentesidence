@@ -171,6 +171,12 @@
                                 <span>{{ __('Demo Prep') }}</span>
                             </a>
                         </li>
+                        <li>
+                            <a class="{{ @$navOwnerAddMMShowClass }}" href="{{ route('admin.demo_invites.index') }}">
+                                <i class="fa fa-link" aria-hidden="true"></i>
+                                <span>{{ __('Demo Links') }}</span>
+                            </a>
+                        </li>
                     </ul>
                 </li>
                 <li>
