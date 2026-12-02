@@ -899,7 +899,12 @@ select.ta-form-control {
 
                                             {{-- Open when the unit already carries a deposit, so the owner SEES what goes on the invoice. --}}
                                             <div class="ta-optional-section {{ (float) ($unit?->security_deposit ?? 0) > 0 ? 'open' : '' }}" id="optionals_{{ $app->id }}">
-                                                @if($agreementsAvailable)
+                                                @if($depositPolicyLabel)
+                                                <div class="ta-muted" style="font-size:12.5px;margin-bottom:10px">
+                                                    {{ __('Pre-filled from your deposit policy (:label). Changing it here applies to this tenancy only.', ['label' => $depositPolicyLabel]) }}
+                                                    <a href="{{ route('owner.booking.index') }}#depositPolicy" style="text-decoration:underline">{{ __('Deposit policy') }}</a>
+                                                </div>
+                                                @elseif($agreementsAvailable)
                                                 <div class="ta-muted" style="font-size:12.5px;margin-bottom:10px">
                                                     {{ __('The deposit is written into the agreement. Set it here so the tenant signs the right figure — left blank, the agreement states that no deposit was agreed at signing.') }}
                                                 </div>

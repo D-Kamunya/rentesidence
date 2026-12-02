@@ -46,6 +46,8 @@ class TenantApplicationController extends Controller
             'agreementsAvailable' => $agreementsAvailable,
             'templates'           => $templates,
             'holdDays'            => $this->service->holdDays(),
+            'depositPolicyLabel'  => ($dp = app(\App\Services\DepositPolicyService::class)->forOwner((int) $ownerId))
+                ? app(\App\Services\DepositPolicyService::class)->label($dp['policy'], $dp['value']) : null,
             // Its OWN active vars so it doesn't share Tenant History's (which lit both links up).
             'subNavTenantApplicationMMActiveClass' => 'mm-active',
             'subNavTenantApplicationActiveClass'   => 'active',

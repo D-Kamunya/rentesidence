@@ -108,6 +108,10 @@
                             <a href="{{ route('owner.tenant.applications.index') }}"
                                 class="{{ @$subNavTenantApplicationActiveClass }}">{{ __('Tenant Applications') }}@include('partials.nav-count', ['n' => $navBadges['applications'] ?? 0])</a>
                         </li>
+                        <li class="{{ @$subNavBookingMMActiveClass }}">
+                            <a href="{{ route('owner.booking.index') }}"
+                                class="{{ @$subNavBookingActiveClass }}">{{ __('Bookings & Deposits') }}</a>
+                        </li>
                         <li class="{{ @$subNavDepositMMActiveClass }}">
                             <a href="{{ route('owner.deposit.index') }}"
                                 class="{{ @$subNavDepositActiveClass }}">{{ __('Deposits Held') }}@include('partials.nav-count', ['n' => $navBadges['deposits_due'] ?? 0])</a>
