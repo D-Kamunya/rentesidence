@@ -116,6 +116,10 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['auth', 'a
     Route::get('/demo-prep/sections/{id}/edit', [DemoPrepController::class, 'edit'])->name('demo_prep.sections.edit');
     Route::put('/demo-prep/sections/{id}', [DemoPrepController::class, 'update'])->name('demo_prep.sections.update');
     Route::delete('/demo-prep/sections/{id}', [DemoPrepController::class, 'destroy'])->name('demo_prep.sections.destroy');
+    // Admin-issued tracked demo links
+    Route::get('/demo-invites', [\App\Http\Controllers\Admin\DemoInviteController::class, 'index'])->name('demo_invites.index');
+    Route::post('/demo-invites', [\App\Http\Controllers\Admin\DemoInviteController::class, 'store'])->name('demo_invites.store');
+    Route::delete('/demo-invites/{id}', [\App\Http\Controllers\Admin\DemoInviteController::class, 'destroy'])->name('demo_invites.destroy');
     // Suggestions CRUD
     Route::get('/suggestions', [AdminLeadSuggestionController::class, 'index'])->name('suggestions.index');
     Route::get('/suggestions/lead/{lead}', [AdminLeadSuggestionController::class, 'lead'])->name('suggestions.lead');

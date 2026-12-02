@@ -23,7 +23,59 @@ class DemoController extends Controller
             return redirect()->route('login')->with('error', __('The demo is not available right now.'));
         }
 
+        return $this->startSession($request, $ownerId);
+    }
+
+    /**
+     * Admin-issued tracked link (/demo/i/{token}). Same sandbox, but the open is recorded against
+     * the named invite and the issuing admin is pinged. Link-preview bots (WhatsApp, Slack, etc.)
+     * are served a stub so unfurling the link doesn't fake an "opened".
+     */
+    public function enterInvite(Request $request, string $token)
+    {
+        $invite = \App\Models\DemoInvite::where('token', $token)->first();
+        if (! $invite) {
+            return redirect()->route('demo.enter');
+        }
+        if (preg_match('/bot|crawl|spider|preview|facebookexternalhit|whatsapp|slack|telegram|curl|wget/i', (string) $request->userAgent())) {
+            return response('<!doctype html><title>'.e(config('app.name')).' demo</title>', 200);
+        }
+
+        $ownerId = (int) getOption('demo_sandbox_owner_user_id');
+        if (! $ownerId || ! User::where('id', $ownerId)->exists()) {
+            return redirect()->route('login')->with('error', __('The demo is not available right now.'));
+        }
+
+        $first = ! $invite->opened_at;
+        $invite->forceFill([
+            'opened_at'      => $invite->opened_at ?: now(),
+            'last_opened_at' => now(),
+            'open_count'     => $invite->open_count + 1,
+        ])->save();
+
+        $response = $this->startSession($request, $ownerId);
+        $request->session()->put('demo_invite', $invite->id);
+        $request->session()->forget('demo_viewed_logged');
+
+        if ($first) {
+            $this->notifyInviteOwner($invite, __('Demo opened: :name', ['name' => $invite->name]),
+                __(':name just opened the demo link you sent.', ['name' => $invite->name]));
+            \App\Jobs\Mail\SendDemoInviteEventMail::dispatch($invite->id, 'opened');
+        }
+
+        return $response;
+    }
+
+    private function notifyInviteOwner(\App\Models\DemoInvite $invite, string $title, string $body): void
+    {
+        // Sender must be a real user (bell inner-joins sender_id) — the receiving admin themselves.
+        addNotification($title, $body, route('admin.demo_invites.index'), null, (int) $invite->created_by, (int) $invite->created_by);
+    }
+
+    private function startSession(Request $request, int $ownerId)
+    {
         Auth::loginUsingId($ownerId);
+        $request->session()->forget('demo_invite');
         $request->session()->put('demo_mode', true);
         $request->session()->put('demo_autostart_tour', true);
 
@@ -48,6 +100,20 @@ class DemoController extends Controller
     public function viewed(Request $request)
     {
         if (! $request->session()->get('demo_mode') || $request->session()->get('demo_viewed_logged')) {
+            return response()->noContent();
+        }
+
+        if ($inviteId = (int) $request->session()->get('demo_invite')) {
+            $invite = \App\Models\DemoInvite::find($inviteId);
+            if ($invite) {
+                if (! $invite->completed_at) {
+                    $invite->forceFill(['completed_at' => now()])->save();
+                    $this->notifyInviteOwner($invite, __('Demo watched: :name', ['name' => $invite->name]),
+                        __(':name went through the demo — follow up while interest is high.', ['name' => $invite->name]));
+                    \App\Jobs\Mail\SendDemoInviteEventMail::dispatch($invite->id, 'watched');
+                }
+                $request->session()->put('demo_viewed_logged', true);
+            }
             return response()->noContent();
         }
 
@@ -89,7 +155,7 @@ class DemoController extends Controller
 
     public function exit(Request $request)
     {
-        $request->session()->forget(['demo_mode', 'demo_autostart_tour', 'demo_ref', 'demo_lead']);
+        $request->session()->forget(['demo_mode', 'demo_autostart_tour', 'demo_ref', 'demo_lead', 'demo_invite']);
         Auth::logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();
