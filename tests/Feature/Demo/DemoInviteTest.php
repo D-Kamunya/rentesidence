@@ -19,6 +19,7 @@ class DemoInviteTest extends TestCase
         DB::purge('demo_invite_sqlite');
         DB::setDefaultConnection('demo_invite_sqlite');
         (require base_path('database/migrations/2026_12_02_000001_create_demo_invites_table.php'))->up();
+        (require base_path('database/migrations/2026_12_02_000002_add_revoked_and_expiry_to_demo_invites.php'))->up();
     }
 
     public function test_issue_creates_unique_unguessable_tokens_and_status_progresses(): void
@@ -36,5 +37,25 @@ class DemoInviteTest extends TestCase
         $a->forceFill(['completed_at' => now()])->save();
         $this->assertSame('watched', $a->fresh()->status());
         $this->assertStringContainsString('/demo/i/' . $a->token, $a->url());
+    }
+
+    public function test_revoked_and_expired_links_are_inactive_and_restore_reactivates(): void
+    {
+        $a = DemoInvite::issue(['name' => 'Acme'], 1);
+        $this->assertTrue($a->isActive());
+
+        $a->forceFill(['revoked_at' => now()])->save();
+        $this->assertFalse($a->fresh()->isActive());
+        $this->assertSame('revoked', $a->fresh()->status());
+
+        $a->forceFill(['revoked_at' => null])->save();
+        $this->assertTrue($a->fresh()->isActive());
+
+        $a->forceFill(['expires_at' => now()->subMinute()])->save();
+        $this->assertFalse($a->fresh()->isActive());
+        $this->assertSame('expired', $a->fresh()->status());
+
+        $a->forceFill(['expires_at' => now()->addDay()])->save();
+        $this->assertTrue($a->fresh()->isActive());
     }
 }
