@@ -18,7 +18,11 @@ prospect instead of an affiliate lead.
 3. Tour passes ~80% → beacon `GET /demo/viewed` → if session has `demo_invite`, sets `completed_at`
    once + bell + `SendDemoInviteEventMail('watched')`. (Invite sessions never touch the
    affiliate-lead path.)
-4. Table status: **Not opened → Opened → Watched**. Deleting a row kills the link.
+4. Table status: **Not opened → Opened → Watched**, plus **Revoked** / **Expired**.
+5. **Revoke** (soft; keeps the history, **Restore** undoes it) and an optional **Valid for N days**
+   expiry. Unknown, revoked and expired tokens get a 410 "link no longer active" page
+   (`demo.invite-inactive`) — never the open demo. The check runs when a link is OPENED, so a
+   visitor already mid-demo is not kicked out (revisit in the demo-deepening sitting).
 
 ## Gotchas
 - **Preview** button = bare `/demo` (untracked); it signs the admin into the demo owner in that
