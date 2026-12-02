@@ -17,6 +17,8 @@ class DemoInvite extends Model
         'opened_at'      => 'datetime',
         'last_opened_at' => 'datetime',
         'completed_at'   => 'datetime',
+        'revoked_at'     => 'datetime',
+        'expires_at'     => 'datetime',
     ];
 
     public static function issue(array $data, int $adminId): self
@@ -34,8 +36,20 @@ class DemoInvite extends Model
         return route('demo.invite', $this->token);
     }
 
+    /** Usable link = not revoked and not past its (optional) expiry. */
+    public function isActive(): bool
+    {
+        return ! $this->revoked_at && (! $this->expires_at || $this->expires_at->isFuture());
+    }
+
     public function status(): string
     {
+        if ($this->revoked_at) {
+            return 'revoked';
+        }
+        if ($this->expires_at && $this->expires_at->isPast()) {
+            return 'expired';
+        }
         return $this->completed_at ? 'watched' : ($this->opened_at ? 'opened' : 'sent');
     }
 }

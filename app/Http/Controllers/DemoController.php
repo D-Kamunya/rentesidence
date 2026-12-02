@@ -34,8 +34,11 @@ class DemoController extends Controller
     public function enterInvite(Request $request, string $token)
     {
         $invite = \App\Models\DemoInvite::where('token', $token)->first();
-        if (! $invite) {
-            return redirect()->route('demo.enter');
+        // Unknown, revoked or expired → a dead-end page, NOT the open demo (a "deleted" link must
+        // genuinely stop working). Revoke is evaluated on each link open, so a visitor already
+        // mid-demo is not kicked out.
+        if (! $invite || ! $invite->isActive()) {
+            return response()->view('demo.invite-inactive', [], 410);
         }
         if (preg_match('/bot|crawl|spider|preview|facebookexternalhit|whatsapp|slack|telegram|curl|wget/i', (string) $request->userAgent())) {
             return response('<!doctype html><title>'.e(config('app.name')).' demo</title>', 200);

@@ -23,7 +23,7 @@
           .di-table th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:#9aa2ad;font-weight:600;padding:12px 16px;border-bottom:1px solid #eee;background:#fafafa;}
           .di-table td{padding:13px 16px;border-bottom:1px solid #f3f0ea;font-size:13.5px;color:#333;vertical-align:middle;}
           .di-pill{display:inline-block;font-size:11px;font-weight:650;padding:3px 10px;border-radius:999px;}
-          .di-pill--sent{background:#f3f4f6;color:#6b7280;} .di-pill--opened{background:#FEF3E7;color:#B45309;} .di-pill--watched{background:#E1F5EE;color:#0F6E56;}
+          .di-pill--sent{background:#f3f4f6;color:#6b7280;} .di-pill--opened{background:#FEF3E7;color:#B45309;} .di-pill--watched{background:#E1F5EE;color:#0F6E56;} .di-pill--revoked{background:#FBE9E7;color:#B42318;} .di-pill--expired{background:#f3f4f6;color:#6b7280;}
           .di-muted{font-size:11.5px;color:#9aa2ad;}
           .di-empty{padding:30px;text-align:center;color:#9aa2ad;font-size:13.5px;}
         </style>
@@ -53,6 +53,7 @@
               <div><label>{{ __('Prospect name / company') }} *</label><input name="name" value="{{ old('name') }}" required maxlength="255"></div>
               <div><label>{{ __('Email') }}</label><input type="email" name="email" value="{{ old('email') }}"></div>
               <div><label>{{ __('Phone') }}</label><input name="phone" value="{{ old('phone') }}"></div>
+              <div><label>{{ __('Valid for (days)') }}</label><input type="number" name="valid_days" min="1" max="365" value="{{ old('valid_days') }}" placeholder="{{ __('No expiry') }}"></div>
               <div><label>{{ __('Note (private)') }}</label><input name="note" value="{{ old('note') }}" maxlength="500"></div>
             </div>
             <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
@@ -80,18 +81,26 @@
                       <div class="di-muted">{{ collect([$i->email, $i->phone])->filter()->implode(' · ') }}</div>
                       @if ($i->note)<div class="di-muted">{{ $i->note }}</div>@endif
                     </td>
-                    <td><span class="di-pill di-pill--{{ $i->status() }}">{{ ['sent' => __('Not opened'), 'opened' => __('Opened'), 'watched' => __('Watched')][$i->status()] }}</span>
-                      @if ($i->completed_at)<div class="di-muted">{{ $i->completed_at->diffForHumans() }}</div>@endif</td>
+                    <td><span class="di-pill di-pill--{{ $i->status() }}">{{ ['sent' => __('Not opened'), 'opened' => __('Opened'), 'watched' => __('Watched'), 'revoked' => __('Revoked'), 'expired' => __('Expired')][$i->status()] }}</span>
+                      @if ($i->completed_at)<div class="di-muted">{{ $i->completed_at->diffForHumans() }}</div>@endif
+                      @if ($i->expires_at && $i->isActive())<div class="di-muted">{{ __('Expires') }} {{ $i->expires_at->format('M j') }}</div>@endif</td>
                     <td>{{ $i->open_count }}</td>
                     <td>{{ $i->opened_at?->format('M j, H:i') ?? '—' }}</td>
                     <td>{{ $i->last_opened_at?->diffForHumans() ?? '—' }}</td>
                     <td><input type="text" id="di{{ $i->id }}" value="{{ $i->url() }}" readonly style="width:150px;border:1px solid #eee;border-radius:6px;padding:4px 6px;font-size:12px;" onclick="this.select()">
                       <button type="button" class="di-btn di-btn--ghost" style="padding:5px 10px;" onclick="diCopy('di{{ $i->id }}', this)">{{ __('Copy') }}</button></td>
                     <td>
-                      <form method="POST" action="{{ route('admin.demo_invites.destroy', $i->id) }}" data-cs-confirm="{{ __('Delete this link? It will stop working.') }}">
-                        @csrf @method('DELETE')
-                        <button type="submit" class="di-btn di-btn--ghost" style="padding:5px 10px;color:#B42318;">{{ __('Delete') }}</button>
-                      </form>
+                      @if ($i->revoked_at)
+                        <form method="POST" action="{{ route('admin.demo_invites.restore', $i->id) }}">
+                          @csrf
+                          <button type="submit" class="di-btn di-btn--ghost" style="padding:5px 10px;">{{ __('Restore') }}</button>
+                        </form>
+                      @else
+                        <form method="POST" action="{{ route('admin.demo_invites.revoke', $i->id) }}" data-cs-confirm="{{ __('Revoke this link? It will stop working for new opens.') }}">
+                          @csrf
+                          <button type="submit" class="di-btn di-btn--ghost" style="padding:5px 10px;color:#B42318;">{{ __('Revoke') }}</button>
+                        </form>
+                      @endif
                     </td>
                   </tr>
                 @endforeach
