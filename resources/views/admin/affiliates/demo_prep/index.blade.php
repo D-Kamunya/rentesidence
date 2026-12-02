@@ -49,67 +49,6 @@
                         {{-- ── LEFT COLUMN ───────────────────────── --}}
                         <div class="col-lg-8">
 
-                            {{-- Demo Account Credentials --}}
-                            <div class="at-form-card mb-4">
-                                <div class="at-form-card__head">
-                                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
-                                        <rect x="3" y="7" width="10" height="7" rx="1.5" stroke="currentColor" stroke-width="1.5"/>
-                                        <path d="M5 7V5a3 3 0 0 1 6 0v2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-                                    </svg>
-                                    Demo Account Credentials
-                                    <span class="at-form-card__hint">Shown to affiliates on the demo prep card</span>
-                                </div>
-                                <div class="at-form-card__body">
-                                    <form method="POST" action="{{ route('admin.demo_prep.settings.update') }}">
-                                        @csrf
-                                        <div class="row g-3 mb-4">
-                                            <div class="col-md-6">
-                                                <div class="at-field">
-                                                    <label class="at-label">Login URL</label>
-                                                    <input type="url" name="demo_login_url" class="at-input"
-                                                        value="{{ old('demo_login_url', $settings->demo_login_url) }}"
-                                                        placeholder="https://demo.yourdomain.com/login">
-                                                    @error('demo_login_url')<p class="at-field-error">{{ $message }}</p>@enderror
-                                                </div>
-                                            </div>
-                                            <div class="col-md-6">
-                                                <div class="at-field">
-                                                    <label class="at-label">Demo Email</label>
-                                                    <input type="email" name="demo_email" class="at-input"
-                                                        value="{{ old('demo_email', $settings->demo_email) }}"
-                                                        placeholder="demo@yourdomain.com">
-                                                    @error('demo_email')<p class="at-field-error">{{ $message }}</p>@enderror
-                                                </div>
-                                            </div>
-                                            <div class="col-md-6">
-                                                <div class="at-field">
-                                                    <label class="at-label">Demo Password</label>
-                                                    <input type="text" name="demo_password" class="at-input"
-                                                        value="{{ old('demo_password', $settings->demo_password) }}"
-                                                        placeholder="••••••••">
-                                                    @error('demo_password')<p class="at-field-error">{{ $message }}</p>@enderror
-                                                </div>
-                                            </div>
-                                            <div class="col-md-6">
-                                                <div class="at-field">
-                                                    <label class="at-label">Notes for Affiliates</label>
-                                                    <input type="text" name="demo_notes" class="at-input"
-                                                        value="{{ old('demo_notes', $settings->demo_notes) }}"
-                                                        placeholder="e.g. Reset data after each session">
-                                                    @error('demo_notes')<p class="at-field-error">{{ $message }}</p>@enderror
-                                                </div>
-                                            </div>
-                                        </div>
-                                        <button type="submit" class="at-btn-primary">
-                                            <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
-                                                <path d="M3 8.5l3 3 7-7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-                                            </svg>
-                                            Save Credentials
-                                        </button>
-                                    </form>
-                                </div>
-                            </div>
-
                             {{-- Sections list --}}
                             <div class="at-form-card mb-4">
                                 <div class="at-form-card__head">
