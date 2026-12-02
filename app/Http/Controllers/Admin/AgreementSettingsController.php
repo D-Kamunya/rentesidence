@@ -18,6 +18,7 @@ class AgreementSettingsController extends Controller
         $data['freeQuota']  = (int) getOption('agreement_free_quota', 10);
         $data['price']      = (float) getOption('agreement_price', 50);
         $data['holdDays']   = (int) getOption('application_hold_days', 7);
+        $data['payDays']    = (int) getOption('application_payment_days', 3);
         $data['subAgreementSettingActiveClass'] = 'active'; // highlights the item in the settings internal sidebar
 
         return view('admin.agreement.settings', $data);
@@ -29,11 +30,13 @@ class AgreementSettingsController extends Controller
             'agreement_free_quota' => 'required|integer|min:0|max:1000',
             'agreement_price'      => 'required|numeric|min:0',
             'application_hold_days' => 'required|integer|min:1|max:60',
+            'application_payment_days' => 'required|integer|min:1|max:30',
         ]);
 
         setOption('agreement_free_quota', (int) $request->agreement_free_quota);
         setOption('agreement_price', (float) $request->agreement_price);
         setOption('application_hold_days', (int) $request->application_hold_days);
+        setOption('application_payment_days', (int) $request->application_payment_days);
 
         return back()->with('success', __('Agreement settings saved.'));
     }

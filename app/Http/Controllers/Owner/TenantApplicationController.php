@@ -28,9 +28,11 @@ class TenantApplicationController extends Controller
 
         // Pending + approved-awaiting-signature. Once accepted the person is a real tenant and
         // lives on the Tenants page, so accepted ones stay off this list.
-        $applications = HouseHuntApplication::with(['propertyUnit.property.propertyUnits', 'screeningLookup', 'agreement'])
+        // In-pipeline first (awaiting payment, then signature), then pending.
+        $applications = HouseHuntApplication::with(['propertyUnit.property.propertyUnits', 'screeningLookup', 'agreement', 'moveInInvoice'])
             ->whereHas('propertyUnit.property', fn ($q) => $q->where('owner_user_id', $ownerId))
-            ->whereIn('status', [HOUSE_HUNT_APPLICATION_PENDING, HOUSE_HUNT_APPLICATION_AWAITING_SIGNATURE])
+            ->whereIn('status', [HOUSE_HUNT_APPLICATION_PENDING, HOUSE_HUNT_APPLICATION_AWAITING_SIGNATURE, HOUSE_HUNT_APPLICATION_AWAITING_PAYMENT])
+            ->orderByRaw('status = ? desc', [HOUSE_HUNT_APPLICATION_AWAITING_PAYMENT])
             ->orderByRaw('status = ? desc', [HOUSE_HUNT_APPLICATION_AWAITING_SIGNATURE])
             ->latest()
             ->get();
@@ -62,15 +64,20 @@ class TenantApplicationController extends Controller
                     'security_deposit_type', 'security_deposit', 'late_fee_type', 'late_fee', 'incident_receipt',
                 ]),
                 $request->boolean('require_agreement'),
-                $request->filled('agreement_template_id') ? (int) $request->agreement_template_id : null
+                $request->filled('agreement_template_id') ? (int) $request->agreement_template_id : null,
+                $request->boolean('require_payment'),
+                (string) $request->input('first_month', 'prorate')
             );
 
-            return $this->success(
-                ['tenant_id' => $result['tenant']->id, 'awaiting' => $result['awaiting']],
-                $result['awaiting']
-                    ? __('Approved. The agreement was sent — the tenancy activates as soon as they sign.')
-                    : __('Application approved. Tenant has been created and activated successfully.')
-            );
+            $message = match ($result['stage']) {
+                'signature' => $request->boolean('require_payment')
+                    ? __('Approved. The agreement was sent — once they sign, they get the move-in invoice, and the tenancy activates when it is paid.')
+                    : __('Approved. The agreement was sent — the tenancy activates as soon as they sign.'),
+                'payment'   => __('Approved. The move-in invoice was sent — the tenancy activates the moment it is paid.'),
+                default     => __('Application approved. Tenant has been created and activated successfully.'),
+            };
+
+            return $this->success(['tenant_id' => $result['tenant']->id, 'awaiting' => $result['awaiting']], $message);
         } catch (\Throwable $e) {
             return $this->error([], getErrorMessage($e, $e->getMessage()));
         }
@@ -82,7 +89,7 @@ class TenantApplicationController extends Controller
         try {
             $ownerId = (int) auth()->id();
             $app = $this->service->forOwner($ownerId, $id,
-                [HOUSE_HUNT_APPLICATION_PENDING, HOUSE_HUNT_APPLICATION_AWAITING_SIGNATURE]);
+                [HOUSE_HUNT_APPLICATION_PENDING, HOUSE_HUNT_APPLICATION_AWAITING_SIGNATURE, HOUSE_HUNT_APPLICATION_AWAITING_PAYMENT]);
             $r = $this->service->screen($ownerId, $app);
             $l = $r['lookup'];
 
@@ -101,13 +108,28 @@ class TenantApplicationController extends Controller
         }
     }
 
-    /** Owner override — e.g. the agreement was signed on paper. */
+    /**
+     * Owner override. Awaiting signature → "signed on paper": moves on to the payment stage when the
+     * owner required payment, else activates. Awaiting payment → "move in without payment": activates
+     * (the move-in invoice stays open for the tenant to pay).
+     */
     public function activate(int $id)
     {
         try {
-            $app = $this->service->forOwner((int) auth()->id(), $id, [HOUSE_HUNT_APPLICATION_AWAITING_SIGNATURE]);
+            $app = $this->service->forOwner((int) auth()->id(), $id,
+                [HOUSE_HUNT_APPLICATION_AWAITING_SIGNATURE, HOUSE_HUNT_APPLICATION_AWAITING_PAYMENT]);
+
+            if ($app->isAwaitingSignature()) {
+                $r = $this->service->afterSignature($app->id, 'owner');
+                if ($r['stage'] === 'payment') {
+                    // No tenant_id → the page reloads in place (it's still an application).
+                    return $this->success([], __('Marked as signed. The move-in invoice was sent — the tenancy activates when it is paid.'));
+                }
+                return $this->success(['tenant_id' => $r['tenant']->id], __('Tenancy activated.'));
+            }
+
             $tenant = $this->service->activate($app->id, 'owner');
-            return $this->success(['tenant_id' => $tenant->id], __('Tenancy activated.'));
+            return $this->success(['tenant_id' => $tenant->id, 'paid_flow' => true], __('Tenancy activated. The move-in invoice stays open for them to pay.'));
         } catch (\Throwable $e) {
             return $this->error([], getErrorMessage($e, $e->getMessage()));
         }

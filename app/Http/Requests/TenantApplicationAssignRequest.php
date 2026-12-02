@@ -34,6 +34,8 @@ class TenantApplicationAssignRequest extends FormRequest
             'late_fee'              => 'nullable|numeric|min:0',
             'incident_receipt'      => 'nullable|numeric|min:0',
             'require_agreement'     => 'nullable|boolean',
+            'require_payment'       => 'nullable|boolean',
+            'first_month'           => 'nullable|in:prorate,full',
             'agreement_template_id' => 'nullable|integer',
         ];
     }

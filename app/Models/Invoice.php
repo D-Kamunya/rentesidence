@@ -155,5 +155,25 @@ class Invoice extends Model
             $model->invoice_no = $model->name . '-' . sprintf("%'.08d", $model->id);
             $model->save();
         });
+
+        // ONE place that sees every route an invoice becomes PAID (STK webhook, polling fallback,
+        // owner mark-paid, caretaker cash, API). After commit, so a rolled-back payment never acts.
+        //  • records any deposit line as HELD (idempotent per line — the webhook/polling paths already
+        //    call it; this closes the gap for cash/owner-confirmed payments);
+        //  • a paid MOVE-IN invoice activates its booking (auto-booking: payment secures the unit).
+        self::updated(function ($model) {
+            if (! $model->wasChanged('status') || (int) $model->status !== INVOICE_STATUS_PAID) {
+                return;
+            }
+            $id = (int) $model->id;
+            \Illuminate\Support\Facades\DB::afterCommit(function () use ($id) {
+                $invoice = self::find($id);
+                if (! $invoice) {
+                    return;
+                }
+                app(\App\Services\DepositService::class)->recordFromPaidInvoice($invoice);
+                app(\App\Services\TenantApplicationService::class)->onInvoicePaid($id);
+            });
+        });
     }
 }
