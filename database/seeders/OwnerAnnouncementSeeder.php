@@ -47,12 +47,35 @@ class OwnerAnnouncementSeeder extends Seeder
                 'body'          => 'Tenant Applications now takes an applicant all the way to move-in. Screen them '
                     . 'with one tap to see how they’ve actually paid rent (no record = no charge). Approve, and they '
                     . 'get a tenancy agreement to sign — the unit shows as Reserved on your vacancy page meanwhile. '
-                    . 'The moment they sign, their tenancy goes live and you’re prompted to raise the move-in invoice. '
+                    . 'Once they sign, they pay the move-in invoice (deposit + first rent) and their tenancy goes live. '
                     . 'You’ll also get an SMS when someone applies (1 SMS credit).',
                 'icon'          => '✍️',
                 'kb_article_id' => $applicationsArticle?->id,
                 'link_url'      => null,
                 'link_label'    => 'How approving applicants works',
+                'audience'      => (string) USER_ROLE_OWNER,
+                'is_active'     => true,
+                'published_at'  => now(),
+            ]
+        );
+
+        // Auto-booking (2026-12-02, vacancy run G) — payment, not the signature, secures the unit;
+        // one deposit policy for every unit; instant booking per property.
+        $instantArticle = KnowledgeBaseArticle::where('slug', 'ow-instant-booking')->first();
+
+        FeatureAnnouncement::updateOrCreate(
+            ['title' => 'Payment now secures the unit — and tenants can book instantly'],
+            [
+                'body'          => 'A new tenant now moves in when they PAY, not just when they sign: after signing they '
+                    . 'get one M-Pesa invoice for the deposit plus first rent, and the tenancy goes live the moment it is '
+                    . 'paid — deposit recorded as held, rent billing on from next month. Set ONE deposit policy for all '
+                    . 'your units under Tenants → Bookings & Deposits (one month’s rent is the usual). Then, if you like, '
+                    . 'switch on Instant booking per property: applicants are approved on the spot, sign, pay, and move in '
+                    . '— and anything that needs your eyes waits for you with the reason.',
+                'icon'          => '⚡',
+                'kb_article_id' => $instantArticle?->id,
+                'link_url'      => null,
+                'link_label'    => 'How instant booking works',
                 'audience'      => (string) USER_ROLE_OWNER,
                 'is_active'     => true,
                 'published_at'  => now(),
