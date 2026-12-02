@@ -847,7 +847,6 @@
                                     @if($lead->status === 'demo_scheduled')
                                         @php
                                             $demoSections = \App\Models\DemoPrepSection::active()->get();
-                                            $demoSettings = \App\Models\DemoSetting::current();
                                         @endphp
 
                                         <div class="ls-card mb-4">
@@ -873,56 +872,6 @@
                                             </div>
 
                                             <div id="demoPrepBody" style="display:none;">
-
-                                                {{-- Credentials block --}}
-                                                @if($demoSettings->demo_email || $demoSettings->demo_login_url)
-                                                    <div style="padding:1rem 1.1rem;border-bottom:0.5px solid #e5e7eb;
-                                                                background:#EEF5FD;">
-                                                        <p style="font-size:11px;font-weight:500;text-transform:uppercase;
-                                                                letter-spacing:.05em;color:#185FA5;margin:0 0 10px;">
-                                                            🔐 Demo Account
-                                                        </p>
-                                                        <div style="display:flex;flex-direction:column;gap:6px;">
-                                                            @if($demoSettings->demo_login_url)
-                                                                <div style="display:flex;justify-content:space-between;
-                                                                            align-items:center;font-size:13px;">
-                                                                    <span style="color:#6b7280;font-weight:500;">Login URL</span>
-                                                                    <a href="{{ $demoSettings->demo_login_url }}" target="_blank"
-                                                                    style="color:#185FA5;font-weight:500;text-decoration:none;
-                                                                            font-size:12px;">
-                                                                        {{ $demoSettings->demo_login_url }}
-                                                                    </a>
-                                                                </div>
-                                                            @endif
-                                                            @if($demoSettings->demo_email)
-                                                                <div style="display:flex;justify-content:space-between;
-                                                                            align-items:center;font-size:13px;">
-                                                                    <span style="color:#6b7280;font-weight:500;">Email</span>
-                                                                    <span style="font-weight:500;color:#111827;font-family:monospace;
-                                                                                font-size:12px;">
-                                                                        {{ $demoSettings->demo_email }}
-                                                                    </span>
-                                                                </div>
-                                                            @endif
-                                                            @if($demoSettings->demo_password)
-                                                                <div style="display:flex;justify-content:space-between;
-                                                                            align-items:center;font-size:13px;">
-                                                                    <span style="color:#6b7280;font-weight:500;">Password</span>
-                                                                    <span style="font-weight:500;color:#111827;font-family:monospace;
-                                                                                font-size:12px;">
-                                                                        {{ $demoSettings->demo_password }}
-                                                                    </span>
-                                                                </div>
-                                                            @endif
-                                                            @if($demoSettings->demo_notes)
-                                                                <p style="font-size:11px;color:#185FA5;margin:6px 0 0;
-                                                                        font-style:italic;">
-                                                                    ℹ️ {{ $demoSettings->demo_notes }}
-                                                                </p>
-                                                            @endif
-                                                        </div>
-                                                    </div>
-                                                @endif
 
                                                 {{-- Prep sections --}}
                                                 @if($demoSections->count() > 0)

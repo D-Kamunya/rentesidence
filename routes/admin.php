@@ -111,7 +111,6 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['auth', 'a
     Route::delete('/templates/{id}', [ActionTemplateController::class, 'destroy'])->name('templates.destroy');
     // Demo Prep Settings
     Route::get('/demo-prep', [DemoPrepController::class, 'index'])->name('demo_prep.index');
-    Route::post('/demo-prep/settings', [DemoPrepController::class, 'updateSettings'])->name('demo_prep.settings.update');
     Route::post('/demo-prep/sections', [DemoPrepController::class, 'store'])->name('demo_prep.sections.store');
     Route::get('/demo-prep/sections/{id}/edit', [DemoPrepController::class, 'edit'])->name('demo_prep.sections.edit');
     Route::put('/demo-prep/sections/{id}', [DemoPrepController::class, 'update'])->name('demo_prep.sections.update');

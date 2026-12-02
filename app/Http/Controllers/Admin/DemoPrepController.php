@@ -3,7 +3,6 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\DemoPrepSection;
-use App\Models\DemoSetting;
 use Illuminate\Http\Request;
 
 class DemoPrepController extends Controller
@@ -11,27 +10,7 @@ class DemoPrepController extends Controller
     public function index()
     {
         $sections = DemoPrepSection::orderBy('sort_order')->get();
-        $settings = DemoSetting::current();
-        return view('admin.affiliates.demo_prep.index', compact('sections', 'settings'));
-    }
-
-    public function updateSettings(Request $request)
-    {
-        $request->validate([
-            'demo_login_url' => 'nullable|url',
-            'demo_email'     => 'nullable|email',
-            'demo_password'  => 'nullable|string|max:255',
-            'demo_notes'     => 'nullable|string|max:1000',
-        ]);
-
-        DemoSetting::current()->update($request->only([
-            'demo_login_url',
-            'demo_email',
-            'demo_password',
-            'demo_notes',
-        ]));
-
-        return back()->with('success', 'Demo account details updated.');
+        return view('admin.affiliates.demo_prep.index', compact('sections'));
     }
 
     public function store(Request $request)
@@ -58,8 +37,7 @@ class DemoPrepController extends Controller
     {
         $section  = DemoPrepSection::findOrFail($id);
         $sections = DemoPrepSection::orderBy('sort_order')->get();
-        $settings = DemoSetting::current();
-        return view('admin.affiliates.demo_prep.index', compact('sections', 'settings', 'section'));
+        return view('admin.affiliates.demo_prep.index', compact('sections', 'section'));
         
     }
 
