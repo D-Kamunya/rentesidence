@@ -3,7 +3,10 @@
 namespace App\Http\Controllers\Owner;
 
 use App\Http\Controllers\Controller;
+use App\Models\Owner;
+use App\Models\Property;
 use App\Services\DepositPolicyService;
+use App\Services\InstantBookService;
 use App\Traits\ResponseTrait;
 use Illuminate\Http\Request;
 
@@ -15,7 +18,7 @@ class BookingSettingsController extends Controller
 {
     use ResponseTrait;
 
-    public function __construct(private DepositPolicyService $policies)
+    public function __construct(private DepositPolicyService $policies, private InstantBookService $instant)
     {
     }
 
@@ -23,15 +26,46 @@ class BookingSettingsController extends Controller
     {
         $ownerId = (int) auth()->id();
         $policy  = $this->policies->forOwner($ownerId);
+        $owner   = Owner::where('user_id', $ownerId)->first();
+
+        $properties = Property::where('owner_user_id', $ownerId)
+            ->withCount('propertyUnits')
+            ->orderBy('name')
+            ->get(['id', 'name', 'instant_book']);
 
         return view('owner.bookings.index', [
             'pageTitle'      => __('Bookings & Deposits'),
             'policy'         => $policy,
             'policyLabel'    => $policy ? $this->policies->label($policy['policy'], $policy['value']) : null,
             'currentSummary' => $this->policies->currentSummary($ownerId),
+            'readiness'      => $this->instant->readiness($ownerId),
+            'properties'     => $properties,
+            'ibScreening'    => (bool) optional($owner)->instant_book_screening,
+            'ibFirstMonth'   => optional($owner)->instant_book_first_month ?: 'prorate',
+            'payDays'        => app(\App\Services\TenantApplicationService::class)->paymentDays(),
+            'holdDays'       => app(\App\Services\TenantApplicationService::class)->holdDays(),
             'subNavBookingMMActiveClass' => 'mm-active',
             'subNavBookingActiveClass'   => 'active',
         ]);
+    }
+
+    public function saveInstantBookOptions(Request $request)
+    {
+        $request->validate(['first_month' => 'nullable|in:prorate,full']);
+        $this->instant->saveOptions((int) auth()->id(), $request->boolean('screening'), (string) $request->input('first_month', 'prorate'));
+        return $this->success([], __('Instant booking options saved.'));
+    }
+
+    public function toggleInstantBook(Request $request, int $property)
+    {
+        try {
+            $p = $this->instant->setForProperty((int) auth()->id(), $property, $request->boolean('on'));
+            return $this->success(['on' => (bool) $p->instant_book], $p->instant_book
+                ? __('Instant booking is ON for :name.', ['name' => $p->name])
+                : __('Instant booking is off for :name — applications wait for your approval.', ['name' => $p->name]));
+        } catch (\Throwable $e) {
+            return $this->error([], getErrorMessage($e, $e->getMessage()));
+        }
     }
 
     /** What saving would change, unit by unit — shown before the owner confirms. */

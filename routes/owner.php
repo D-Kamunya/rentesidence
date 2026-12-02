@@ -222,6 +222,8 @@ Route::group(['prefix' => 'owner', 'as' => 'owner.', 'middleware' => ['auth', 'o
             Route::get('/', 'index')->name('index');
             Route::post('deposit-policy/preview', 'previewDepositPolicy')->name('deposit-policy.preview');
             Route::post('deposit-policy', 'saveDepositPolicy')->name('deposit-policy.save');
+            Route::post('instant-book/options', 'saveInstantBookOptions')->name('instant-book.options');
+            Route::post('instant-book/property/{property}', 'toggleInstantBook')->whereNumber('property')->name('instant-book.toggle');
         });
 
     Route::group(['prefix' => 'order', 'as' => 'order.'], function () {

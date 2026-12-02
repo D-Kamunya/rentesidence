@@ -131,6 +131,7 @@
     background:var(--cs-blue);color:#fff !important;font-weight:650;font-size:15px;padding:13px;border-radius:11px;
     border:none;cursor:pointer;transition:.18s}
   .sf-apply:hover{background:var(--cs-blue-2);transform:translateY(-1px)}
+  .sf-instant-note { font-size: 11.5px; color: #0F6E56; text-align: center; margin-top: 6px; }
   /* Reserved: same shape as Apply, faded cs-blue — reads as a disabled button, not loose text */
   .sf-apply.sf-apply--reserved,.sf-apply.sf-apply--reserved:hover{background:color-mix(in srgb,var(--cs-blue) 10%,#fff);
     color:color-mix(in srgb,var(--cs-blue) 62%,#fff) !important;border:1px solid color-mix(in srgb,var(--cs-blue) 22%,#fff);
@@ -443,6 +444,11 @@
                     <div class="sf-rent">KES {{ number_format($unit->general_rent) }}<small>{{ __('per month') }}</small></div>
                   </div>
 
+                  @php
+                      // One lookup per property for the whole page (instant-book is a property switch).
+                      $ibCache = $ibCache ?? [];
+                      $unitInstant = $ibCache[$unit->property_id] ??= (bool) \App\Models\Property::where('id', $unit->property_id)->value('instant_book');
+                  @endphp
                   @if($unit->holdingApplication)
                   {{-- An approved applicant is signing for it — relists by itself if the hold lapses. --}}
                   <div class="sf-apply sf-apply--reserved" aria-disabled="true" title="{{ __('An approved applicant is completing their agreement') }}">
@@ -459,9 +465,12 @@
                               {{ $property->id }},
                               {{ json_encode($firstImage) }}
                           )">
-                    {{ __('Apply for this unit') }}
+                    {{ $unitInstant ? __('Book now — instant approval') : __('Apply for this unit') }}
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="15" height="15"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
                   </button>
+                  @if($unitInstant)
+                  <div class="sf-instant-note">{{ __('Approved on the spot · sign · pay the deposit + first rent to secure it') }}</div>
+                  @endif
                   @endif
                 </div>
               </div>

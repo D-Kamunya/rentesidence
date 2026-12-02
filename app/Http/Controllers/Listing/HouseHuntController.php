@@ -264,9 +264,19 @@ class HouseHuntController extends Controller
 
             DB::commit();
 
+            // Instant book: on an instant-book property the application approves itself and drives
+            // the same sign → pay → active pipeline. Anything off leaves it PENDING for the owner,
+            // with the reason in their notification — never a lost applicant.
+            $instant = app(\App\Services\InstantBookService::class)->attempt($application);
+
+            if ($instant['booked']) {
+                $this->notifyOwnerOfInstantBooking($application);
+                return $this->success($application, __('You are approved! Check your email and SMS: sign your tenancy agreement, then pay the move-in amount to secure the unit. It is reserved for you meanwhile.'));
+            }
+
             // Tell the owner a tenant applied — otherwise the application sits unseen behind a nav
             // badge. In-app + email are free; never let a notification failure break the submit.
-            $this->notifyOwnerOfApplication($application);
+            $this->notifyOwnerOfApplication($application, $instant['reason']);
 
             return $this->success($application, __(APPLICATION_SENT_SUCCESSFULLY));
         } catch (Exception $e) {
@@ -275,8 +285,52 @@ class HouseHuntController extends Controller
         }
     }
 
-    /** Notify the property owner (in-app + email) that a new tenant application arrived. */
-    private function notifyOwnerOfApplication(HouseHuntApplication $application): void
+    /** Owner told an instant booking went through (in-app + email free; SMS from their credits). */
+    private function notifyOwnerOfInstantBooking(HouseHuntApplication $application): void
+    {
+        try {
+            $unit  = PropertyUnit::with('property')->find($application->property_unit_id);
+            $owner = $unit && $unit->property ? User::find($unit->property->owner_user_id) : null;
+            if (! $owner) {
+                return;
+            }
+            $applicant = trim($application->first_name . ' ' . $application->last_name);
+            $unitLabel = $unit->unit_name ?? ('Unit ' . $unit->id);
+            $propName  = $unit->property->name ?? '';
+            $url       = route('owner.tenant.applications.index');
+            $body      = __(':applicant booked :unit at :property instantly. The agreement is out for signing; the tenancy activates when they pay the move-in invoice.', [
+                'applicant' => $applicant, 'unit' => $unitLabel, 'property' => $propName,
+            ]);
+
+            $systemSenderId = (int) (User::where('role', USER_ROLE_ADMIN)->min('id') ?? $owner->id);
+            addNotification(__('Instant booking'), $body, $url, null, $owner->id, $systemSenderId);
+
+            $this->sendCs([$owner->email], __('New instant booking for :unit', ['unit' => $unitLabel]), [
+                'eyebrow' => __('Instant booking'),
+                'title'   => __(':applicant booked :unit', ['applicant' => $applicant, 'unit' => $unitLabel]),
+                'blocks'  => [
+                    ['type' => 'text', 'html' => e($body)],
+                    ['type' => 'text', 'html' => __('Contact: :email · :phone', ['email' => e($application->email), 'phone' => e($application->contact_number)])],
+                    ['type' => 'button', 'label' => __('View the booking'), 'url' => $url],
+                ],
+                'footnote' => __('Nothing to do — you can still drop it from Tenants → Tenant Applications before it is paid.'),
+            ]);
+
+            app(\App\Services\TenantApplicationService::class)->smsOwner((int) $owner->id,
+                __(':app: :applicant booked :unit at :property instantly (:phone). Activates once they sign and pay.', [
+                    'app' => getOption('app_name') ?: 'Centresidence', 'applicant' => $applicant,
+                    'unit' => $unitLabel, 'property' => $propName, 'phone' => $application->contact_number,
+                ]));
+        } catch (\Throwable $e) {
+            Log::channel('sms-mail')->info('Instant-booking owner notify failed: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Notify the property owner (in-app + email) that a new tenant application arrived. $instantReason
+     * = why an instant-book property's application was left for them to review (null otherwise).
+     */
+    private function notifyOwnerOfApplication(HouseHuntApplication $application, ?string $instantReason = null): void
     {
         try {
             $unit = PropertyUnit::with('property')->find($application->property_unit_id);
@@ -292,9 +346,10 @@ class HouseHuntController extends Controller
 
             // In-app bell inner-joins on sender_id, so a null sender is never shown — use a system admin.
             $systemSenderId = (int) (User::where('role', USER_ROLE_ADMIN)->min('id') ?? $owner->id);
+            $why = $instantReason ? ' ' . __('Instant booking did not go through: :reason — please review it.', ['reason' => $instantReason]) : '';
             addNotification(
                 __('New tenant application'),
-                __(':applicant applied for :unit at :property.', ['applicant' => $applicant, 'unit' => $unitLabel, 'property' => $propName]),
+                __(':applicant applied for :unit at :property.', ['applicant' => $applicant, 'unit' => $unitLabel, 'property' => $propName]) . $why,
                 $url,
                 null,
                 $owner->id,
@@ -307,6 +362,7 @@ class HouseHuntController extends Controller
                 'blocks'  => [
                     ['type' => 'text', 'html' => __(':applicant applied for <strong>:unit</strong> at <strong>:property</strong>.', ['applicant' => e($applicant), 'unit' => e($unitLabel), 'property' => e($propName)])],
                     ['type' => 'text', 'html' => __('Contact: :email · :phone', ['email' => e($application->email), 'phone' => e($application->contact_number)])],
+                    ...($instantReason ? [['type' => 'text', 'html' => e(__('Instant booking did not go through: :reason — please review it.', ['reason' => $instantReason]))]] : []),
                     ['type' => 'button', 'label' => __('Review the application'), 'url' => $url],
                 ],
                 'footnote' => __('Review applicants in your dashboard under Tenants → Tenant Applications.'),

@@ -129,14 +129,19 @@ class TenantApplicationService
             $app = $this->forOwner($ownerId, $applicationId, [HOUSE_HUNT_APPLICATION_PENDING], true);
 
             // The unit must be the owner's; property is DERIVED from the unit (never trusted separately).
+            // Row-lock the UNIT: two approvals for the same unit (two instant bookings arriving
+            // together) run one after the other, so the second sees the first's hold and is refused —
+            // instead of both reserving and each hold blocking the other's payment.
             $unit = PropertyUnit::with('property')
                 ->whereHas('property', fn ($q) => $q->where('owner_user_id', $ownerId))
+                ->lockForUpdate()
                 ->findOrFail($terms['unit_id']);
 
             $this->assertUnitFree($unit, $app->id);
 
             // NB: the old `!getOwnerLimit(...) > 0` only tripped at exactly 0 (precedence) — match `< 1`.
-            if (getOwnerLimit(RULES_TENANT) < 1) {
+            // Owner passed explicitly: instant-book approves with the APPLICANT (or a guest) logged in.
+            if (getOwnerLimit(RULES_TENANT, $ownerId) < 1) {
                 throw new \RuntimeException(__('Your Tenant Limit is Finished. Choose or Renew Package Plan'));
             }
 
