@@ -888,9 +888,10 @@ class TenantApplicationService
 
         try {
             $sender = (int) (User::where('role', USER_ROLE_ADMIN)->min('id') ?? $user->id);
+            // In-app bell → the in-app checkout; email + SMS keep the instant link (works without signing in).
             addNotification(__('Pay to secure your unit'),
                 __('Pay :amount by :date to secure :unit — your tenancy starts the moment it is paid.', ['amount' => $amount, 'date' => $until, 'unit' => $this->unitLabel($unit)]),
-                $url, null, $user->id, $sender);
+                route('tenant.invoice.pay', $invoice->id), null, $user->id, $sender);
         } catch (\Throwable $e) {
             Log::warning('Applicant pay-notice bell failed', ['application_id' => $app->id, 'error' => $e->getMessage()]);
         }
