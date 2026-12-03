@@ -47,5 +47,5 @@
 @endpush
 @push('script')
     @include('common.layouts.datatable-script')
-    <script src="{{ asset('assets/js/custom/report-lease.js') }}"></script>
+    <script src="{{ asset('assets/js/custom/report-lease.js') }}?v={{ @filemtime(public_path('assets/js/custom/report-lease.js')) }}"></script>
 @endpush

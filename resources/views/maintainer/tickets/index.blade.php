@@ -131,5 +131,5 @@
 </style>
 @endsection
 @push('script')
-    <script src="{{ asset('assets/js/custom/ticket.js') }}"></script>
+    <script src="{{ asset('assets/js/custom/ticket.js') }}?v={{ @filemtime(public_path('assets/js/custom/ticket.js')) }}"></script>
 @endpush

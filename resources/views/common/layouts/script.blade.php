@@ -25,7 +25,7 @@
 
 <script src="{{ asset('assets/sweetalert2/sweetalert2.all.js') }}"></script>
 <script src="{{ asset('assets/js/toastr.min.js') }}"></script>
-<script src="{{ asset('assets/js/custom/common.js') }}"></script>
+<script src="{{ asset('assets/js/custom/common.js') }}?v={{ @filemtime(public_path('assets/js/custom/common.js')) }}"></script>
 <script src="{{ asset('assets/js/moment.js') }}"></script>
 <script src="{{ asset('assets/js/dropify.js') }}"></script>
 

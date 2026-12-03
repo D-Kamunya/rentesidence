@@ -280,5 +280,5 @@
     <input type="hidden" id="getConfigInfoRoute" value="{{ route('tenant.document.get.config.info') }}">
 @endsection
 @push('script')
-    <script src="{{ asset('assets/js/custom/tenant-document.js') }}"></script>
+    <script src="{{ asset('assets/js/custom/tenant-document.js') }}?v={{ @filemtime(public_path('assets/js/custom/tenant-document.js')) }}"></script>
 @endpush

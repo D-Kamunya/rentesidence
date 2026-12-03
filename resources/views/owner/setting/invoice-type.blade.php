@@ -199,5 +199,5 @@
     @include('common.layouts.datatable-script')
 
     <script src="{{ asset('/') }}assets/js/pages/settings-invoice-type-datatables.init.js"></script>
-    <script src="{{ asset('assets/js/custom/invoice-type.js') }}"></script>
+    <script src="{{ asset('assets/js/custom/invoice-type.js') }}?v={{ @filemtime(public_path('assets/js/custom/invoice-type.js')) }}"></script>
 @endpush

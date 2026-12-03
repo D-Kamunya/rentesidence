@@ -195,5 +195,5 @@
     @include('common.layouts.datatable-script')
 
     <script src="{{ asset('assets/js/pages/alldatatables.init.js') }}"></script>
-    <script src="{{ asset('assets/js/custom/expense-type.js') }}"></script>
+    <script src="{{ asset('assets/js/custom/expense-type.js') }}?v={{ @filemtime(public_path('assets/js/custom/expense-type.js')) }}"></script>
 @endpush

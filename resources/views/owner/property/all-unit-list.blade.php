@@ -905,7 +905,7 @@ div.dataTables_length { display: none !important; }
             });
         });
     </script>
-    <script src="{{ asset('assets/js/custom/property.js') }}"></script>
+    <script src="{{ asset('assets/js/custom/property.js') }}?v={{ @filemtime(public_path('assets/js/custom/property.js')) }}"></script>
     <script>
         document
             .querySelector("#default-profile-img-file-input")

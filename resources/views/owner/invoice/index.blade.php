@@ -1225,8 +1225,8 @@
 @push('script')
     @include('common.layouts.datatable-script')
     <script src="{{ asset('/') }}assets/js/pages/billing-center-datatables.init.js"></script>
-    <script src="{{ asset('assets/js/custom/invoice.js') }}"></script>
-    <script src="{{ asset('assets/js/custom/invoice-type2.js') }}"></script>
+    <script src="{{ asset('assets/js/custom/invoice.js') }}?v={{ @filemtime(public_path('assets/js/custom/invoice.js')) }}"></script>
+    <script src="{{ asset('assets/js/custom/invoice-type2.js') }}?v={{ @filemtime(public_path('assets/js/custom/invoice-type2.js')) }}"></script>
     @if (request('id') && request('tab') == 'view')
         <script>
             view("{{ route('owner.invoice.details', request('id')) }}");

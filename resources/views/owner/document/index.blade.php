@@ -192,5 +192,5 @@
 @endpush
 @push('script')
     @include('common.layouts.datatable-script')
-    <script src="{{ asset('assets/js/custom/documents.js') }}"></script>
+    <script src="{{ asset('assets/js/custom/documents.js') }}?v={{ @filemtime(public_path('assets/js/custom/documents.js')) }}"></script>
 @endpush

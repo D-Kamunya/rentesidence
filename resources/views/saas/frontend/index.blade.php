@@ -627,7 +627,7 @@
 </div>
 @endsection
 @push('script')
-    <script src="{{ asset('assets/js/custom/frontend-index.js') }}"></script>
+    <script src="{{ asset('assets/js/custom/frontend-index.js') }}?v={{ @filemtime(public_path('assets/js/custom/frontend-index.js')) }}"></script>
     <script>
         /* Pre-select the intent dropdown from the CTA the visitor clicked, so a genuine
            free-trial/signup enquiry is distinguishable from a general contact (the visitor can

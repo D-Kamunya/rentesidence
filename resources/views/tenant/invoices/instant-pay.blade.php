@@ -311,5 +311,5 @@
 @endsection
 
 @push('script')
-    <script src="{{ asset('assets/js/custom/tenant-instant-invoice-pay.js') }}"></script>
+    <script src="{{ asset('assets/js/custom/tenant-instant-invoice-pay.js') }}?v={{ @filemtime(public_path('assets/js/custom/tenant-instant-invoice-pay.js')) }}"></script>
 @endpush
