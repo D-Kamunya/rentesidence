@@ -215,6 +215,17 @@ Route::group(['prefix' => 'owner', 'as' => 'owner.', 'middleware' => ['auth', 'o
     // Security deposits held (Model A held-liability register).
     Route::get('deposits', [DepositController::class, 'index'])->name('deposit.index');
 
+    // Bookings & Deposits (auto-booking G2): the ONE owner-level deposit policy (+ instant-book setup).
+    Route::controller(\App\Http\Controllers\Owner\BookingSettingsController::class)
+        ->prefix('bookings')->name('booking.')
+        ->group(function () {
+            Route::get('/', 'index')->name('index');
+            Route::post('deposit-policy/preview', 'previewDepositPolicy')->name('deposit-policy.preview');
+            Route::post('deposit-policy', 'saveDepositPolicy')->name('deposit-policy.save');
+            Route::post('instant-book/options', 'saveInstantBookOptions')->name('instant-book.options');
+            Route::post('instant-book/property/{property}', 'toggleInstantBook')->whereNumber('property')->name('instant-book.toggle');
+        });
+
     Route::group(['prefix' => 'order', 'as' => 'order.'], function () {
         Route::get('/', [ProductOrderController::class, 'index'])->name('index');
         // Route::get('print/{id}', [InvoiceController::class, 'details'])->name('print');

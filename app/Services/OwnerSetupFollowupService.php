@@ -152,6 +152,7 @@ class OwnerSetupFollowupService
         $guidance = [
             'property'  => __("The first step is adding your property — once it's in, you can add units and tenants and start billing. It only takes a minute."),
             'units'     => __("You've added your property — next add the units inside it, so you can place tenants and bill rent."),
+            'deposit'   => __("Your units are in — next choose your deposit rule (most landlords take one month's rent). It's one tap on your dashboard checklist, and every new tenant then pays it with their first rent."),
             'tenant'    => __("You've got your property set up — next add your first tenant, and their login is sent to them automatically by SMS and email."),
             'getpaid'   => __("You're almost there — the one thing left before rent can actually reach you is setting up how you get paid: add your M-Pesa Till or Paybill under Settings → Gateway. Without it, invoices go out but the money has nowhere to land."),
             'recurring' => __("You're set up — just switch on automatic rent invoices so billing runs itself each month."),

@@ -91,6 +91,7 @@
     background:var(--cs-blue);color:#fff !important;font-weight:650;font-size:15px;padding:13px;border-radius:11px;
     border:none;cursor:pointer;transition:.18s}
   .hd-apply:hover{background:var(--cs-blue-2);transform:translateY(-1px)}
+  .hd-instant-note { font-size: 11.5px; color: #0F6E56; text-align: center; margin-top: 6px; }
   /* Reserved: same shape as Apply, faded cs-blue — reads as a disabled button, not loose text */
   .hd-apply.hd-apply--reserved,.hd-apply.hd-apply--reserved:hover{background:color-mix(in srgb,var(--cs-blue) 10%,#fff);
     color:color-mix(in srgb,var(--cs-blue) 62%,#fff) !important;border:1px solid color-mix(in srgb,var(--cs-blue) 22%,#fff);
@@ -195,6 +196,7 @@
 
     {{-- Unit cards --}}
     <div class="hd-units">
+      @php $instantBook = (bool) \App\Models\Property::where('id', $property['id'])->value('instant_book'); @endphp
       @forelse ($units as $unit)
         @php
             $unitImages = $unit->images;
@@ -280,9 +282,12 @@
                         {{ $property['id'] }},
                         {{ json_encode($hasImages ? $firstImage : null) }}
                     )">
-              {{ __('Apply for this unit') }}
+              {{ $instantBook ? __('Book now — instant approval') : __('Apply for this unit') }}
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="15" height="15"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
             </button>
+            @if($instantBook)
+            <div class="hd-instant-note">{{ __('Approved on the spot · sign · pay the deposit + first rent to secure it') }}</div>
+            @endif
             @endif
           </div>
         </div>
@@ -327,6 +332,11 @@
           </div>
           <div class="modal-body">
             <div class="hd-unitinfo" id="applyUnitInfo"></div>
+
+            <p class="hd-formsec">{{ __('Moving in') }}</p>
+            <div class="hd-field" style="margin-bottom:14px"><label>{{ __('When would you like to move in?') }}</label>
+              <input type="date" name="preferred_move_in" class="form-control" min="{{ now()->toDateString() }}" max="{{ now()->addDays(90)->toDateString() }}" value="{{ old('preferred_move_in') }}">
+              <small style="color:var(--stone-400);font-size:12px">{{ __('Optional. Your first month\'s rent counts from this day.') }}</small></div>
 
             <p class="hd-formsec">{{ __('Personal Information') }}</p>
             <div class="hd-grid2">

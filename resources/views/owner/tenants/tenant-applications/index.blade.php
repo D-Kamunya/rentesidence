@@ -319,6 +319,19 @@ select.ta-form-control {
 .ta-check input { margin-top: 3px; accent-color: var(--blue); }
 .ta-check strong { display: block; font-size: 13px; color: var(--gray-900); }
 .ta-check span { font-size: 12px; color: var(--gray-500); }
+/* Payment stage (auto-booking G1) — payment, not the signature, secures the unit */
+.ta-badge-paying { background: #E1F5EE; color: #0F6E56; border: 0.5px solid #9FE1CB; }
+.ta-pipe-pay { background: #F2FBF7; border-color: #9FE1CB; color: #0F6E56; }
+.ta-pay-steps { display: flex; gap: 6px; flex-wrap: wrap; margin: 2px 0 8px; }
+.ta-pay-step { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 99px; background: #fff; border: 0.5px solid #9FE1CB; color: #0F6E56; }
+.ta-pay-step.is-next { background: #0F6E56; color: #fff; border-color: #0F6E56; }
+.ta-pay-amt { font-size: 18px; font-weight: 800; color: #0B3D2E; line-height: 1.1; }
+.ta-pay-lines { margin: 4px 0 6px; }
+.ta-pay-lines div { display: flex; justify-content: space-between; gap: 8px; font-size: 11.5px; color: #37675A; }
+.ta-firstmonth { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: -6px 0 16px 34px; }
+.ta-firstmonth-title { font-size: 12px; font-weight: 600; color: var(--gray-700); }
+.ta-firstmonth label { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--gray-700); padding: 6px 10px; border-radius: 8px; border: 0.5px solid var(--gray-200); background: #fff; cursor: pointer; }
+.ta-firstmonth input { accent-color: var(--blue); }
 
 /* ── Responsive ─────────────────────────────────────────────────────── */
 @media (max-width: 768px) {
@@ -344,11 +357,17 @@ select.ta-form-control {
                     <div class="col-12">
                         <div class="page-title-box d-sm-flex align-items-center justify-content-between border-bottom mb-20">
                             <div class="page-title-left">
-                                @php $awaitingCount = $applications->where('status', HOUSE_HUNT_APPLICATION_AWAITING_SIGNATURE)->count(); @endphp
+                                @php
+                                    $awaitingCount = $applications->where('status', HOUSE_HUNT_APPLICATION_AWAITING_SIGNATURE)->count();
+                                    $payingCount   = $applications->where('status', HOUSE_HUNT_APPLICATION_AWAITING_PAYMENT)->count();
+                                @endphp
                                 <h3 class="mb-sm-0">{{ __('Tenant Applications') }}
-                                    <span style="display:inline-flex;align-items:center;font-size:12px;font-weight:600;color:var(--amber);background:var(--amber-light);border:0.5px solid var(--amber-border);border-radius:99px;padding:2px 10px;margin-left:8px;vertical-align:middle;">{{ $applications->count() - $awaitingCount }} {{ __('pending') }}</span>
+                                    <span style="display:inline-flex;align-items:center;font-size:12px;font-weight:600;color:var(--amber);background:var(--amber-light);border:0.5px solid var(--amber-border);border-radius:99px;padding:2px 10px;margin-left:8px;vertical-align:middle;">{{ $applications->count() - $awaitingCount - $payingCount }} {{ __('pending') }}</span>
                                     @if($awaitingCount)
                                     <span style="display:inline-flex;align-items:center;font-size:12px;font-weight:600;color:var(--blue);background:var(--blue-light);border:0.5px solid var(--blue-border);border-radius:99px;padding:2px 10px;margin-left:4px;vertical-align:middle;">{{ $awaitingCount }} {{ __('awaiting signature') }}</span>
+                                    @endif
+                                    @if($payingCount)
+                                    <span style="display:inline-flex;align-items:center;font-size:12px;font-weight:600;color:#0F6E56;background:#E1F5EE;border:0.5px solid #9FE1CB;border-radius:99px;padding:2px 10px;margin-left:4px;vertical-align:middle;">{{ $payingCount }} {{ __('awaiting payment') }}</span>
                                     @endif
                                 </h3>
                             </div>
@@ -376,8 +395,10 @@ select.ta-form-control {
                             $property = $unit?->property;
                             $initials = strtoupper(substr($app->first_name, 0, 1) . substr($app->last_name, 0, 1));
                             $awaiting = $app->isAwaitingSignature();
+                            $paying   = $app->isAwaitingPayment();
                             $agr      = $app->agreement;
                             $lookup   = $app->screened_at ? $app->screeningLookup : null;
+                            $moveInv  = $paying ? $app->moveInInvoice : null;
                         @endphp
 
                         <div class="col-12 col-md-6 col-xl-4 ta-card-col">
@@ -390,7 +411,12 @@ select.ta-form-control {
                                         <p class="ta-applicant-name">{{ $app->first_name }} {{ $app->last_name }}</p>
                                         <p class="ta-applicant-meta">{{ $app->email }}</p>
                                     </div>
-                                    @if($awaiting)
+                                    @if($paying)
+                                    <span class="ta-badge ta-badge-paying">
+                                        <span style="width:5px;height:5px;border-radius:50%;display:inline-block;background:#1D9E75"></span>
+                                        {{ __('Awaiting payment') }}
+                                    </span>
+                                    @elseif($awaiting)
                                     <span class="ta-badge ta-badge-awaiting">
                                         <span style="width:5px;height:5px;border-radius:50%;display:inline-block;background:var(--blue)"></span>
                                         {{ __('Awaiting signature') }}
@@ -427,6 +453,13 @@ select.ta-form-control {
                                     <div class="ta-info-row">
                                         <span class="ta-info-label">{{ __('Family') }}</span>
                                         <span class="ta-info-value">{{ $app->family_member }} {{ __('members') }}</span>
+                                    </div>
+                                    @endif
+
+                                    @if($app->preferred_move_in)
+                                    <div class="ta-info-row">
+                                        <span class="ta-info-label">{{ __('Wants to move in') }}</span>
+                                        <span class="ta-info-value" style="font-weight:600">{{ $app->preferred_move_in->format('d M Y') }}</span>
                                     </div>
                                     @endif
 
@@ -551,7 +584,9 @@ select.ta-form-control {
                                             @else
                                                 <strong>{{ $agr ? ucfirst($agr->status) : __('Sent') }}</strong>
                                                 — {{ $agr?->title }}
-                                                <div class="ta-muted">{{ __('Activates automatically when they sign.') }}</div>
+                                                <div class="ta-muted">{{ $app->require_payment
+                                                    ? __('Once they sign, they get the move-in invoice — paying it activates the tenancy.')
+                                                    : __('Activates automatically when they sign.') }}</div>
                                             @endif
                                             <div class="ta-muted" style="margin-top:4px">
                                                 @if($holdLive)
@@ -566,14 +601,81 @@ select.ta-form-control {
                                         </div>
                                     @endif
 
+                                    {{-- ── Move-in payment (payment, not the signature, secures the unit) ── --}}
+                                    @if($paying)
+                                        @php
+                                            $holdLive  = $app->holdIsLive();
+                                            $paidStuck = $moveInv && (int) $moveInv->status === INVOICE_STATUS_PAID;
+                                            $moveLines   = $moveInv ? $moveInv->invoiceItems()->with('invoiceType')->get() : collect();
+                                        @endphp
+                                        <div class="ta-section-label" style="margin-top:12px">{{ __('Move-in payment') }}</div>
+                                        <div class="ta-pipe {{ $paidStuck ? 'ta-pipe-bad' : (! $holdLive ? 'ta-pipe-warn' : 'ta-pipe-pay') }}">
+                                            <div class="ta-pay-steps">
+                                                <span class="ta-pay-step">✓ {{ __('Approved') }}</span>
+                                                @if($app->agreement_id)<span class="ta-pay-step">✓ {{ __('Signed') }}</span>@endif
+                                                <span class="ta-pay-step is-next">{{ $paidStuck ? __('Paid') : __('Pay') }}</span>
+                                            </div>
+                                            @if($paidStuck)
+                                                <strong>{{ __('Paid, but the tenancy could not activate') }}</strong>
+                                                <div>{{ __('The unit may have been taken after the reservation lapsed. Move them in if it is free — otherwise they are due a refund.') }}</div>
+                                            @elseif($moveInv)
+                                                <div class="ta-pay-amt">{{ currencyPrice($moveInv->amount) }}</div>
+                                                <div class="ta-pay-lines">
+                                                    @foreach($moveLines as $line)
+                                                        <div><span>{{ $line->description ?: optional($line->invoiceType)->name }}</span><span>{{ currencyPrice($line->amount) }}</span></div>
+                                                    @endforeach
+                                                </div>
+                                                <div class="ta-muted">{{ __('Invoice') }} {{ $moveInv->invoice_no }} · {{ __('activates the moment it is paid — by M-Pesa, or when you mark it paid.') }}</div>
+                                            @else
+                                                <strong>{{ __('Move-in invoice missing') }}</strong>
+                                                <div class="ta-muted">{{ __('Drop and re-approve the application, or move them in and raise the invoice yourself.') }}</div>
+                                            @endif
+                                            <div class="ta-muted" style="margin-top:4px">
+                                                @if($holdLive)
+                                                    {{ __('Unit reserved until') }} <strong>{{ $app->hold_expires_at->format('d M Y') }}</strong>
+                                                @else
+                                                    {{ __('Reservation lapsed — the unit is listed again. They can still pay while it stays free.') }}
+                                                @endif
+                                            </div>
+                                        </div>
+                                    @endif
+
                                 </div>{{-- /.ta-card-body --}}
 
                                 {{-- Card Footer --}}
                                 <div class="ta-card-footer">
-                                    @if($awaiting)
-                                        {{-- Override, deliberately SECONDARY: the normal path is "they sign → it activates".
+                                    @if($paying)
+                                        {{-- Override, deliberately SECONDARY: the normal path is "they pay → it activates".
+                                             If they paid cash, marking the move-in invoice PAID activates it AND records the
+                                             deposit as held — so that's the better route; this is for "trust them, bill later". --}}
+                                        <button type="button" class="ta-btn ta-btn-ghost"
+                                                onclick="taAction(@js(route('owner.tenant.applications.activate', $app->id)), {
+                                                    title: @js(__('Move them in before they pay?')),
+                                                    message: @js(__('The tenancy starts now and the move-in invoice stays open for them to pay. If they already paid you in cash, mark the move-in invoice as paid instead — that activates the tenancy and records the deposit as held.')),
+                                                    confirmText: @js(__('Move in without payment'))
+                                                })">
+                                            {{ __('Move in without payment') }}
+                                        </button>
+                                        @if(! $app->holdIsLive())
+                                        <button type="button" class="ta-btn ta-btn-ghost"
+                                                onclick="taAction(@js(route('owner.tenant.applications.extend-hold', $app->id)), null)">
+                                            {{ __('Re-reserve unit') }}
+                                        </button>
+                                        @endif
+                                    @elseif($awaiting)
+                                        {{-- Override, deliberately SECONDARY: the normal path is "they sign → next step".
                                              For a paper-signed agreement or a tenant who can't e-sign. The e-agreement stays
                                              open (they're still asked to sign) and the audit trail records the override. --}}
+                                        @if($app->require_payment)
+                                        <button type="button" class="ta-btn ta-btn-ghost"
+                                                onclick="taAction(@js(route('owner.tenant.applications.activate', $app->id)), {
+                                                    title: @js(__('Signed on paper?')),
+                                                    message: @js(__('Only do this if you hold a signed copy another way (e.g. on paper). We send them the move-in invoice now, and the tenancy activates once it is paid. The e-agreement stays open for them to sign, and this override is written to its audit trail.')),
+                                                    confirmText: @js(__('Skip e-signature'))
+                                                })">
+                                            {{ __('Signed on paper — skip e-signature') }}
+                                        </button>
+                                        @else
                                         <button type="button" class="ta-btn ta-btn-ghost"
                                                 onclick="taAction(@js(route('owner.tenant.applications.activate', $app->id)), {
                                                     title: @js(__('Move them in without the e-signature?')),
@@ -582,6 +684,7 @@ select.ta-form-control {
                                                 }, true)">
                                             {{ __('Activate without e-signature') }}
                                         </button>
+                                        @endif
                                         <div style="display:flex;gap:8px">
                                             <button type="button" class="ta-btn ta-btn-ghost"
                                                     onclick="taAction(@js(route('owner.tenant.applications.resend', $app->id)), {
@@ -619,7 +722,7 @@ select.ta-form-control {
                                         <svg width="13" height="13" viewBox="0 0 13 13" fill="none" aria-hidden="true">
                                             <path d="M3 3l7 7M10 3l-7 7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
                                         </svg>
-                                        {{ $awaiting ? __('Drop application') : __('Reject & Remove') }}
+                                        {{ ($awaiting || $paying) ? __('Drop application') : __('Reject & Remove') }}
                                     </button>
                                 </div>
 
@@ -676,7 +779,7 @@ select.ta-form-control {
                                                        onchange="taToggleAgreement({{ $app->id }}, this.checked)">
                                                 <div>
                                                     <strong>{{ __('Require a signed agreement before move-in') }}</strong>
-                                                    <span>{{ __('We e-mail/SMS them the agreement to sign. The unit is reserved for :days days and the tenancy activates the moment they sign — no rent is billed before then.', ['days' => $holdDays]) }}</span>
+                                                    <span>{{ __('We e-mail/SMS them the agreement to sign. The unit is reserved for :days days while they sign — nothing is billed before then.', ['days' => $holdDays]) }}</span>
                                                 </div>
                                             </label>
                                             @if($templates->count() > 1)
@@ -690,6 +793,22 @@ select.ta-form-control {
                                             </div>
                                             @endif
                                             @endif
+
+                                            {{-- Payment gate (default ON) — payment, not the signature, secures the unit. --}}
+                                            <label class="ta-check">
+                                                <input type="hidden" name="require_payment" value="0">
+                                                <input type="checkbox" name="require_payment" value="1" checked
+                                                       onchange="taTogglePayment({{ $app->id }}, this.checked)">
+                                                <div>
+                                                    <strong>{{ __('Require payment before move-in') }}</strong>
+                                                    <span>{{ __('After signing, they get one invoice for the security deposit + first rent with an M-Pesa pay link. The tenancy activates the moment it is paid. Untick if you will collect in cash and move them in yourself.') }}</span>
+                                                </div>
+                                            </label>
+                                            <div class="ta-firstmonth" id="firstMonth{{ $app->id }}">
+                                                <div class="ta-firstmonth-title">{{ __('Rent for the month they move in') }}</div>
+                                                <label><input type="radio" name="first_month" value="prorate" checked> {{ __('Only the days they live there (from the lease start)') }}</label>
+                                                <label><input type="radio" name="first_month" value="full"> {{ __('The full month') }}</label>
+                                            </div>
 
                                             {{-- Unit (pre-filled, owner can change if needed) --}}
                                             <div class="ta-form-group">
@@ -729,6 +848,7 @@ select.ta-form-control {
                                                                name="lease_start_date"
                                                                autocomplete="off"
                                                                placeholder="dd-mm-yyyy"
+                                                               value="{{ $app->preferred_move_in ? $app->preferred_move_in->format('d-m-Y') : '' }}"
                                                                required>
                                                         <i class="ri-calendar-2-line" style="position:absolute;right:10px;top:50%;transform:translateY(-50%);color:var(--gray-400);pointer-events:none"></i>
                                                     </div>
@@ -784,11 +904,17 @@ select.ta-form-control {
                                                 <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
                                                     <path d="M6 1v10M1 6h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
                                                 </svg>
-                                                {{ __('Add Security Deposit & Late Fee (optional)') }}
+                                                {{ __('Security Deposit & Late Fee') }}
                                             </button>
 
-                                            <div class="ta-optional-section" id="optionals_{{ $app->id }}">
-                                                @if($agreementsAvailable)
+                                            {{-- Open when the unit already carries a deposit, so the owner SEES what goes on the invoice. --}}
+                                            <div class="ta-optional-section {{ (float) ($unit?->security_deposit ?? 0) > 0 ? 'open' : '' }}" id="optionals_{{ $app->id }}">
+                                                @if($depositPolicyLabel)
+                                                <div class="ta-muted" style="font-size:12.5px;margin-bottom:10px">
+                                                    {{ __('From your deposit rule (:label). You can change it here for this tenant only.', ['label' => $depositPolicyLabel]) }}
+                                                    <a href="{{ route('owner.booking.index') }}#depositPolicy" style="text-decoration:underline">{{ __('Deposit rule') }}</a>
+                                                </div>
+                                                @elseif($agreementsAvailable)
                                                 <div class="ta-muted" style="font-size:12.5px;margin-bottom:10px">
                                                     {{ __('The deposit is written into the agreement. Set it here so the tenant signs the right figure — left blank, the agreement states that no deposit was agreed at signing.') }}
                                                 </div>
@@ -796,15 +922,17 @@ select.ta-form-control {
                                                 <div class="ta-form-row">
                                                     <div class="ta-form-group">
                                                         <label class="ta-form-label">{{ __('Security Deposit Type') }}</label>
+                                                        {{-- Pre-filled from the unit's own deposit setting so the agreement + move-in invoice carry it. --}}
+                                                        @php $uDep = (float) ($unit?->security_deposit ?? 0); $uDepType = (int) ($unit?->security_deposit_type ?? TYPE_FIXED); @endphp
                                                         <select class="ta-form-control" name="security_deposit_type">
                                                             <option value="">— {{ __('Select') }} —</option>
-                                                            <option value="{{ TYPE_FIXED }}">{{ __('Fixed') }}</option>
-                                                            <option value="{{ TYPE_PERCENTAGE }}">{{ __('Percentage of rent') }}</option>
+                                                            <option value="{{ TYPE_FIXED }}" @selected($uDep > 0 && $uDepType === TYPE_FIXED)>{{ __('Fixed') }}</option>
+                                                            <option value="{{ TYPE_PERCENTAGE }}" @selected($uDep > 0 && $uDepType === TYPE_PERCENTAGE)>{{ __('Percentage of rent') }}</option>
                                                         </select>
                                                     </div>
                                                     <div class="ta-form-group">
                                                         <label class="ta-form-label">{{ __('Security Deposit Amount') }}</label>
-                                                        <input type="number" class="ta-form-control" name="security_deposit" min="0" placeholder="0">
+                                                        <input type="number" class="ta-form-control" name="security_deposit" min="0" step="any" placeholder="0" value="{{ $uDep > 0 ? $uDep + 0 : '' }}">
                                                     </div>
                                                 </div>
                                                 <div class="ta-form-row">
@@ -866,9 +994,9 @@ select.ta-form-control {
                                             <strong>{{ $app->first_name }} {{ $app->last_name }}</strong>
                                             {{ __('of the rejection and permanently remove their application. This cannot be undone.') }}
                                         </p>
-                                        @if($awaiting)
+                                        @if($awaiting || $paying)
                                         <p style="font-size:12px;color:var(--gray-500);margin:10px 0 0;line-height:1.5">
-                                            {{ __('Their unsigned agreement is cancelled, the draft tenancy is discarded and the unit is released.') }}
+                                            {{ __('Their unsigned agreement is cancelled, any unpaid move-in invoice is removed, the draft tenancy is discarded and the unit is released.') }}
                                         </p>
                                         @endif
                                     </div>
@@ -947,6 +1075,11 @@ select.ta-form-control {
         if (t) t.style.display = on ? '' : 'none';
     }
 
+    function taTogglePayment(id, on) {
+        var f = document.getElementById('firstMonth' + id);
+        if (f) f.style.display = on ? '' : 'none';
+    }
+
     function taPost(url) {
         return fetch(url, {
             method: 'POST',
@@ -1011,7 +1144,7 @@ document.addEventListener('DOMContentLoaded', function () {
             var form = modalEl.querySelector('form');
             if (form) form.reset();
             // Re-sync the agreement checkbox's label/template picker with its reset state.
-            modalEl.querySelectorAll('input[type=checkbox][name=require_agreement]').forEach(function (cb) {
+            modalEl.querySelectorAll('input[type=checkbox][name=require_agreement], input[type=checkbox][name=require_payment]').forEach(function (cb) {
                 cb.dispatchEvent(new Event('change'));
             });
             // Also close any open optional sections inside this modal

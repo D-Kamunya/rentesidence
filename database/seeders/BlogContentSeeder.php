@@ -35,6 +35,28 @@ class BlogContentSeeder extends Seeder
         $this->seedBatch('blog_content_batch_v1', $this->batch1($catId), $authorId);
         $this->seedBatch('blog_content_batch_v2', $this->batch2($catId), $authorId);
         $this->seedBatch('blog_content_batch_v3', $this->batch3($catId), $authorId);
+        $this->seedBatch('blog_content_batch_v4', $this->batch4($catId), $authorId);
+    }
+
+    /** Release post — payment secures the unit, one deposit rule, instant booking (2026-12-02). */
+    private function batch4(array $catId): array
+    {
+        return [
+            [
+                'category_id'      => $catId['rent-and-payments'],
+                'title'            => 'The unit is taken when it is paid for: instant booking for landlords',
+                'excerpt'          => 'In real life a unit is secured by the money, not the handshake. Here is how a vacancy can now go from "I want it" to "paid and moved in" — even while you are busy.',
+                'meta_description' => 'How Kenyan landlords can let tenants book a vacant unit instantly: approved on the spot, tenancy agreement e-signed, deposit plus first rent paid over M-Pesa — and the unit secured the moment it is paid.',
+                'meta_keywords'    => 'instant booking rental Kenya, pay deposit M-Pesa, secure rental unit, landlord deposit rule, rent plus deposit, vacancy Kenya',
+                'body'             =>
+                    "<p>Ask any landlord what actually makes a unit taken, and the answer is never the signature. It is the money. \"I'll take it\" means little until the deposit and first rent are paid — and until then, the unit is still effectively on the market. So that is how a booking should work online too.</p>"
+                    . "<h3>Sign, then pay — and the payment is what counts</h3><p>When you approve an applicant, they sign the tenancy agreement on their phone and then get one M-Pesa invoice: the deposit plus the first month's rent. The tenancy starts the moment it is paid. The deposit is recorded as held (it is the tenant's money, kept separate from your income), and monthly rent bills itself from the next month — never charging the move-in month twice.</p>"
+                    . "<h3>One deposit rule, every unit</h3><p>Most Kenyan landlords take one month's rent as the deposit, so the first payment is two months. Set that once as your deposit rule and every unit follows it — including new ones. You see exactly what changes before anything is saved, and tenants who already live with you keep the deposit they agreed to.</p>"
+                    . "<h3>Instant booking, when you want it</h3><p>If you would rather not be the bottleneck, switch on instant booking for a property. Applicants are approved the moment they apply, sign, pay, and move in — with the unit held for them while they do, so two people are never promised the same home. You can turn it on once the basics are ready: a way to receive the payment, a deposit rule and an agreement template.</p>"
+                    . "<h3>Still your decision when it matters</h3><p>Instant does not mean careless. Each booking is checked as it arrives, and anything unusual — a poor rental-history result if you screen, an email that belongs to someone else's account, a phone number already holding another unit — simply waits for you, with the reason. You never lose an applicant, and you never hand over a unit that was not paid for.</p>"
+                    . "<h3>Built on the money rail</h3><p>This is what a property-finance platform is for: the agreement, the deposit and the rent all move through one record you can trust, from the first payment to the refund at move-out. <a href=\"/\">See how it works</a>.</p>",
+            ],
+        ];
     }
 
     /** Release post — application → screening → e-signed agreement → move-in (2026-11-30). */

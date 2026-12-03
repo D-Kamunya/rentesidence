@@ -46,6 +46,34 @@ class DashboardController extends Controller
                 ->latest('id')->first();
         }
 
+        // Booking awaiting its move-in payment → "Pay to secure your unit" (payment, not the signature,
+        // is what secures it). The pay link is refreshed if it lapsed, like scan-to-pay does.
+        $data['moveInPayment']        = null;
+        $data['moveInRequiresPayment'] = false;
+        if ((int) $tenantUser->status === TENANT_STATUS_DRAFT) {
+            try {
+                $bookingApp = \App\Models\HouseHuntApplication::where('tenant_id', $tenantUser->id)
+                    ->whereIn('status', [HOUSE_HUNT_APPLICATION_AWAITING_SIGNATURE, HOUSE_HUNT_APPLICATION_AWAITING_PAYMENT])
+                    ->latest('id')->first();
+                $data['moveInRequiresPayment'] = (bool) optional($bookingApp)->require_payment;
+                if ($bookingApp && $bookingApp->isAwaitingPayment() && $bookingApp->move_in_invoice_id) {
+                    $inv = Invoice::where('id', $bookingApp->move_in_invoice_id)->where('tenant_id', $tenantUser->id)
+                        ->whereIn('status', [INVOICE_STATUS_PENDING, INVOICE_STATUS_OVER_DUE])->first();
+                    if ($inv) {
+                        if (empty($inv->payment_token) || empty($inv->payment_token_expires_at)
+                            || \Illuminate\Support\Carbon::parse($inv->payment_token_expires_at)->isPast()) {
+                            $inv->payment_token = (string) \Illuminate\Support\Str::uuid();
+                            $inv->payment_token_expires_at = invoicePayTokenExpiry(now()->addDays(3));
+                            $inv->save();
+                        }
+                        $data['moveInPayment'] = ['invoice' => $inv, 'until' => $bookingApp->hold_expires_at];
+                    }
+                }
+            } catch (\Throwable $e) {
+                // Pre-migration or partial data — the dashboard must still render.
+            }
+        }
+
         $data['profileIncomplete'] = ! $data['tenancyEnded']
             && (empty($tenantUser->job) || empty($tenantUser->age) || empty($tenantUser->family_member));
         $data['invoices'] = Invoice::where('tenant_id', $tenantUser->id)
