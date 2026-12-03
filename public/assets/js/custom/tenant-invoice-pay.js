@@ -43,7 +43,10 @@ $(document).on("click", ".paymentGateway", function () {
         $("#mpesa_account_id").attr("required", false);
         $("#mpesaAccountAppend").addClass("d-none");
     } else if (selectGateway == "mpesa") {
-        $("#mpesa_account_id").val("");
+        // One account → keep it selected (nothing to choose); several → the tenant picks.
+        var $acc  = $("#mpesa_account_id");
+        var $real = $acc.find("option").filter(function () { return this.value !== ""; });
+        $acc.val($real.length === 1 ? $real.val() : "").trigger("change");
         $("#mpesa_selectGateway").val(selectGateway);
         $("#mpesa_selectCurrency").val("");
         $("#mpesaAccountAppend").removeClass("d-none");
@@ -291,23 +294,20 @@ $("#mpesaPayBtn").on("click", function () {
 
 // ── Mpesa account select (for code payment modal) ────────────────────────────
 $(document).on("change", "#mpesa_account_id", function () {
+    // Read the numbers from data attributes — never by parsing the label (that drifted and left the
+    // "paid with a code" steps blank, with a stale hard-coded paybill as the fallback).
     var selectedOption = $(this).find("option:selected");
-    var textContent    = selectedOption.text().trim();
-    var details        = selectedOption.data("details");
+    var details        = String(selectedOption.data("details") || "");
 
     $("#mpesa_code_account_id").val(selectedOption.val());
 
     if (details === "TILLNUMBER") {
-        var parts      = textContent.split("- Till Number: ");
-        var tillNumber = parts.length > 1 ? parts[1].trim() : "";
-        document.getElementById("till-number").textContent = tillNumber;
+        document.getElementById("till-number").textContent = String(selectedOption.data("till") || "");
         $("#mpesa-code-payment-paybill").addClass("d-none");
         $("#mpesa-code-payment-till").removeClass("d-none");
     } else if (details === "PAYBILL") {
-        var paybillMatch     = textContent.match(/Paybill:\s*([\w\d]+)/);
-        var accountNameMatch = textContent.match(/Account Number:\s*([\w\d]+)/);
-        document.getElementById("bs-number").textContent  = paybillMatch     ? paybillMatch[1]     : "";
-        document.getElementById("acc-number").textContent = accountNameMatch ? accountNameMatch[1] : "";
+        document.getElementById("bs-number").textContent  = String(selectedOption.data("paybill") || "");
+        document.getElementById("acc-number").textContent = String(selectedOption.data("acc") || "");
         $("#mpesa-code-payment-paybill").removeClass("d-none");
         $("#mpesa-code-payment-till").addClass("d-none");
     }

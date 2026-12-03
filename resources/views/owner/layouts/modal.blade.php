@@ -122,7 +122,7 @@
                                         <li>Select Lipa na MPESA</li>
                                         <div class="" id="mpesa-code-payment-paybill">
                                             <li>Select Pay bill</li>
-                                            <li>Select Enter Business Number, and enter <strong id="bs-number">111739</strong></li>
+                                            <li>Select Enter Business Number, and enter <strong id="bs-number"></strong></li>
                                             <li>Select Enter Account Number and type <strong id="acc-number"></strong></li>
                                         </div>
                                         <div class="" id="mpesa-code-payment-till">

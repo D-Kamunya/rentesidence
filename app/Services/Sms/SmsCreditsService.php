@@ -63,6 +63,18 @@ class SmsCreditsService
             return;
         }
 
+        // The toast is for the OWNER (or their caretaker) on their own page. When someone else's
+        // request triggered the send — an applicant's instant booking, a tenant's action — it must
+        // never land in THEIR session (it showed on an applicant's login screen). Tell the owner
+        // through the bell + email instead, at most once a day.
+        $actor = auth()->user();
+        $ownersSide = $actor && ((int) $actor->id === (int) $ownerUserId
+            || ((int) $actor->role === USER_ROLE_MAINTAINER && (int) $actor->owner_user_id === (int) $ownerUserId));
+        if (! $ownersSide) {
+            self::notifySkippedTexts((int) $ownerUserId);
+            return;
+        }
+
         $notice ??= __('Your SMS credit balance is 0, so the text message was not sent. Top up SMS credits to enable text delivery.');
         $existing = trim((string) session()->get('warning'));
 
@@ -338,6 +350,32 @@ class SmsCreditsService
             );
         } catch (\Exception $e) {
             Log::error('SmsCreditsService: zero-credits notify failed – ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * A text to a tenant was skipped (0 credit) while the owner wasn't the one acting — e.g. an
+     * instant booking's login, agreement or pay-now SMS. Bell + email, throttled to once a day so a
+     * busy day doesn't flood them.
+     */
+    private static function notifySkippedTexts(int $ownerUserId): void
+    {
+        try {
+            if (! \Illuminate\Support\Facades\Cache::add('sms-skipped-notice:' . $ownerUserId, 1, now()->addDay())) {
+                return;
+            }
+            $owner = self::getOwner($ownerUserId);
+            if (! $owner || ! $owner->user) {
+                return;
+            }
+            $body = __('A text to one of your tenants or applicants wasn\'t sent because your SMS credit is 0. They still got it by email and in the app. Top up so texts go out too.');
+            SendSmsCreditsEmailJob::dispatch(
+                $owner->user,
+                (object) ['subject' => __('Texts to your tenants are being skipped'), 'message' => $body],
+                (object) ['title' => __('Texts skipped — SMS credit is 0'), 'body' => $body, 'url' => route('owner.sms.credits.index')],
+            );
+        } catch (\Throwable $e) {
+            Log::error('SmsCreditsService: skipped-texts notify failed – ' . $e->getMessage());
         }
     }
 
