@@ -776,6 +776,13 @@ if (!function_exists('grantFreeWelcomeSms')) {
 if (!function_exists('setUserPackage')) {
     function setUserPackage($userId, $package, $duration, $quantity = 1, $orderId = NULL, $grantSms = true)
     {
+        // The Transaction plan is never paid for by period (we earn per rent payment), so it must
+        // never lapse — whatever route assigns it (plan page, mode switch, a checkout order, admin).
+        // Free/trial assignments keep their own durations on purpose (trials must expire).
+        if (($package->pricing_model ?? null) === 'transaction') {
+            $duration = max((int) $duration, 365 * 50);
+        }
+
         OwnerPackage::where(['user_id' => $userId])->whereIn('status', [ACTIVE])->update(['status' => DEACTIVATE]);
 
         OwnerPackage::create([
