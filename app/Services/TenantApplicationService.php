@@ -958,7 +958,7 @@ class TenantApplicationService
             : route('tenant.join', array_filter(['for' => 'moving', 'email' => $app->email]));
         $nextLine   = $hasAccount
             ? __('Your search doesn\'t have to stop here — browse other homes available right now on :app.', ['app' => $appName])
-            : __('Your search doesn\'t have to stop here. Create your free :app account to keep looking — save the areas you like and we\'ll tell you when a good home opens up.', ['app' => $appName]);
+            : __('Your search doesn\'t have to stop here. Create your free :app account to keep looking for your next home.', ['app' => $appName]);
         $nextCta    = $hasAccount ? __('Keep searching') : __('Create your free account');
 
         try {

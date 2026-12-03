@@ -329,7 +329,26 @@ select.ta-form-control {
 .ta-pay-lines { margin: 4px 0 6px; }
 .ta-pay-lines div { display: flex; justify-content: space-between; gap: 8px; font-size: 11.5px; color: #37675A; }
 .ta-firstmonth { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: -6px 0 16px 34px; }
-.ta-firstmonth-title { font-size: 12px; font-weight: 600; color: var(--gray-700); }
+.ta-firstmonth-title { font-size: 12.5px; font-weight: 700; color: var(--gray-900); }
+.ta-fm-opt { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border-radius: 9px; border: 0.5px solid var(--gray-200); background: #fff; cursor: pointer; width: 100%; }
+.ta-fm-opt:has(input:checked) { border-color: var(--blue); background: var(--blue-ghost); }
+.ta-fm-opt input { margin-top: 3px; accent-color: var(--blue); }
+.ta-fm-opt span { display: flex; flex-direction: column; font-size: 13px; color: var(--gray-900); }
+.ta-fm-opt small { font-size: 12px; color: var(--gray-500); }
+.ta-hint { display: block; margin-top: 4px; font-size: 11.5px; color: var(--gray-400); }
+.ta-pay-sum { border: 0.5px solid #9FE1CB; background: #F2FBF7; border-radius: 10px; padding: 12px 14px; margin: 4px 0 14px; }
+.ta-pay-sum__title { font-size: 12.5px; font-weight: 700; color: #0F6E56; margin-bottom: 6px; }
+.ta-pay-sum__row { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; color: var(--gray-700); padding: 3px 0; }
+.ta-pay-sum__row em { font-style: normal; color: var(--gray-500); font-size: 12px; }
+.ta-pay-sum__total { border-top: 0.5px solid #9FE1CB; margin-top: 4px; padding-top: 7px; font-size: 14px; }
+.ta-pay-sum__total strong { color: #0B3D2E; font-size: 16px; }
+.ta-pay-sum__note { font-size: 11.5px; color: #37675A; margin-top: 4px; }
+.ta-adorn { position: relative; display: flex; align-items: stretch; }
+.ta-adorn .ta-form-control { flex: 1; }
+.ta-adorn__pre, .ta-adorn__suf { display: inline-flex; align-items: center; padding: 0 10px; font-size: 12.5px; font-weight: 700; color: var(--gray-500); background: var(--gray-50); border: 0.5px solid var(--gray-200); }
+.ta-adorn__pre { border-radius: 8px 0 0 8px; border-right: none; }
+.ta-adorn__suf { border-radius: 0 8px 8px 0; border-left: none; }
+.ta-adorn__pre[hidden], .ta-adorn__suf[hidden] { display: none; }
 .ta-firstmonth label { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--gray-700); padding: 6px 10px; border-radius: 8px; border: 0.5px solid var(--gray-200); background: #fff; cursor: pointer; }
 .ta-firstmonth input { accent-color: var(--blue); }
 
@@ -804,29 +823,32 @@ select.ta-form-control {
                                                     <span>{{ __('After signing, they get one invoice for the security deposit + first rent with an M-Pesa pay link. The tenancy activates the moment it is paid. Untick if you will collect in cash and move them in yourself.') }}</span>
                                                 </div>
                                             </label>
-                                            <div class="ta-firstmonth" id="firstMonth{{ $app->id }}">
-                                                <div class="ta-firstmonth-title">{{ __('Rent for the month they move in') }}</div>
-                                                <label><input type="radio" name="first_month" value="prorate" checked> {{ __('Only the days they live there (from the lease start)') }}</label>
-                                                <label><input type="radio" name="first_month" value="full"> {{ __('The full month') }}</label>
-                                            </div>
 
-                                            {{-- Unit (pre-filled, owner can change if needed) --}}
+                                            {{-- Unit (pre-filled, owner can change if needed). Each option carries its own
+                                                 rent / deposit / due day so switching unit refreshes the figures below. --}}
+                                            @php
+                                                $taUnitOpt = function ($u) {
+                                                    $isYearly = (int) $u->rent_type === PROPERTY_UNIT_RENT_TYPE_YEARLY;
+                                                    return 'data-rent="' . (float) $u->general_rent . '" data-rent-type="' . ($isYearly ? 'yearly' : ((int) $u->rent_type === PROPERTY_UNIT_RENT_TYPE_MONTHLY ? 'monthly' : 'other')) . '"'
+                                                        . ' data-dep-type="' . (int) ($u->security_deposit_type ?? TYPE_FIXED) . '" data-dep="' . (float) ($u->security_deposit ?? 0) . '"'
+                                                        . ' data-due="' . (int) ($isYearly ? ($u->yearly_due_day ?? 0) : ($u->monthly_due_day ?? 0)) . '"';
+                                                };
+                                                $uDep = (float) ($unit?->security_deposit ?? 0);
+                                                $uDepType = (int) ($unit?->security_deposit_type ?? TYPE_FIXED);
+                                                $uDue = (int) ($unit?->monthly_due_day ?? 0);
+                                            @endphp
                                             <div class="ta-form-group">
                                                 <label class="ta-form-label" for="unit_id_{{ $app->id }}">
                                                     {{ __('Unit to Assign') }} <span style="color:var(--red)">*</span>
                                                 </label>
-                                                <select class="ta-form-control" id="unit_id_{{ $app->id }}" name="unit_id" required>
-                                                    {{--
-                                                        Ideally load all vacant units for this property via a relationship.
-                                                        We pre-select the applied unit; owner can pick another if needed.
-                                                    --}}
-                                                    <option value="{{ $unit?->id }}" selected>
+                                                <select class="ta-form-control ta-calc" id="unit_id_{{ $app->id }}" name="unit_id" required data-ta-unit>
+                                                    <option value="{{ $unit?->id }}" selected {!! $unit ? $taUnitOpt($unit) : '' !!}>
                                                         {{ $unit?->unit_name ?? 'Unit ' . ($unit?->id ?? '') }}
                                                         — KES {{ number_format($unit?->general_rent ?? 0) }} / mo
                                                     </option>
                                                     @foreach ($property?->propertyUnits ?? [] as $pu)
                                                         @if($pu->id !== $unit?->id)
-                                                        <option value="{{ $pu->id }}">
+                                                        <option value="{{ $pu->id }}" {!! $taUnitOpt($pu) !!}>
                                                             {{ $pu->unit_name ?? 'Unit ' . $pu->id }}
                                                             — KES {{ number_format($pu->general_rent ?? 0) }} / mo
                                                         </option>
@@ -844,7 +866,7 @@ select.ta-form-control {
                                                     <div class="custom-datepicker" style="position:relative">
                                                         <input type="text"
                                                                id="lease_start_{{ $app->id }}"
-                                                               class="ta-form-control datepicker"
+                                                               class="ta-form-control datepicker ta-calc"
                                                                name="lease_start_date"
                                                                autocomplete="off"
                                                                placeholder="dd-mm-yyyy"
@@ -852,6 +874,9 @@ select.ta-form-control {
                                                                required>
                                                         <i class="ri-calendar-2-line" style="position:absolute;right:10px;top:50%;transform:translateY(-50%);color:var(--gray-400);pointer-events:none"></i>
                                                     </div>
+                                                    @if($app->preferred_move_in)
+                                                        <small class="ta-hint">{{ __('The move-in date they asked for.') }}</small>
+                                                    @endif
                                                 </div>
                                                 <div class="ta-form-group">
                                                     <label class="ta-form-label" for="lease_end_{{ $app->id }}">
@@ -877,7 +902,7 @@ select.ta-form-control {
                                                     </label>
                                                     <input type="number"
                                                            id="general_rent_{{ $app->id }}"
-                                                           class="ta-form-control"
+                                                           class="ta-form-control ta-calc"
                                                            name="general_rent"
                                                            value="{{ $unit?->general_rent ?? '' }}"
                                                            min="1"
@@ -892,66 +917,93 @@ select.ta-form-control {
                                                            class="ta-form-control"
                                                            name="due_date"
                                                            placeholder="e.g. 5"
+                                                           value="{{ $uDue >= 1 ? $uDue : '' }}"
                                                            min="1" max="31"
                                                            required>
+                                                    @if($uDue >= 1)
+                                                        <small class="ta-hint">{{ __('From the unit\'s settings.') }}</small>
+                                                    @endif
                                                 </div>
                                             </div>
 
-                                            {{-- Optional: security deposit + late fee --}}
-                                            <button type="button"
-                                                    class="ta-optional-toggle"
-                                                    data-target="optionals_{{ $app->id }}">
-                                                <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-                                                    <path d="M6 1v10M1 6h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
-                                                </svg>
-                                                {{ __('Security Deposit & Late Fee') }}
-                                            </button>
+                                            {{-- Rent for the move-in month — each choice shows its own figure. --}}
+                                            <div class="ta-firstmonth" id="firstMonth{{ $app->id }}">
+                                                <div class="ta-firstmonth-title">{{ __('Rent for the month they move in') }}</div>
+                                                <label class="ta-fm-opt"><input type="radio" class="ta-calc" name="first_month" value="prorate" checked>
+                                                    <span><strong>{{ __('Only the days they live there') }}</strong><small data-ta-eg="prorate"></small></span></label>
+                                                <label class="ta-fm-opt"><input type="radio" class="ta-calc" name="first_month" value="full">
+                                                    <span><strong>{{ __('The full month') }}</strong><small data-ta-eg="full"></small></span></label>
+                                            </div>
 
-                                            {{-- Open when the unit already carries a deposit, so the owner SEES what goes on the invoice. --}}
-                                            <div class="ta-optional-section {{ (float) ($unit?->security_deposit ?? 0) > 0 ? 'open' : '' }}" id="optionals_{{ $app->id }}">
-                                                @if($depositPolicyLabel)
+                                            {{-- What they'll pay — answers "how much will they pay once I send this?" --}}
+                                            <div class="ta-pay-sum" data-ta-sum>
+                                                <div class="ta-pay-sum__title" data-ta-sum-title>{{ __('What they\'ll pay to move in') }}</div>
+                                                <div class="ta-pay-sum__row"><span data-ta-rent-label>{{ __('First rent') }}</span><strong data-ta-rent>—</strong></div>
+                                                <div class="ta-pay-sum__row"><span>{{ __('Deposit') }} <em data-ta-dep-label></em></span><strong data-ta-dep>—</strong></div>
+                                                <div class="ta-pay-sum__row ta-pay-sum__total"><span>{{ __('Total') }}</span><strong data-ta-total>—</strong></div>
+                                                <div class="ta-pay-sum__note" data-ta-sum-note></div>
+                                            </div>
+
+                                            {{-- Per-tenant deposit override (the inputs always submit — this only reveals them). --}}
+                                            <button type="button" class="ta-optional-toggle" data-target="depcustom_{{ $app->id }}">
+                                                <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M6 1v10M1 6h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                                                {{ __('Customize this tenant\'s deposit') }}
+                                            </button>
+                                            <div class="ta-optional-section" id="depcustom_{{ $app->id }}">
                                                 <div class="ta-muted" style="font-size:12.5px;margin-bottom:10px">
-                                                    {{ __('From your deposit rule (:label). You can change it here for this tenant only.', ['label' => $depositPolicyLabel]) }}
-                                                    <a href="{{ route('owner.booking.index') }}#depositPolicy" style="text-decoration:underline">{{ __('Deposit rule') }}</a>
-                                                </div>
-                                                @elseif($agreementsAvailable)
-                                                <div class="ta-muted" style="font-size:12.5px;margin-bottom:10px">
-                                                    {{ __('The deposit is written into the agreement. Set it here so the tenant signs the right figure — left blank, the agreement states that no deposit was agreed at signing.') }}
-                                                </div>
-                                                @endif
-                                                <div class="ta-form-row">
-                                                    <div class="ta-form-group">
-                                                        <label class="ta-form-label">{{ __('Security Deposit Type') }}</label>
-                                                        {{-- Pre-filled from the unit's own deposit setting so the agreement + move-in invoice carry it. --}}
-                                                        @php $uDep = (float) ($unit?->security_deposit ?? 0); $uDepType = (int) ($unit?->security_deposit_type ?? TYPE_FIXED); @endphp
-                                                        <select class="ta-form-control" name="security_deposit_type">
-                                                            <option value="">— {{ __('Select') }} —</option>
-                                                            <option value="{{ TYPE_FIXED }}" @selected($uDep > 0 && $uDepType === TYPE_FIXED)>{{ __('Fixed') }}</option>
-                                                            <option value="{{ TYPE_PERCENTAGE }}" @selected($uDep > 0 && $uDepType === TYPE_PERCENTAGE)>{{ __('Percentage of rent') }}</option>
-                                                        </select>
-                                                    </div>
-                                                    <div class="ta-form-group">
-                                                        <label class="ta-form-label">{{ __('Security Deposit Amount') }}</label>
-                                                        <input type="number" class="ta-form-control" name="security_deposit" min="0" step="any" placeholder="0" value="{{ $uDep > 0 ? $uDep + 0 : '' }}">
-                                                    </div>
+                                                    @if($depositPolicyLabel)
+                                                        {{ __('Your deposit rule is :label. A change here applies to this tenant only — it goes into their agreement.', ['label' => $depositPolicyLabel]) }}
+                                                        <a href="{{ route('owner.booking.index') }}#depositPolicy" style="text-decoration:underline">{{ __('Deposit rule') }}</a>
+                                                    @else
+                                                        {{ __('The deposit goes into the agreement. Leave it at 0 for no deposit.') }}
+                                                    @endif
                                                 </div>
                                                 <div class="ta-form-row">
                                                     <div class="ta-form-group">
-                                                        <label class="ta-form-label">{{ __('Late Fee Type') }}</label>
-                                                        <select class="ta-form-control" name="late_fee_type">
-                                                            <option value="">— {{ __('Select') }} —</option>
-                                                            <option value="{{ TYPE_FIXED }}">{{ __('Fixed') }}</option>
-                                                            <option value="{{ TYPE_PERCENTAGE }}">{{ __('Percentage of rent') }}</option>
+                                                        <label class="ta-form-label">{{ __('Deposit type') }}</label>
+                                                        <select class="ta-form-control ta-calc" name="security_deposit_type" data-ta-amt-type="dep">
+                                                            <option value="{{ TYPE_FIXED }}" @selected($uDepType !== TYPE_PERCENTAGE)>{{ __('Fixed amount') }}</option>
+                                                            <option value="{{ TYPE_PERCENTAGE }}" @selected($uDepType === TYPE_PERCENTAGE)>{{ __('Percentage of rent') }}</option>
                                                         </select>
                                                     </div>
                                                     <div class="ta-form-group">
-                                                        <label class="ta-form-label">{{ __('Late Fee Amount') }}</label>
-                                                        <input type="number" class="ta-form-control" name="late_fee" min="0" placeholder="0">
+                                                        <label class="ta-form-label" data-ta-amt-label="dep">{{ $uDepType === TYPE_PERCENTAGE ? __('Deposit (% of rent)') : __('Deposit amount (KES)') }}</label>
+                                                        <div class="ta-adorn">
+                                                            <span class="ta-adorn__pre" data-ta-amt-pre="dep" @if($uDepType === TYPE_PERCENTAGE) hidden @endif>KES</span>
+                                                            <input type="number" class="ta-form-control ta-calc" name="security_deposit" min="0" step="any" placeholder="0" value="{{ $uDep > 0 ? $uDep + 0 : '' }}">
+                                                            <span class="ta-adorn__suf" data-ta-amt-suf="dep" @if($uDepType !== TYPE_PERCENTAGE) hidden @endif>%</span>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+
+                                            {{-- Late fee + incident receipt — optional terms, out of the way. --}}
+                                            <button type="button" class="ta-optional-toggle" data-target="terms_{{ $app->id }}">
+                                                <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M6 1v10M1 6h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                                                {{ __('Late fee & other terms (optional)') }}
+                                            </button>
+                                            <div class="ta-optional-section" id="terms_{{ $app->id }}">
+                                                @php $uLate = (float) ($unit?->late_fee ?? 0); $uLateType = (int) ($unit?->late_fee_type ?? TYPE_FIXED); @endphp
+                                                <div class="ta-form-row">
+                                                    <div class="ta-form-group">
+                                                        <label class="ta-form-label">{{ __('Late fee type') }}</label>
+                                                        <select class="ta-form-control" name="late_fee_type" data-ta-amt-type="late">
+                                                            <option value="{{ TYPE_FIXED }}" @selected($uLateType !== TYPE_PERCENTAGE)>{{ __('Fixed amount') }}</option>
+                                                            <option value="{{ TYPE_PERCENTAGE }}" @selected($uLateType === TYPE_PERCENTAGE)>{{ __('Percentage of rent') }}</option>
+                                                        </select>
+                                                    </div>
+                                                    <div class="ta-form-group">
+                                                        <label class="ta-form-label" data-ta-amt-label="late">{{ $uLateType === TYPE_PERCENTAGE ? __('Late fee (% of rent)') : __('Late fee amount (KES)') }}</label>
+                                                        <div class="ta-adorn">
+                                                            <span class="ta-adorn__pre" data-ta-amt-pre="late" @if($uLateType === TYPE_PERCENTAGE) hidden @endif>KES</span>
+                                                            <input type="number" class="ta-form-control" name="late_fee" min="0" step="any" placeholder="0" value="{{ $uLate > 0 ? $uLate + 0 : '' }}">
+                                                            <span class="ta-adorn__suf" data-ta-amt-suf="late" @if($uLateType !== TYPE_PERCENTAGE) hidden @endif>%</span>
+                                                        </div>
                                                     </div>
                                                 </div>
                                                 <div class="ta-form-group">
-                                                    <label class="ta-form-label">{{ __('Incident Receipt') }}</label>
-                                                    <input type="number" class="ta-form-control" name="incident_receipt" min="0" placeholder="0">
+                                                    <label class="ta-form-label">{{ __('Incident receipt amount (KES)') }}</label>
+                                                    <input type="number" class="ta-form-control" name="incident_receipt" min="0" placeholder="0" value="{{ (float) ($unit?->incident_receipt ?? 0) > 0 ? (float) $unit->incident_receipt + 0 : '' }}">
                                                 </div>
                                             </div>
 
@@ -1078,7 +1130,91 @@ select.ta-form-control {
     function taTogglePayment(id, on) {
         var f = document.getElementById('firstMonth' + id);
         if (f) f.style.display = on ? '' : 'none';
+        var m = document.getElementById('assignModal' + id);
+        if (m) taCalc(m);
     }
+
+    // ── Move-in figures (mirrors the server's move-in invoice: lease-start month, pro-rated from the
+    // lease day when monthly and mid-month; a lease in an earlier month bills this month in full). ──
+    var TA_MONEY = function (n) { return 'KES ' + Math.round(n).toLocaleString(); };
+    @php $taMonths = array_map(fn ($m) => \Carbon\Carbon::create(2000, $m, 1)->translatedFormat('M'), range(1, 12)); @endphp
+    var TA_MONTHS = {!! json_encode($taMonths) !!};
+    var TA_RULE_LABEL = @json($depositPolicyLabel);
+    function taParseDate(v) {
+        var m = /^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})$/.exec(v || '');
+        if (m) return new Date(+m[3], +m[2] - 1, +m[1]);
+        m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v || '');
+        return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null;
+    }
+    function taCalc(modal) {
+        var q = function (sel) { return modal.querySelector(sel); };
+        var opt = q('[data-ta-unit]').selectedOptions[0] || {};
+        var rentType = (opt.dataset || {}).rentType || 'monthly';
+        var rent = parseFloat(q('input[name=general_rent]').value) || 0;
+        var lease = taParseDate(q('input[name=lease_start_date]').value);
+        var today = new Date(); today.setHours(0, 0, 0, 0);
+        if (!lease || lease < new Date(today.getFullYear(), today.getMonth(), 1)) {
+            // No date yet, or a lease that started in an earlier month → this month, in full.
+            lease = lease && lease < new Date(today.getFullYear(), today.getMonth(), 1) ? null : lease;
+        }
+        var start = lease || today;
+        var dim = new Date(start.getFullYear(), start.getMonth() + 1, 0).getDate();
+        var days = dim - start.getDate() + 1;
+        var mon = TA_MONTHS[start.getMonth()];
+        var proratable = rentType === 'monthly' && lease && start.getDate() > 1;
+        var prorated = proratable ? Math.round(rent / dim * days * 100) / 100 : rent;
+
+        var egP = q('[data-ta-eg="prorate"]'), egF = q('[data-ta-eg="full"]');
+        if (egP) egP.textContent = proratable
+            ? @json(__('Moving in on')) + ' ' + start.getDate() + ' ' + mon + ' → ' + TA_MONEY(prorated) + ' ' + @json(__('for')) + ' ' + start.getDate() + '–' + dim + ' ' + mon + ' (' + days + ' ' + @json(__('days')) + ')'
+            : @json(__('Same as the full month — they move in on the 1st or the rent isn\'t monthly.'));
+        if (egF) egF.textContent = TA_MONEY(rent) + ' ' + @json(__('for')) + ' ' + mon + ', ' + @json(__('whatever day they arrive.'));
+
+        var fm = (q('input[name=first_month]:checked') || {}).value || 'prorate';
+        var firstRent = fm === 'full' ? rent : prorated;
+
+        var depType = parseInt(q('select[name=security_deposit_type]').value, 10);
+        var depVal = parseFloat(q('input[name=security_deposit]').value) || 0;
+        var deposit = depType === {{ TYPE_PERCENTAGE }} ? Math.round(rent * depVal / 100 * 100) / 100 : depVal;
+        var depLabel = depVal <= 0 ? @json(__('(none)'))
+            : (depType === {{ TYPE_PERCENTAGE }} ? '(' + depVal + '% ' + @json(__('of rent')) + ')' : '(' + @json(__('fixed')) + ')');
+        if (TA_RULE_LABEL && depVal > 0) depLabel += ' · ' + @json(__('your rule:')) + ' ' + TA_RULE_LABEL;
+
+        var payOn = q('input[type=checkbox][name=require_payment]');
+        payOn = payOn ? payOn.checked : true;
+        q('[data-ta-sum-title]').textContent = payOn ? @json(__('What they\'ll pay to move in')) : @json(__('Move-in amount (you\'ll invoice it yourself)'));
+        q('[data-ta-rent-label]').textContent = @json(__('First rent')) + ' — ' + mon + (fm === 'full' || !proratable ? '' : ' (' + days + ' ' + @json(__('days')) + ')');
+        q('[data-ta-rent]').textContent = TA_MONEY(firstRent);
+        q('[data-ta-dep-label]').textContent = depLabel;
+        q('[data-ta-dep]').textContent = TA_MONEY(deposit);
+        q('[data-ta-total]').textContent = TA_MONEY(firstRent + deposit);
+        q('[data-ta-sum-note]').textContent = payOn
+            ? @json(__('One M-Pesa invoice after they sign. Rent then bills automatically from the following month.'))
+            : '';
+    }
+    // Switching unit refreshes rent / deposit / due day from that unit, then the figures.
+    $(document).on('change', '.ta-modal [data-ta-unit]', function () {
+        var modal = this.closest('.ta-modal'), d = (this.selectedOptions[0] || {}).dataset || {};
+        modal.querySelector('input[name=general_rent]').value = d.rent || '';
+        if (+d.due >= 1) modal.querySelector('input[name=due_date]').value = d.due;
+        var t = modal.querySelector('select[name=security_deposit_type]');
+        t.value = d.depType === '{{ TYPE_PERCENTAGE }}' ? '{{ TYPE_PERCENTAGE }}' : '{{ TYPE_FIXED }}';
+        modal.querySelector('input[name=security_deposit]').value = +d.dep > 0 ? d.dep : '';
+        taAdorn(t);
+        taCalc(modal);
+    });
+    $(document).on('change input changeDate', '.ta-modal .ta-calc', function () { taCalc(this.closest('.ta-modal')); });
+    // % vs KES: the label and the marker follow the type.
+    function taAdorn(sel) {
+        var key = sel.dataset.taAmtType, modal = sel.closest('.ta-modal'), pct = sel.value === '{{ TYPE_PERCENTAGE }}';
+        var lbl = modal.querySelector('[data-ta-amt-label="' + key + '"]');
+        var names = { dep: [@json(__('Deposit (% of rent)')), @json(__('Deposit amount (KES)'))], late: [@json(__('Late fee (% of rent)')), @json(__('Late fee amount (KES)'))] };
+        if (lbl) lbl.textContent = names[key][pct ? 0 : 1];
+        modal.querySelector('[data-ta-amt-pre="' + key + '"]').hidden = pct;
+        modal.querySelector('[data-ta-amt-suf="' + key + '"]').hidden = !pct;
+    }
+    $(document).on('change', '.ta-modal [data-ta-amt-type]', function () { taAdorn(this); });
+    $(document).on('shown.bs.modal', '.ta-modal', function () { taCalc(this); });
 
     function taPost(url) {
         return fetch(url, {
