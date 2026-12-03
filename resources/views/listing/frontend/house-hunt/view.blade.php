@@ -43,8 +43,15 @@
   .hd-loc{display:inline-flex;align-items:center;gap:8px;margin-top:12px;color:#E4DED2;font-size:17px;
     text-shadow:0 1px 8px rgba(0,0,0,.6)}
   .hd-loc svg{width:17px;height:17px;color:var(--amber)}
-  .hd-hero__badge{position:absolute;top:130px;right:20px;z-index:2;background:rgba(24,95,165,.9);color:#fff;
+  .hd-hero__badges{position:absolute;top:130px;right:20px;z-index:2;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+  .hd-hero__badge{background:rgba(24,95,165,.9);color:#fff;
     font-size:12px;font-weight:600;padding:7px 14px;border-radius:99px}
+  /* Instant booking chip — green pill with a lightning bolt, same everywhere */
+  .cs-ib-chip{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;letter-spacing:.01em;
+    color:#fff;background:rgba(15,110,86,.94);border:1px solid rgba(255,255,255,.28);border-radius:99px;padding:5px 12px;
+    box-shadow:0 4px 14px -6px rgba(0,0,0,.45);backdrop-filter:blur(6px);white-space:nowrap}
+  .cs-ib-chip svg{width:13px;height:13px;color:#FFD08A}
+
 
   /* Back link */
   .hd-back{display:inline-flex;align-items:center;gap:8px;color:var(--stone-500);font-size:14px;font-weight:600;
@@ -180,7 +187,11 @@
         {{ $property['city_id'] ?? '' }}{{ (!empty($property['city_id']) && !empty($property['state_id'])) ? ', ' : '' }}{{ $property['state_id'] ?? '' }}
       </span>
     </div>
-    <span class="hd-hero__badge">{{ $units->count() }} {{ __('vacant units') }}</span>
+    @php $heroInstant = (bool) \App\Models\Property::where('id', $property['id'])->value('instant_book'); @endphp
+    <div class="hd-hero__badges">
+      @if($heroInstant)<span class="cs-ib-chip"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12L13 2z"/></svg>{{ __('Instant booking') }}</span>@endif
+      <span class="hd-hero__badge">{{ $units->count() }} {{ __('vacant units') }}</span>
+    </div>
   </div>
 
   <div class="hd-wrap">
