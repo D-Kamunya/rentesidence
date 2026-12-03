@@ -948,28 +948,45 @@ class TenantApplicationService
         if (getOption('send_email_status', 0) != ACTIVE) {
             return;
         }
+
+        // Keep the search going — and grow the standalone tenant base: someone without an account is
+        // invited to create a free one (email pre-filled); someone who has one is sent back to search.
+        $hasAccount = User::where('email', $app->email)->exists();
+        $appName    = getOption('app_name') ?: 'Centresidence';
+        $nextUrl    = $hasAccount
+            ? route('house.hunt')
+            : route('tenant.join', array_filter(['for' => 'moving', 'email' => $app->email]));
+        $nextLine   = $hasAccount
+            ? __('Your search doesn\'t have to stop here — browse other homes available right now on :app.', ['app' => $appName])
+            : __('Your search doesn\'t have to stop here. Create your free :app account to keep looking — save the areas you like and we\'ll tell you when a good home opens up.', ['app' => $appName]);
+        $nextCta    = $hasAccount ? __('Keep searching') : __('Create your free account');
+
         try {
-            $mail = new MailService();
             $tpl = EmailTemplate::where('owner_user_id', $ownerId)
                 ->where('category', EMAIL_TEMPLATE_APPLICATION_REJECTED)
                 ->where('status', ACTIVE)
                 ->first();
 
             if ($tpl) {
+                // The owner's own wording, then our short "keep searching" line.
                 $content = getEmailTemplate($tpl->body, [
                     '{{applicant_name}}' => $app->first_name . ' ' . $app->last_name,
                     '{{property}}'       => $app->propertyUnit?->property?->name ?? '',
                     '{{unit}}'           => $app->propertyUnit?->unit_name ?? '',
-                    '{{app_name}}'       => getOption('app_name'),
+                    '{{app_name}}'       => $appName,
                 ]);
-                $mail->sendCustomizeMail([$app->email], $tpl->subject, $content);
+                $content .= '<p style="margin-top:18px">' . e($nextLine) . ' <a href="' . e($nextUrl) . '">' . e($nextCta) . ' &rarr;</a></p>';
+                (new MailService())->sendCustomizeMail([$app->email], $tpl->subject, $content);
             } else {
-                $mail->sendMail(
-                    [$app->email],
-                    getOption('app_name') . ' — ' . __('Application Update'),
-                    __('Thank you for your interest. Unfortunately your tenancy application has not been successful at this time.'),
-                    $ownerId
-                );
+                $this->sendCs([$app->email], $appName . ' — ' . __('Application Update'), [
+                    'eyebrow' => __('Application update'),
+                    'title'   => __('Thank you for applying'),
+                    'blocks'  => [
+                        ['type' => 'text', 'html' => e(__('Unfortunately your tenancy application has not been successful at this time.'))],
+                        ['type' => 'text', 'html' => e($nextLine)],
+                        ['type' => 'button', 'label' => $nextCta, 'url' => $nextUrl],
+                    ],
+                ]);
             }
         } catch (\Throwable $e) {
             Log::warning('Rejection notice failed', ['application_id' => $app->id, 'error' => $e->getMessage()]);
