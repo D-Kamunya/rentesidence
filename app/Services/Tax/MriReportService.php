@@ -71,11 +71,14 @@ class MriReportService
         return $period->copy()->startOfMonth()->addMonthNoOverflow()->day($this->dueDay());
     }
 
-    /** A unit's effective use: its own, else its property's (mixed/unknown → residential). */
+    /**
+     * A unit's effective use. Residential/commercial properties decide for all their units; only a
+     * property used for BOTH (mixed) looks at the unit's own choice (default residential).
+     */
     public static function effectiveUsage(?string $unitUsage, ?string $propertyUsage): string
     {
-        if (in_array($unitUsage, [self::USAGE_RESIDENTIAL, self::USAGE_COMMERCIAL], true)) {
-            return $unitUsage;
+        if ($propertyUsage === self::USAGE_MIXED) {
+            return $unitUsage === self::USAGE_COMMERCIAL ? self::USAGE_COMMERCIAL : self::USAGE_RESIDENTIAL;
         }
         return $propertyUsage === self::USAGE_COMMERCIAL ? self::USAGE_COMMERCIAL : self::USAGE_RESIDENTIAL;
     }

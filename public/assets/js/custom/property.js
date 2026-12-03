@@ -324,6 +324,12 @@ $(document).on("click", ".unit-edit", function () {
     commonAjax("GET", detailsUrl, getDataEditRes, getDataEditRes);
 });
 
+// Add-unit: show "Used as" only when the chosen property is used for BOTH.
+$(document).on("change", "#addUnitModal select[name=property_id]", function () {
+    var mixed = $(this).find("option:selected").data("usage") === "mixed";
+    $("#addUnitModal .js-unit-usage").prop("hidden", !mixed);
+});
+
 $(document).on("click", ".add-unit", function () {
     var selector = $("#addUnitModal");
     selector.find(".is-invalid").removeClass("is-invalid");
@@ -362,7 +368,10 @@ function getDataEditRes(response) {
     selector.find("input[name=condition]").val(response.data.unit.condition);
     selector.find("input[name=parking]").val(response.data.unit.parking);
     selector.find("input[name=general_rent]").val(response.data.unit.general_rent);
-    selector.find("select[name=usage]").val(response.data.unit.usage || "");
+    // "Used as" only for a property used for BOTH; a unit there defaults to residential.
+    var isMixed = (response.data.property && response.data.property.usage) === "mixed";
+    selector.find(".js-unit-usage").prop("hidden", !isMixed);
+    selector.find("select[name=usage]").val(response.data.unit.usage || "residential");
     
     if (response.data.unit.security_deposit_type === 0) {
         $('#security_deposit_type option[value="0"]').prop("selected", true);

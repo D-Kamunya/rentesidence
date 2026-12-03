@@ -137,8 +137,11 @@ class MriReportTest extends TestCase
         $this->assertSame('residential', MriReportService::effectiveUsage(null, 'residential'));
         $this->assertSame('commercial', MriReportService::effectiveUsage(null, 'commercial'));
         $this->assertSame('residential', MriReportService::effectiveUsage(null, 'mixed'));
-        $this->assertSame('commercial', MriReportService::effectiveUsage('commercial', 'residential'));
-        $this->assertSame('residential', MriReportService::effectiveUsage('residential', 'commercial'));
+        // A unit's own choice only counts in a property used for BOTH.
+        $this->assertSame('commercial', MriReportService::effectiveUsage('commercial', 'mixed'));
+        $this->assertSame('residential', MriReportService::effectiveUsage('residential', 'mixed'));
+        $this->assertSame('residential', MriReportService::effectiveUsage('commercial', 'residential')); // stale override ignored
+        $this->assertSame('commercial', MriReportService::effectiveUsage('residential', 'commercial'));
     }
 
     public function test_a_filed_month_is_frozen(): void
