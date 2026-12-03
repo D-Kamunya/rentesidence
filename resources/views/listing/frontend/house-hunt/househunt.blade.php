@@ -84,6 +84,13 @@
     padding:6px 12px;border-radius:99px;backdrop-filter:blur(6px)}
   .hh-badge--rent{background:rgba(24,95,165,.92);color:#fff}
   .hh-badge--sale{background:rgba(29,158,117,.92);color:#fff}
+  /* Instant booking chip — green pill with a lightning bolt, same everywhere */
+  .cs-ib-chip{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;letter-spacing:.01em;
+    color:#fff;background:rgba(15,110,86,.94);border:1px solid rgba(255,255,255,.28);border-radius:99px;padding:5px 12px;
+    box-shadow:0 4px 14px -6px rgba(0,0,0,.45);backdrop-filter:blur(6px);white-space:nowrap}
+  .cs-ib-chip svg{width:13px;height:13px;color:#FFD08A}
+  .hh-ib{position:absolute;top:12px;right:12px;z-index:2}
+
   .hh-card__body{padding:20px;display:flex;flex-direction:column;flex:1}
   .hh-card__title{font-size:18px;font-weight:700;color:var(--stone-900);line-height:1.3;margin:0}
   .hh-card__addr{display:flex;align-items:center;gap:7px;color:var(--stone-500);font-size:14px;margin-top:8px}
@@ -199,6 +206,9 @@
               <span class="hh-badge {{ $listing->type == 'sale' ? 'hh-badge--sale' : 'hh-badge--rent' }}">
                 {{ $listing->type == 'sale' ? __('For Sale') : __('For Rent') }}
               </span>
+              @if(!empty($listing->instant))
+                <span class="cs-ib-chip hh-ib"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12L13 2z"/></svg>{{ __('Instant booking') }}</span>
+              @endif
             </div>
             <div class="hh-card__body">
               <h3 class="hh-card__title">{{ $listing->name }}</h3>

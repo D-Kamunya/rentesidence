@@ -32,6 +32,12 @@ class HouseHuntController extends Controller
 
         $listings = collect();
 
+        // Properties with instant booking on — one lookup for the whole page (shown as a chip).
+        // ($rentals is a paginator — collect() of it would give its JSON parts, so take its items.)
+        $rentalItems = method_exists($rentals, 'items') ? $rentals->items() : $rentals;
+        $instantIds = \App\Models\Property::whereIn('id', collect($rentalItems)->pluck('property_id')->filter()->all() ?: [0])
+            ->where('instant_book', true)->pluck('id')->flip();
+
         foreach ($rentals as $property) {
             // Rent range is already available from the grouped query via
             // getEmptyUnitsGroupedByProperty — no second per-property query needed.
@@ -59,6 +65,7 @@ class HouseHuntController extends Controller
                 'agent'   => $property->owner_first_name . ' ' . $property->owner_last_name,
                 'slug'    => $property->property_id,
                 'type'    => 'rental',
+                'instant' => $instantIds->has($property->property_id),
             ]);
         }
 
