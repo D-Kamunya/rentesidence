@@ -257,6 +257,13 @@ class MriReportService
                     'month' => $r->period->format('F'), 'date' => $r->due_date->format('j M Y'),
                     'gross' => $this->money($r->gross_rent), 'tax' => $this->money((float) $r->tax_due + (float) $r->levy_due),
                 ]), false);
+            // The deadline nudge also goes by SMS — 1 credit from the OWNER's own SMS balance, skipped
+            // free when they have none or no phone (same rule as application alerts). At most one a month.
+            app(\App\Services\TenantApplicationService::class)->smsOwner((int) $r->owner_user_id,
+                __(':app: your :month rental income tax return is due :date — :amount to pay. File on iTax, then mark it filed.', [
+                    'app' => getOption('app_name') ?: 'Centresidence', 'month' => $r->period->format('F'),
+                    'date' => $r->due_date->format('j M'), 'amount' => $this->money((float) $r->tax_due + (float) $r->levy_due),
+                ]));
             $r->reminded_at = now();
             $r->save();
             $n++;

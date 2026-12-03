@@ -144,7 +144,7 @@
                         <label class="mri-switch">
                             <input type="checkbox" name="auto" value="1" @checked($settings['auto'])>
                             <span><strong>{{ __('Send me the report every month') }}</strong>
-                                <small>{{ __('On the 1st we send last month\'s figures, and a reminder a few days before the 20th if you haven\'t marked it filed.') }}</small></span>
+                                <small>{{ __('On the 1st we send last month\'s figures (in-app and email). A few days before the 20th, if it isn\'t marked filed, we remind you — also by SMS if you have SMS credits (1 credit).') }}</small></span>
                         </label>
                         <label class="mri-field">
                             <span>{{ __('Also send it to my accountant (optional)') }}</span>
