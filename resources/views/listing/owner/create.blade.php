@@ -384,7 +384,7 @@
     </style>
 @endpush
 @push('script')
-    <script src="{{ asset('assets/js/custom/listing/listing.js') }}"></script>
+    <script src="{{ asset('assets/js/custom/listing/listing.js') }}?v={{ @filemtime(public_path('assets/js/custom/listing/listing.js')) }}"></script>
 
     <script src="https://api.mapbox.com/mapbox-gl-js/plugins/mapbox-gl-geocoder/v5.0.0/mapbox-gl-geocoder.min.js"></script>
     <link rel="stylesheet"

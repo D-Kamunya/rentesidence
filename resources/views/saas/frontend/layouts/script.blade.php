@@ -23,7 +23,7 @@
 <!--Iconify Icon-->
 {{-- <script src="assets/js/iconify.min.js"></script> --}}
 <script src="{{ asset('assets/js/iconify.min.js') }}"></script>
-<script src="{{ asset('assets/js/custom/common.js') }}"></script>
+<script src="{{ asset('assets/js/custom/common.js') }}?v={{ @filemtime(public_path('assets/js/custom/common.js')) }}"></script>
 <script src="{{ asset('assets/js/toastr.min.js') }}"></script>
 <!-- Standalon Js Script Start -->
 

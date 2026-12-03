@@ -412,5 +412,5 @@
 
 @push('script')
     @include('common.layouts.datatable-script')
-    <script src="{{ asset('assets/js/custom/invoice-recurring.js') }}"></script>
+    <script src="{{ asset('assets/js/custom/invoice-recurring.js') }}?v={{ @filemtime(public_path('assets/js/custom/invoice-recurring.js')) }}"></script>
 @endpush

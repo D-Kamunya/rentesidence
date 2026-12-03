@@ -1029,7 +1029,7 @@
 
 @push('script')
     <script src="{{ asset('/') }}assets/js/pages/profile-setting.init.js"></script>
-    <script src="{{ asset('assets/js/custom/tenant.js') }}"></script>
+    <script src="{{ asset('assets/js/custom/tenant.js') }}?v={{ @filemtime(public_path('assets/js/custom/tenant.js')) }}"></script>
     <script>
     // Availability badge — runs after jQuery + tenant.js are loaded
     // is_occupied flag is set server-side in getPropertyWithUnitsById

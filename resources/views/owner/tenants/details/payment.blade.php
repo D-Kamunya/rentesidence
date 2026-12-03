@@ -771,9 +771,9 @@
 
 @push('script')
     @include('common.layouts.datatable-script')
-    <script src="{{ asset('assets/js/custom/tenant-payment.js') }}"></script>
+    <script src="{{ asset('assets/js/custom/tenant-payment.js') }}?v={{ @filemtime(public_path('assets/js/custom/tenant-payment.js')) }}"></script>
     {{-- Handles the "+ Add type" modal (invoiceTypeStoreDataRes + refreshes the type dropdowns). --}}
-    <script src="{{ asset('assets/js/custom/invoice-type2.js') }}"></script>
+    <script src="{{ asset('assets/js/custom/invoice-type2.js') }}?v={{ @filemtime(public_path('assets/js/custom/invoice-type2.js')) }}"></script>
     <script>
         // Selecting the "Rent" invoice type hides the Amount field — the system already knows this
         // unit's rent (the modal is tenant/unit-scoped), so the owner shouldn't retype it. Mirrors

@@ -118,5 +118,5 @@
 @endsection
 
 @push('script')
-    <script src="{{ asset('assets/js/custom/information-view.js') }}"></script>
+    <script src="{{ asset('assets/js/custom/information-view.js') }}?v={{ @filemtime(public_path('assets/js/custom/information-view.js')) }}"></script>
 @endpush

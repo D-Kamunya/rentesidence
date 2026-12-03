@@ -108,7 +108,7 @@
 
 @push('script')
     @include('common.layouts.datatable-script')
-    <script src="{{ asset('assets/js/custom/owner.js') }}"></script>
+    <script src="{{ asset('assets/js/custom/owner.js') }}?v={{ @filemtime(public_path('assets/js/custom/owner.js')) }}"></script>
     <script>
         (function () {
             var modal  = document.getElementById('assignAffModal');

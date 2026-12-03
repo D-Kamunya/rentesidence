@@ -163,5 +163,5 @@
 
 @push('script')
     @include('common.layouts.datatable-script')
-    <script src="{{ asset('assets/js/custom/tenant-maintenance-request.js') }}"></script>
+    <script src="{{ asset('assets/js/custom/tenant-maintenance-request.js') }}?v={{ @filemtime(public_path('assets/js/custom/tenant-maintenance-request.js')) }}"></script>
 @endpush

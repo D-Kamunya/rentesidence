@@ -142,5 +142,5 @@
 @endsection
 
 @push('script')
-    <script src="{{ asset('assets/js/custom/language.js') }}"></script>
+    <script src="{{ asset('assets/js/custom/language.js') }}?v={{ @filemtime(public_path('assets/js/custom/language.js')) }}"></script>
 @endpush

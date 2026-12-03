@@ -349,5 +349,5 @@
     @include('common.layouts.datatable-script')
     <script src="{{ asset('assets/js/pages/alldatatables.init.js') }}"></script>
     <script src="{{ asset('assets/js/pages/add-language-icon.init.js') }}"></script>
-    <script src="{{ asset('assets/js/custom/language.js') }}"></script>
+    <script src="{{ asset('assets/js/custom/language.js') }}?v={{ @filemtime(public_path('assets/js/custom/language.js')) }}"></script>
 @endpush

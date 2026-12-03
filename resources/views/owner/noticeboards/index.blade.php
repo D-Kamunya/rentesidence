@@ -767,5 +767,5 @@
 
 @push('script')
     @include('common.layouts.datatable-script')
-    <script src="{{ asset('assets/js/custom/noticeboard.js') }}"></script>
+    <script src="{{ asset('assets/js/custom/noticeboard.js') }}?v={{ @filemtime(public_path('assets/js/custom/noticeboard.js')) }}"></script>
 @endpush
