@@ -117,6 +117,21 @@ class MriReportTest extends TestCase
         $this->assertSame(2300.0, $july['total']);
     }
 
+    public function test_one_return_for_all_properties_with_per_property_subtotals_and_a_property_view(): void
+    {
+        $this->invoice(11, 1, [1 => 20000]);   // Flats
+        $this->invoice(32, 3, [1 => 15000]);   // Mixed → Flat 1
+
+        $all = $this->svc()->compute(10, Carbon::parse('2026-11-01'));
+        $this->assertSame(35000.0, $all['gross']);
+        $this->assertCount(2, $all['by_property']);
+        $this->assertSame('Flats', $all['by_property'][0]['property']);
+        $this->assertSame(20000.0, $all['by_property'][0]['gross']);
+
+        $one = $this->svc()->compute(10, Carbon::parse('2026-11-01'), 3);
+        $this->assertSame(15000.0, $one['gross']);
+    }
+
     public function test_effective_usage_rules(): void
     {
         $this->assertSame('residential', MriReportService::effectiveUsage(null, 'residential'));

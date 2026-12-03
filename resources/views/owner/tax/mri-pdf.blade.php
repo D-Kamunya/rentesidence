@@ -32,6 +32,17 @@
         </tr>
     </table>
 
+    @if ($c['by_property']->count() > 1)
+        <table class="lines" style="margin-bottom:14px">
+            <thead><tr><th>{{ __('Property') }}</th><th class="r">{{ __('Payments') }}</th><th class="r">{{ __('Rent received') }}</th></tr></thead>
+            <tbody>
+                @foreach ($c['by_property'] as $p)
+                    <tr><td>{{ $p['property'] }}</td><td class="r">{{ $p['payments'] }}</td><td class="r">{{ $money($p['gross']) }}</td></tr>
+                @endforeach
+            </tbody>
+        </table>
+    @endif
+
     <table class="lines">
         <thead><tr><th>{{ __('Received') }}</th><th>{{ __('Property') }}</th><th>{{ __('Unit') }}</th><th>{{ __('Tenant') }}</th><th>{{ __('Invoice') }}</th><th class="r">{{ __('Rent') }}</th></tr></thead>
         <tbody>

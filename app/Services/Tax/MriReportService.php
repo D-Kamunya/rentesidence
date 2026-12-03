@@ -85,7 +85,7 @@ class MriReportService
      *
      * @return array{period:Carbon, gross:float, tax:float, rate:float, due:Carbon, payments:int, units:int, commercial_excluded:float, lines:Collection}
      */
-    public function compute(int $ownerId, Carbon $period): array
+    public function compute(int $ownerId, Carbon $period, ?int $propertyId = null): array
     {
         $start = $period->copy()->startOfMonth();
         $end   = $start->copy()->endOfMonth();
@@ -102,11 +102,13 @@ class MriReportService
             ->whereNull('invoices.deleted_at')
             ->whereBetween('invoices.paid_at', [$start, $end])
             ->whereRaw('LOWER(invoice_types.name) = ?', ['rent'])
-            ->groupBy('invoices.id', 'invoices.invoice_no', 'invoices.paid_at', 'invoices.month', 'invoices.property_unit_id',
+            // A single-property VIEW (performance). The return itself always covers ALL properties.
+            ->when($propertyId, fn ($q) => $q->where('invoices.property_id', $propertyId))
+            ->groupBy('invoices.id', 'invoices.invoice_no', 'invoices.paid_at', 'invoices.month', 'invoices.property_unit_id', 'invoices.property_id',
                 'property_units.unit_name', 'property_units.usage', 'properties.name', 'properties.usage', 'users.first_name', 'users.last_name')
             ->orderBy('invoices.paid_at')
             ->get([
-                'invoices.id', 'invoices.invoice_no', 'invoices.paid_at', 'invoices.month', 'invoices.property_unit_id',
+                'invoices.id', 'invoices.invoice_no', 'invoices.paid_at', 'invoices.month', 'invoices.property_unit_id', 'invoices.property_id',
                 'property_units.unit_name', 'property_units.usage as unit_usage', 'properties.name as property_name',
                 'properties.usage as property_usage', 'users.first_name', 'users.last_name',
                 DB::raw('SUM(invoice_items.amount) as rent'),
@@ -121,6 +123,7 @@ class MriReportService
                 continue;
             }
             $lines->push([
+                'property_id' => (int) ($r->property_id ?? 0),
                 'invoice'  => $r->invoice_no ?: ('#' . $r->id),
                 'paid_at'  => Carbon::parse($r->paid_at),
                 'billed'   => (string) $r->month,
@@ -143,6 +146,10 @@ class MriReportService
             'levy_rate' => $levyRate, 'levy' => $levy, 'total' => round($tax + $levy, 2),
             'due' => $this->dueDate($start), 'payments' => $lines->count(), 'units' => $lines->pluck('unit_id')->unique()->count(),
             'commercial_excluded' => round($commercial, 2), 'lines' => $lines,
+            // Subtotals per property — one return covers them all; this shows where it came from.
+            'by_property' => $lines->groupBy('property_id')->map(fn ($g) => [
+                'property' => $g->first()['property'], 'gross' => round((float) $g->sum('rent'), 2), 'payments' => $g->count(),
+            ])->sortByDesc('gross')->values(),
         ];
     }
 
@@ -273,6 +280,15 @@ class MriReportService
 
     private function notifyPrepared(int $ownerId, MriReport $r): void
     {
+        // One return covers every property; with several, say where the rent came from.
+        $breakdown = '';
+        try {
+            $bp = $this->compute($ownerId, $r->period)['by_property'];
+            if ($bp->count() > 1) {
+                $breakdown = ' ' . __('By property:') . ' ' . $bp->map(fn ($p) => $p['property'] . ' ' . $this->money($p['gross']))->implode(' · ') . '.';
+            }
+        } catch (\Throwable $e) {
+        }
         $this->notify($ownerId, $r,
             __(':month rental income report is ready', ['month' => $r->period->format('F')]),
             __('Rent received in :month: :gross. Rental income tax at :rate%: :tax:levy, due by :date. File it on iTax, then mark it filed.', [
@@ -280,7 +296,7 @@ class MriReportService
                 'rate' => rtrim(rtrim(number_format((float) $r->tax_rate, 2), '0'), '.'),
                 'tax' => $this->money($r->tax_due), 'date' => $r->due_date->format('j M Y'),
                 'levy' => (float) $r->levy_due > 0 ? ' ' . __('plus housing levy :levy', ['levy' => $this->money($r->levy_due)]) : '',
-            ]), true);
+            ]) . $breakdown, true);
     }
 
     /** Bell + email to the owner; on the "prepared" notice also a PDF copy to their accountant. */
@@ -333,6 +349,11 @@ class MriReportService
             fputcsv($out, [$l['paid_at']->format('Y-m-d'), $l['property'], $l['unit'], $l['tenant'], $l['invoice'], number_format($l['rent'], 2, '.', '')]);
         }
         fputcsv($out, []);
+        if ($c['by_property']->count() > 1) {
+            foreach ($c['by_property'] as $p) {
+                fputcsv($out, [__('Subtotal') . ' — ' . $p['property'], '', '', '', '', number_format($p['gross'], 2, '.', '')]);
+            }
+        }
         fputcsv($out, [__('Total rent received'), '', '', '', '', number_format($c['gross'], 2, '.', '')]);
         fputcsv($out, [__('Tax rate'), '', '', '', '', $c['rate'] . '%']);
         fputcsv($out, [__('Tax due'), '', '', '', '', number_format($c['tax'], 2, '.', '')]);

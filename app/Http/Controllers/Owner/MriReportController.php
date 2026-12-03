@@ -31,6 +31,15 @@ class MriReportController extends Controller
             }
         }
 
+        // Optional single-property VIEW (how one building is doing). Filing is always for ALL
+        // properties together — one return per landlord — so a property view never files.
+        $properties = \App\Models\Property::where('owner_user_id', $ownerId)->orderBy('name')->get(['id', 'name', 'usage'])
+            ->filter(fn ($p) => ($p->usage ?? 'residential') !== 'commercial')->values();
+        $propertyId = (int) $request->query('property');
+        if ($propertyId && ! $properties->contains('id', $propertyId)) {
+            $propertyId = 0;
+        }
+
         $stored = MriReport::where('owner_user_id', $ownerId)
             ->whereDate('period', '>=', $current->copy()->subMonths(11)->toDateString())
             ->get()->keyBy(fn ($r) => $r->period->format('Y-m'));
@@ -41,17 +50,19 @@ class MriReportController extends Controller
             $p = $current->copy()->subMonthsNoOverflow($i);
             $key = $p->format('Y-m');
             $r = $stored->get($key);
-            $c = ($r && $r->filed_at) ? null : $this->mri->compute($ownerId, $p);
+            // Filed months show the frozen filed figures — except in a single-property view.
+            $frozen = $r && $r->filed_at && ! $propertyId;
+            $c = $frozen ? null : $this->mri->compute($ownerId, $p, $propertyId ?: null);
             $months[] = [
                 'key' => $key, 'label' => $p->format('F Y'), 'in_progress' => $i === 0,
-                'gross' => $r && $r->filed_at ? (float) $r->gross_rent : $c['gross'],
+                'gross' => $frozen ? (float) $r->gross_rent : $c['gross'],
                 // What's payable: MRI + housing levy (when the levy is switched on).
-                'tax'   => $r && $r->filed_at ? (float) $r->tax_due + (float) $r->levy_due : $c['total'],
+                'tax'   => $frozen ? (float) $r->tax_due + (float) $r->levy_due : $c['total'],
                 'due'   => $this->mri->dueDate($p), 'report' => $r,
             ];
         }
 
-        $detail = $this->mri->compute($ownerId, $selected);
+        $detail = $this->mri->compute($ownerId, $selected, $propertyId ?: null);
         $selectedReport = $stored->get($selected->format('Y-m'));
 
         return view('owner.tax.mri', [
@@ -59,6 +70,8 @@ class MriReportController extends Controller
             'hasResidential' => $this->mri->hasResidential($ownerId),
             'settings'       => $this->mri->settings($ownerId),
             'months'         => $months,
+            'properties'     => $properties,
+            'propertyId'     => $propertyId,
             'selected'       => $selected,
             'isCurrent'      => $selected->equalTo($current),
             'detail'         => $detail,

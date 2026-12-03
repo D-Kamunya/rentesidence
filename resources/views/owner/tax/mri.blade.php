@@ -11,6 +11,25 @@
                     <p class="mri-sub">{{ __('Your monthly rental income (MRI) report, prepared from the residential rent you received. You file it on iTax.') }}</p>
                 </div>
 
+                @if ($properties->count() > 1)
+                    <form method="GET" class="mri-filter">
+                        <input type="hidden" name="month" value="{{ $selected->format('Y-m') }}">
+                        <label>{{ __('Showing') }}</label>
+                        <select name="property" class="mri-input" onchange="this.form.submit()">
+                            <option value="">{{ __('All properties (what you file)') }}</option>
+                            @foreach ($properties as $p)
+                                <option value="{{ $p->id }}" @selected($propertyId === $p->id)>{{ $p->name }}</option>
+                            @endforeach
+                        </select>
+                    </form>
+                    @if ($propertyId)
+                        <div class="mri-note">
+                            <i class="ri-information-line"></i>
+                            <span>{{ __('You\'re viewing one property. Your return covers all your properties together, so filing is done from "All properties".') }}</span>
+                        </div>
+                    @endif
+                @endif
+
                 @if (! $hasResidential)
                     <div class="mri-note">
                         <i class="ri-information-line"></i>
@@ -21,7 +40,7 @@
                 {{-- ── Selected month ───────────────────────────────────────── --}}
                 @php
                     $sr = $selectedReport;
-                    $filed = $sr && $sr->filed_at;
+                    $filed = $sr && $sr->filed_at && ! $propertyId;
                     $gross = $filed ? (float) $sr->gross_rent : $detail['gross'];
                     $tax   = $filed ? (float) $sr->tax_due : $detail['tax'];
                     $rate  = $filed ? (float) $sr->tax_rate : $detail['rate'];
@@ -70,13 +89,23 @@
                         </div>
                     </div>
 
-                    @if ($filed)
+                    @if ($propertyId)
+                        {{-- property view: no filing actions --}}
+                    @elseif ($filed)
                         <p class="mri-foot">{{ __('These are the figures you marked as filed on :date.', ['date' => $sr->filed_at->format('j M Y')]) }}
                             <button type="button" class="mri-link" onclick="mriUnfile()">{{ __('Undo') }}</button></p>
                     @elseif (! $isCurrent && $gross > 0)
                         <div class="mri-file">
                             <input type="text" id="mriRef" class="mri-input" maxlength="100" placeholder="{{ __('KRA payment reference (optional)') }}">
                             <button type="button" class="mri-btn mri-btn-primary" onclick="mriFile()"><i class="ri-check-line"></i> {{ __('Mark as filed') }}</button>
+                        </div>
+                    @endif
+
+                    @if (! $propertyId && $detail['by_property']->count() > 1)
+                        <div class="mri-bp">
+                            @foreach ($detail['by_property'] as $bp)
+                                <div class="mri-bp-row"><span>{{ $bp['property'] }}</span><span>{{ trans_choice(':count payment|:count payments', $bp['payments'], ['count' => $bp['payments']]) }}</span><strong>{{ $money($bp['gross']) }}</strong></div>
+                            @endforeach
                         </div>
                     @endif
 
@@ -112,10 +141,10 @@
                     <h2 class="mri-h2">{{ __('Last 12 months') }}</h2>
                     <div class="mri-table-wrap">
                         <table class="mri-table mri-months">
-                            <thead><tr><th>{{ __('Month') }}</th><th class="r">{{ __('Rent received') }}</th><th class="r">{{ __('To pay') }}</th><th>{{ __('Status') }}</th></tr></thead>
+                            <thead><tr><th>{{ __('Month') }}</th><th class="r">{{ __('Rent received') }}</th><th class="r">{{ __('To pay') }}</th><th>{{ __('Filing') }}</th></tr></thead>
                             <tbody>
                                 @foreach ($months as $m)
-                                    <tr class="{{ $m['key'] === $selected->format('Y-m') ? 'is-sel' : '' }}" onclick="window.location='{{ route('owner.tax.mri.index', ['month' => $m['key']]) }}'">
+                                    <tr class="{{ $m['key'] === $selected->format('Y-m') ? 'is-sel' : '' }}" onclick="window.location='{{ route('owner.tax.mri.index', array_filter(['month' => $m['key'], 'property' => $propertyId ?: null])) }}'">
                                         <td>{{ $m['label'] }}</td>
                                         <td class="r">{{ $money($m['gross']) }}</td>
                                         <td class="r">{{ $money($m['tax']) }}</td>
@@ -126,6 +155,9 @@
                                                 <span class="mri-chip mri-chip--ok">{{ __('Filed') }}</span>
                                             @elseif ($m['gross'] > 0)
                                                 <span class="mri-chip mri-chip--due">{{ $m['due']->isPast() ? __('Overdue') : __('Due :date', ['date' => $m['due']->format('j M')]) }}</span>
+                                                @unless ($propertyId)
+                                                    <button type="button" class="mri-row-btn" onclick="event.stopPropagation(); mriFileMonth('{{ $m['key'] }}', '{{ $m['label'] }}')">{{ __('Mark filed') }}</button>
+                                                @endunless
                                             @else
                                                 <span class="mri-chip">{{ __('Nothing to file') }}</span>
                                             @endif
@@ -178,6 +210,19 @@
         var ref = (document.getElementById('mriRef') || {}).value || '';
         mriPost(@json(route('owner.tax.mri.filed', ['month' => $selected->format('Y-m')])), { reference: ref }).then(mriDone)
             .catch(function () { toastr.error(@json(__('Something went wrong.'))); });
+    }
+    // Quick "Mark filed" from the months table — same action as the month card, for any past month.
+    var MRI_FILED_URL = @json(route('owner.tax.mri.filed', ['month' => '__M__']));
+    function mriFileMonth(month, label) {
+        csConfirm({
+            title: @json(__('Mark as filed?')) ,
+            message: label + ' — ' + @json(__('only if you have filed this month\'s return on iTax. You can undo it.')),
+            confirmText: @json(__('Mark as filed'))
+        }).then(function (ok) {
+            if (!ok) return;
+            mriPost(MRI_FILED_URL.replace('__M__', month), {}).then(mriDone)
+                .catch(function () { toastr.error(@json(__('Something went wrong.'))); });
+        });
     }
     function mriUnfile() {
         mriPost(@json(route('owner.tax.mri.unfiled', ['month' => $selected->format('Y-m')]))).then(mriDone)
@@ -241,6 +286,13 @@
 .mri-switch span { display: flex; flex-direction: column; font-size: 13px; color: #111827; }
 .mri-switch small { font-size: 12px; color: #6b7280; }
 .mri-field { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: #374151; }
+.mri-filter { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; font-size: 12.5px; color: #6b7280; }
+.mri-bp { margin-top: 12px; border-top: 0.5px solid #f3f4f6; padding-top: 8px; }
+.mri-bp-row { display: grid; grid-template-columns: 1fr auto 140px; gap: 10px; font-size: 12.5px; color: #374151; padding: 4px 0; }
+.mri-bp-row span:nth-child(2) { color: #9ca3af; }
+.mri-bp-row strong { text-align: right; }
+.mri-row-btn { margin-left: 6px; font-size: 11.5px; font-weight: 600; color: #185FA5; background: #fff; border: 0.5px solid #B5D4F4; border-radius: 8px; padding: 2px 8px; cursor: pointer; }
+.mri-row-btn:hover { background: #F4F9FE; }
 .mri-small { font-size: 11.5px; color: #9ca3af; margin: 4px 0 0; line-height: 1.5; }
 @media (max-width: 640px) { .mri-figs { grid-template-columns: 1fr; } }
 </style>
