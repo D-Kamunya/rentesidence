@@ -128,7 +128,7 @@ class OwnerKnowledgeBaseSeeder extends Seeder
             $this->a('ow-properties', 'ow-add-property',
                 'Add a property',
                 'Register a building so you can add units and tenants to it.',
-                '<h3>Add a property</h3><ol><li>Go to <strong>Properties → All Property</strong>.</li><li>Click <strong>Add</strong>.</li><li>Fill in the name, type and location (you can pin it on the map).</li><li>Add a photo so it\'s easy to recognise.</li><li>Save.</li></ol><p>A property is just the container — it holds the individual <strong>units</strong> your tenants actually rent. After saving, open the property and add its units next.</p><h3>Own vs leased property</h3><p>If you manage a building you don\'t own, you can still add it. <strong>Own Property</strong> and <strong>Lease Property</strong> in the sidebar simply filter your list by that distinction.</p>'),
+                '<h3>Add a property</h3><ol><li>Go to <strong>Properties → All Property</strong>.</li><li>Click <strong>Add</strong>.</li><li>Fill in the name, type and location (you can pin it on the map).</li><li>Choose what it\'s <strong>used for</strong>: <strong>Residential</strong> (homes), <strong>Commercial</strong> (shops, offices) or <strong>Both</strong> — for a mixed building, set each unit as residential or commercial on the units page. Residential rent goes into your monthly rental income tax report.</li><li>Add a photo so it\'s easy to recognise.</li><li>Save.</li></ol><p>A property is just the container — it holds the individual <strong>units</strong> your tenants actually rent. After saving, open the property and add its units next.</p><h3>Own vs leased property</h3><p>If you manage a building you don\'t own, you can still add it. <strong>Own Property</strong> and <strong>Lease Property</strong> in the sidebar simply filter your list by that distinction.</p>'),
             $this->a('ow-properties', 'ow-edit-property',
                 'Edit or update a property',
                 'Change a property\'s details, location or photo.',
@@ -551,6 +551,14 @@ class OwnerKnowledgeBaseSeeder extends Seeder
     private function reports(): array
     {
         return [
+            $this->a('ow-reports', 'ow-rental-income-tax',
+                'Rental income tax (MRI) report',
+                'Your monthly rental income figures and tax, prepared automatically from the rent you received — you file on iTax.',
+                '<h3>What it is</h3><p>If you let residential property in Kenya you file a <strong>Monthly Rental Income (MRI)</strong> return on iTax by the <strong>20th of the following month</strong>. Go to <strong>Report → Rental Income Tax</strong>: we work out each month\'s figures for you from the rent paid through Centresidence.</p>'
+                . '<h3>What counts</h3><ul><li><strong>Rent received in that month</strong> — by the date the money arrived, not the month it was billed. Unpaid invoices don\'t count.</li><li><strong>Residential units only</strong> — commercial units are left out (set each property\'s use on the property form).</li><li><strong>Rent only</strong> — deposits are never income, and late fees or other charges aren\'t rent.</li></ul><p>Rent you received outside Centresidence isn\'t included — add it when you file.</p>'
+                . '<h3>Every month, automatically</h3><p>On the 1st we send you last month\'s figures — rent received, the tax, and the due date — with a PDF and an Excel copy, and a reminder a few days before the 20th if you haven\'t marked it filed. You can add your <strong>accountant\'s email</strong> so they get a copy too, or switch the monthly message off. You can open or download any month at any time either way.</p>'
+                . '<h3>Mark it filed</h3><p>Once you\'ve filed on iTax, press <strong>Mark as filed</strong> (add the KRA payment reference if you like). The figures for that month are then kept exactly as filed. Made a mistake? <strong>Undo</strong> it.</p>'
+                . '<p><em>You file the return yourself — we never file on your behalf.</em></p>'),
             $this->a('ow-reports', 'ow-report-earning',
                 'Earnings & Loss / Profit reports',
                 'See what you\'ve earned and what you\'ve kept.',

@@ -80,6 +80,13 @@ class Kernel extends ConsoleKernel
         // threshold without buying a subscription (the paid-subscription case is instant).
         $schedule->command('referrals:evaluate-revenue')->dailyAt('04:00')->withoutOverlapping();
 
+        // Rental income tax (Kenya MRI): on the 1st prepare + send last month's report to owners with
+        // residential units (auto on); a daily pass reminds owners shortly before the due date.
+        $schedule->command('mri:prepare')->monthlyOn(1, '07:00')->withoutOverlapping()
+        ->appendOutputTo(storage_path('logs/mri_scheduler.log'));
+        $schedule->command('mri:remind')->dailyAt('09:00')->withoutOverlapping()
+        ->appendOutputTo(storage_path('logs/mri_scheduler.log'));
+
     }
 
     /**

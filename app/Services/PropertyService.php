@@ -498,6 +498,11 @@ class PropertyService
             }
 
             $property->property_type = $request->property_type;
+            // Residential | commercial | mixed (per-unit) — drives tax treatment. Unknown → residential.
+            if (\Illuminate\Support\Facades\Schema::hasColumn('properties', 'usage')) {
+                $property->usage = in_array($request->usage, ['residential', 'commercial', 'mixed'], true)
+                    ? $request->usage : ($property->usage ?: 'residential');
+            }
             $property->owner_user_id = auth()->id();
             $property->name = ($request->property_type == PROPERTY_TYPE_OWN) ? $request->own_property_name : $request->lease_property_name;
             $property->number_of_unit = ($request->property_type == PROPERTY_TYPE_OWN) ? $request->own_number_of_unit : $request->lease_number_of_unit;
@@ -595,6 +600,10 @@ class PropertyService
             $property_unit->parking = $request->parking;
             $property_unit->description = $request->description;
             $property_unit->general_rent = $request->general_rent ?? 0;
+            // '' = follow the property's use; residential/commercial override it (mixed buildings).
+            if ($request->has('usage') && \Illuminate\Support\Facades\Schema::hasColumn('property_units', 'usage')) {
+                $property_unit->usage = in_array($request->usage, ['residential', 'commercial'], true) ? $request->usage : null;
+            }
             $property_unit->security_deposit_type = $request->security_deposit_type ?? 0;
             $property_unit->security_deposit = $request->security_deposit ?? 0;
             $property_unit->late_fee_type = $request->late_fee_type ?? 0;

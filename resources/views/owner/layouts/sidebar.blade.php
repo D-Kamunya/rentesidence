@@ -225,6 +225,9 @@
                         <span>{{ __('Report') }}</span>
                     </a>
                     <ul class="sub-menu" aria-expanded="false">
+                        <li class="{{ @$subNavMriMMActiveClass }}">
+                            <a href="{{ route('owner.tax.mri.index') }}" class="{{ @$subNavMriActiveClass }}">{{ __('Rental Income Tax') }}</a>
+                        </li>
                         <li>
                             <a href="{{ route('owner.reports.earning') }}">{{ __('Earning') }}</a>
                         </li>

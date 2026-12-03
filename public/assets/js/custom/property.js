@@ -362,6 +362,7 @@ function getDataEditRes(response) {
     selector.find("input[name=condition]").val(response.data.unit.condition);
     selector.find("input[name=parking]").val(response.data.unit.parking);
     selector.find("input[name=general_rent]").val(response.data.unit.general_rent);
+    selector.find("select[name=usage]").val(response.data.unit.usage || "");
     
     if (response.data.unit.security_deposit_type === 0) {
         $('#security_deposit_type option[value="0"]').prop("selected", true);

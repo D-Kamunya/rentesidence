@@ -36,6 +36,27 @@ class BlogContentSeeder extends Seeder
         $this->seedBatch('blog_content_batch_v2', $this->batch2($catId), $authorId);
         $this->seedBatch('blog_content_batch_v3', $this->batch3($catId), $authorId);
         $this->seedBatch('blog_content_batch_v4', $this->batch4($catId), $authorId);
+        $this->seedBatch('blog_content_batch_v5', $this->batch5($catId), $authorId);
+    }
+
+    /** Release post — the monthly rental income (MRI) report (2026-12-03). Qualitative: no hardcoded rates. */
+    private function batch5(array $catId): array
+    {
+        return [
+            [
+                'category_id'      => $catId['rent-and-payments'],
+                'title'            => 'Your monthly rental income tax figures, ready before you need them',
+                'excerpt'          => 'Kenyan landlords file a rental income return every month. The hard part is not the filing — it is adding up what actually came in. Here is how that adds itself up.',
+                'meta_description' => 'How Kenyan residential landlords can get their Monthly Rental Income (MRI) figures prepared automatically from the rent they actually received — residential rent only, deposits excluded — ready to file on iTax by the 20th.',
+                'meta_keywords'    => 'monthly rental income tax Kenya, MRI return, KRA rental income, iTax rental income, landlord tax Kenya, rental income report',
+                'body'             =>
+                    "<p>If you let homes in Kenya, every month ends with the same chore: work out how much rent actually came in, calculate the tax, and file it on iTax before the 20th. The filing takes minutes. Finding the right figure — across tenants, M-Pesa messages and the odd cash payment — is what eats the time, and what goes wrong.</p>"
+                    . "<h3>Counted from what you actually received</h3><p>Rental income tax is charged on rent received, not rent billed. So the report counts each payment in the month the money arrived — a tenant who paid November's rent on 2 December counts in December. Unpaid invoices don't inflate it, and late payers don't disappear from it.</p>"
+                    . "<h3>Only what belongs in it</h3><p>Deposits are your tenants' money, not your income, so they are never counted. Commercial units — shops and offices — are left out, because they follow different rules. Mark each property as residential, commercial or both once, and the report knows the difference from then on.</p>"
+                    . "<h3>Ready on the 1st, reminded before the 20th</h3><p>At the start of each month the figures for the month just ended are ready: rent received, the tax, and the due date, with a PDF and a spreadsheet you can hand to your accountant — or have sent to them directly. If it isn't marked filed a few days before the deadline, you get a nudge.</p>"
+                    . "<h3>Accurate records protect you</h3><p>KRA increasingly checks landlords' declarations against other records. A figure that comes straight from payments you received is the simplest way to make sure what you declare matches reality. You still file it yourself — we just make sure you're never starting from a blank page. <a href=\"/\">See how it works</a>.</p>",
+            ],
+        ];
     }
 
     /** Release post — payment secures the unit, one deposit rule, instant booking (2026-12-02). */

@@ -215,6 +215,17 @@ Route::group(['prefix' => 'owner', 'as' => 'owner.', 'middleware' => ['auth', 'o
     // Security deposits held (Model A held-liability register).
     Route::get('deposits', [DepositController::class, 'index'])->name('deposit.index');
 
+    // Rental income tax (Kenya MRI): monthly report from residential rent received — the owner files.
+    Route::controller(\App\Http\Controllers\Owner\MriReportController::class)
+        ->prefix('tax/rental-income')->name('tax.mri.')
+        ->group(function () {
+            Route::get('/', 'index')->name('index');
+            Route::get('{month}/download', 'download')->where('month', '\d{4}-\d{2}')->name('download');
+            Route::post('settings', 'saveSettings')->name('settings');
+            Route::post('{month}/filed', 'markFiled')->where('month', '\d{4}-\d{2}')->name('filed');
+            Route::post('{month}/unfiled', 'unmarkFiled')->where('month', '\d{4}-\d{2}')->name('unfiled');
+        });
+
     // Bookings & Deposits (auto-booking G2): the ONE owner-level deposit policy (+ instant-book setup).
     Route::controller(\App\Http\Controllers\Owner\BookingSettingsController::class)
         ->prefix('bookings')->name('booking.')

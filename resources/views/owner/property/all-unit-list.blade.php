@@ -183,6 +183,14 @@
                             <input type="number" name="general_rent" id="general_rent" class="ul-field__input" placeholder="">
                         </div>
                         <div class="ul-field">
+                            <label class="ul-field__label">{{ __('Used as') }}</label>
+                            <select name="usage" id="unit_usage" class="ul-field__input">
+                                <option value="">{{ __('Same as the property') }}</option>
+                                <option value="residential">{{ __('Residential') }}</option>
+                                <option value="commercial">{{ __('Commercial') }}</option>
+                            </select>
+                        </div>
+                        <div class="ul-field">
                             <label class="ul-field__label">{{ __('Security Deposit') }}</label>
                             @if ($depositPolicy = app(\App\Services\DepositPolicyService::class)->forOwner((int) auth()->id()))
                                 @include('owner.property.partial.deposit-policy-field', ['policy' => $depositPolicy, 'typeName' => 'security_deposit_type', 'amountName' => 'security_deposit', 'typeId' => 'security_deposit_type', 'amountId' => 'security_deposit'])
@@ -387,6 +395,14 @@
                         <div class="ul-field">
                             <label class="ul-field__label">{{ __('General Rent') }}</label>
                             <input type="number" name="general_rent" id="general_rent" class="ul-field__input" placeholder="">
+                        </div>
+                        <div class="ul-field">
+                            <label class="ul-field__label">{{ __('Used as') }}</label>
+                            <select name="usage" id="unit_usage" class="ul-field__input">
+                                <option value="">{{ __('Same as the property') }}</option>
+                                <option value="residential">{{ __('Residential') }}</option>
+                                <option value="commercial">{{ __('Commercial') }}</option>
+                            </select>
                         </div>
                         <div class="ul-field">
                             <label class="ul-field__label">{{ __('Security Deposit') }}</label>
