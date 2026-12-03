@@ -63,7 +63,9 @@ class MriReportController extends Controller
         }
 
         $detail = $this->mri->compute($ownerId, $selected, $propertyId ?: null);
-        $selectedReport = $stored->get($selected->format('Y-m'));
+        // Any month can be opened (older than the 12 listed) — look its saved report up directly.
+        $selectedReport = $stored->get($selected->format('Y-m'))
+            ?? MriReport::where('owner_user_id', $ownerId)->whereDate('period', $selected->toDateString())->first();
 
         return view('owner.tax.mri', [
             'pageTitle'      => __('Rental Income Tax'),

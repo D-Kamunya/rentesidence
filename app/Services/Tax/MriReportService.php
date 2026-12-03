@@ -395,6 +395,11 @@ class MriReportService
     public function money($v): string
     {
         try {
+            // currencyPrice() returns a bare 0 for zero — always show the currency + decimals.
+            if ((float) $v == 0.0) {
+                $sym = trim((string) getCurrencySymbol()) ?: 'KES';
+                return getCurrencyPlacement() === 'after' ? '0.00 ' . $sym : $sym . ' 0.00';
+            }
             return (string) currencyPrice((float) $v);
         } catch (\Throwable $e) {
             return 'KES ' . number_format((float) $v, 2);

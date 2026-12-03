@@ -11,9 +11,13 @@
                     <p class="mri-sub">{{ __('Your monthly rental income (MRI) report, prepared from the residential rent you received. You file it on iTax.') }}</p>
                 </div>
 
-                @if ($properties->count() > 1)
-                    <form method="GET" class="mri-filter">
-                        <input type="hidden" name="month" value="{{ $selected->format('Y-m') }}">
+                {{-- Pick ANY month (incl. older than the 12 listed below) and, with several
+                     properties, a single-property view. --}}
+                <form method="GET" class="mri-filter">
+                    <label for="mriMonth">{{ __('Month') }}</label>
+                    <input type="month" id="mriMonth" name="month" class="mri-input mri-input--month" value="{{ $selected->format('Y-m') }}"
+                           max="{{ now()->format('Y-m') }}" onchange="this.form.submit()">
+                    @if ($properties->count() > 1)
                         <label>{{ __('Showing') }}</label>
                         <select name="property" class="mri-input" onchange="this.form.submit()">
                             <option value="">{{ __('All properties (what you file)') }}</option>
@@ -21,13 +25,15 @@
                                 <option value="{{ $p->id }}" @selected($propertyId === $p->id)>{{ $p->name }}</option>
                             @endforeach
                         </select>
-                    </form>
-                    @if ($propertyId)
-                        <div class="mri-note">
-                            <i class="ri-information-line"></i>
-                            <span>{{ __('You\'re viewing one property. Your return covers all your properties together, so filing is done from "All properties".') }}</span>
-                        </div>
+                    @elseif ($propertyId)
+                        <input type="hidden" name="property" value="{{ $propertyId }}">
                     @endif
+                </form>
+                @if ($propertyId)
+                    <div class="mri-note">
+                        <i class="ri-information-line"></i>
+                        <span>{{ __('You\'re viewing one property. Your return covers all your properties together, so filing is done from "All properties".') }}</span>
+                    </div>
                 @endif
 
                 @if (! $hasResidential)
@@ -63,8 +69,8 @@
                             @endif
                         </div>
                         <div class="mri-actions">
-                            <a href="{{ route('owner.tax.mri.download', ['month' => $selected->format('Y-m')]) }}" class="mri-btn mri-btn-ghost"><i class="ri-file-excel-2-line"></i> {{ __('Excel') }}</a>
-                            <a href="{{ route('owner.tax.mri.download', ['month' => $selected->format('Y-m'), 'format' => 'pdf']) }}" class="mri-btn mri-btn-ghost"><i class="ri-file-pdf-2-line"></i> {{ __('PDF') }}</a>
+                            <a href="{{ route('owner.tax.mri.download', ['month' => $selected->format('Y-m')]) }}" class="mri-btn mri-btn-ghost" title="{{ __('Download :month', ['month' => $selected->format('F Y')]) }}"><i class="ri-file-excel-2-line"></i> {{ __('Excel') }}</a>
+                            <a href="{{ route('owner.tax.mri.download', ['month' => $selected->format('Y-m'), 'format' => 'pdf']) }}" class="mri-btn mri-btn-ghost" title="{{ __('Download :month', ['month' => $selected->format('F Y')]) }}"><i class="ri-file-pdf-2-line"></i> {{ __('PDF') }}</a>
                         </div>
                     </div>
 
@@ -139,13 +145,14 @@
                 {{-- ── Months ───────────────────────────────────────────────── --}}
                 <section class="mri-card">
                     <h2 class="mri-h2">{{ __('Last 12 months') }}</h2>
+                    <p class="mri-hint">{{ __('Tap a month to open it above and download its report. For older months, use the month picker at the top.') }}</p>
                     <div class="mri-table-wrap">
                         <table class="mri-table mri-months">
                             <thead><tr><th>{{ __('Month') }}</th><th class="r">{{ __('Rent received') }}</th><th class="r">{{ __('To pay') }}</th><th>{{ __('Filing') }}</th></tr></thead>
                             <tbody>
                                 @foreach ($months as $m)
                                     <tr class="{{ $m['key'] === $selected->format('Y-m') ? 'is-sel' : '' }}" onclick="window.location='{{ route('owner.tax.mri.index', array_filter(['month' => $m['key'], 'property' => $propertyId ?: null])) }}'">
-                                        <td>{{ $m['label'] }}</td>
+                                        <td class="mri-mcell">{{ $m['label'] }} <i class="ri-arrow-right-s-line"></i></td>
                                         <td class="r">{{ $money($m['gross']) }}</td>
                                         <td class="r">{{ $money($m['tax']) }}</td>
                                         <td>
@@ -286,7 +293,11 @@
 .mri-switch span { display: flex; flex-direction: column; font-size: 13px; color: #111827; }
 .mri-switch small { font-size: 12px; color: #6b7280; }
 .mri-field { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: #374151; }
-.mri-filter { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; font-size: 12.5px; color: #6b7280; }
+.mri-filter { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; font-size: 12.5px; color: #6b7280; flex-wrap: wrap; }
+.mri-input--month { min-width: 0; width: 170px; }
+.mri-hint { font-size: 12px; color: #9ca3af; margin: -4px 0 8px; }
+.mri-mcell { color: #185FA5; font-weight: 600; }
+.mri-mcell i { color: #9ca3af; vertical-align: middle; }
 .mri-bp { margin-top: 12px; border-top: 0.5px solid #f3f4f6; padding-top: 8px; }
 .mri-bp-row { display: grid; grid-template-columns: 1fr auto 140px; gap: 10px; font-size: 12.5px; color: #374151; padding: 4px 0; }
 .mri-bp-row span:nth-child(2) { color: #9ca3af; }
