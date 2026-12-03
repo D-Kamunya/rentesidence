@@ -486,7 +486,8 @@
         var currencySection = document.getElementById('currencySection');
         if (currencyAppend && currencySection) {
             var observer = new MutationObserver(function () {
-                currencySection.style.display = currencyAppend.children.length > 0 ? 'block' : 'none';
+                // Only a real choice is shown — a single currency is auto-selected silently.
+                currencySection.style.display = currencyAppend.children.length > 1 ? 'block' : 'none';
             });
             observer.observe(currencyAppend, { childList: true });
         }

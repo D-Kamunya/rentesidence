@@ -896,7 +896,8 @@ getCurrencyRes = function(response) {
     });
     
     $("#currencyList").html(html);
-    $("#currencyAppend").show();
+    // Only a real choice is shown — a single currency is auto-selected below, silently.
+    $("#currencyAppend").toggle(entries.length > 1);
     
     // Auto-select first currency
     if (entries.length > 0) {
