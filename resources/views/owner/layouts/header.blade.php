@@ -27,7 +27,13 @@
                 default => route('owner.subscription.index', ['current_plan' => 'no']),
             };
 
-            $showSubscriptionAlert = isAddonInstalled('PROTYSAAS') && $state && $state !== 'active';
+            // No plan ever, but within the Free cap → they ARE on Free terms, same as a Free owner,
+            // who sees no banner. Expired / over the cap still get one, saying what they're on.
+            $freeTerms = $subscriptionState['free_terms'] ?? null;
+            $onFreeTerms = $freeTerms && $freeTerms['on'] && ! $freeTerms['over'];
+            $freeCapText = $freeTerms && $freeTerms['cap'] ? __('up to :n units', ['n' => $freeTerms['cap']]) : __('no unit limit');
+            $showSubscriptionAlert = isAddonInstalled('PROTYSAAS') && $state && $state !== 'active'
+                && ! ($state === 'none' && $onFreeTerms);
         @endphp
 
         {{-- Mobile Alert Icon --}}
@@ -94,11 +100,22 @@
                         <div class="subscription-banner__content">
                             <div class="subscription-banner__message">
                                 @if($state === 'none')
-                                    <span class="subscription-banner__title">{{ __('No Active Subscription') }}</span>
-                                    <span class="subscription-banner__subtitle">{{ __('Choose a plan to unlock all features') }}</span>
+                                    @if($freeTerms && $freeTerms['over'])
+                                        <span class="subscription-banner__title">{{ __('Over the Free plan’s limit') }}</span>
+                                        <span class="subscription-banner__subtitle">{{ __('You have :u units; Free covers :c. Everything keeps running — choose a plan to add more units.', ['u' => $freeTerms['units'], 'c' => $freeTerms['cap']]) }}</span>
+                                    @else
+                                        <span class="subscription-banner__title">{{ __('No Active Subscription') }}</span>
+                                        <span class="subscription-banner__subtitle">{{ __('Choose a plan to unlock all features') }}</span>
+                                    @endif
                                 @elseif($state === 'expired')
                                     <span class="subscription-banner__title">{{ __('Subscription Expired') }}</span>
-                                    <span class="subscription-banner__subtitle">{{ __('Renew to restore your plan’s rates and limits.') }}</span>
+                                    @if($freeTerms && $freeTerms['over'])
+                                        <span class="subscription-banner__subtitle">{{ __('Everything keeps running, rent included — but you can’t add units until you renew (you have :u; Free covers :c).', ['u' => $freeTerms['units'], 'c' => $freeTerms['cap']]) }}</span>
+                                    @elseif($onFreeTerms)
+                                        <span class="subscription-banner__subtitle">{{ __('You’re on Free terms for now (:cap). Renew to restore your plan’s rates and limits.', ['cap' => $freeCapText]) }}</span>
+                                    @else
+                                        <span class="subscription-banner__subtitle">{{ __('Renew to restore your plan’s rates and limits.') }}</span>
+                                    @endif
                                 @elseif($state === 'expiring')
                                     <span class="subscription-banner__title">{{ __('Subscription Expiring Soon') }}</span>
                                     <div class="subscription-banner__countdown">
