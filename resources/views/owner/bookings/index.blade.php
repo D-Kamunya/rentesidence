@@ -162,7 +162,10 @@
                         <span class="is-end">{{ __('Moved in') }}</span>
                     </div>
 
-                    <div class="bk-sub-title">{{ __('Before you switch it on') }}</div>
+                    <div class="bk-sec-head">
+                        <h3 class="bk-sec-title">{{ __('Before you switch it on') }}</h3>
+                        <p class="bk-sec-sub">{{ __('What instant booking needs to work.') }}</p>
+                    </div>
                     <ul class="bk-checks">
                         @foreach ($readiness['checks'] as $c)
                             <li class="{{ $c['ok'] ? 'is-ok' : ($c['required'] ? 'is-missing' : 'is-optional') }}">
@@ -186,9 +189,14 @@
                         @endforeach
                     </ul>
 
-                    <div class="bk-sub-title">{{ __('Options') }}</div>
-                    <form id="ibOptions" class="bk-ib-opts" onsubmit="return false">
-                        <label class="bk-switch-row">
+                    {{-- Options: its own panel — heading, the two choices, and a footer with the Save button. --}}
+                    <form id="ibOptions" class="bk-panel" onsubmit="return false">
+                        <div class="bk-panel-head">
+                            <h3 class="bk-sec-title">{{ __('Booking options') }}</h3>
+                            <p class="bk-sec-sub">{{ __('How instant bookings are screened and what the first rent covers.') }}</p>
+                        </div>
+                        <div class="bk-panel-body">
+                            <label class="bk-switch-row">
                             <input type="checkbox" name="screening" value="1" @checked($ibScreening)>
                             <span><strong>{{ __('Screen each instant booking') }}</strong>
                                 <small>{{ __('Checks each applicant\'s rental record. A poor result waits for you instead of booking. Uses a screening only when a record is found.') }}</small></span>
@@ -213,10 +221,19 @@
                             </label>
                             <p class="bk-fm-note">{{ __('Counted from the move-in date the applicant picks when they apply (or the day they book, if they don\'t pick one). Moving in on the 1st? Both options are the same. The deposit is paid on top either way.') }}</p>
                         </div>
-                        <button type="button" class="bk-btn bk-btn-ghost bk-btn-sm" onclick="ibSaveOptions()">{{ __('Save options') }}</button>
+                        </div>
+                        <div class="bk-panel-foot">
+                            <span class="bk-dirty" id="ibDirty" hidden>{{ __('Unsaved changes') }}</span>
+                            <button type="button" class="bk-btn bk-btn-primary" id="ibSaveBtn" onclick="ibSaveOptions()">
+                                <i class="ri-save-3-line"></i> {{ __('Save options') }}
+                            </button>
+                        </div>
                     </form>
 
-                    <div class="bk-sub-title">{{ __('Properties') }}</div>
+                    <div class="bk-sec-head">
+                        <h3 class="bk-sec-title">{{ __('Properties') }}</h3>
+                        <p class="bk-sec-sub">{{ __('Switch instant booking on for each property you want.') }}</p>
+                    </div>
                     @if (! $readiness['ready'])
                         <div class="bk-current" style="margin-bottom:10px">
                             <i class="ri-lock-line"></i>
@@ -333,13 +350,30 @@
 
     var IB_URLS = { options: @json(route('owner.booking.instant-book.options')), toggle: @json(route('owner.booking.instant-book.toggle', ['property' => '__ID__'])) };
 
+    // "Unsaved changes" shows (and the button pulses) as soon as an option changes.
+    (function () {
+        var f = document.getElementById('ibOptions');
+        if (!f) return;
+        f.addEventListener('change', function () {
+            document.getElementById('ibDirty').hidden = false;
+            document.getElementById('ibSaveBtn').classList.add('is-dirty');
+        });
+    })();
+
     function ibSaveOptions() {
         var f = document.getElementById('ibOptions');
+        var btn = document.getElementById('ibSaveBtn');
+        btn.disabled = true;
         bkPost(IB_URLS.options, {
             screening: f.querySelector('input[name=screening]').checked ? 1 : 0,
             first_month: (f.querySelector('input[name=first_month]:checked') || {}).value || 'prorate'
-        }).then(function (res) { res.status ? toastr.success(res.message) : toastr.error(res.message); })
-          .catch(function () { toastr.error(@json(__('Something went wrong.'))); });
+        }).then(function (res) {
+            btn.disabled = false;
+            if (!res.status) { toastr.error(res.message); return; }
+            toastr.success(res.message);
+            document.getElementById('ibDirty').hidden = true;
+            btn.classList.remove('is-dirty');
+        }).catch(function () { btn.disabled = false; toastr.error(@json(__('Something went wrong.'))); });
     }
 
     function ibToggle(cb) {
@@ -424,6 +458,16 @@
 .bk-flow span.is-end { background: #E1F5EE; color: #0F6E56; }
 .bk-flow i { color: #9ca3af; }
 .bk-sub-title { font-size: 11px; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; color: #9ca3af; margin: 16px 0 8px; }
+.bk-sec-head { margin: 22px 0 10px; }
+.bk-sec-title { font-size: 15px; font-weight: 700; color: #111827; margin: 0; }
+.bk-sec-sub { font-size: 12.5px; color: #6b7280; margin: 2px 0 0; }
+.bk-panel { margin-top: 22px; border: 0.5px solid #d9e2ec; border-radius: 12px; background: #FBFCFE; overflow: hidden; }
+.bk-panel-head { padding: 14px 16px 10px; border-bottom: 0.5px solid #e5e7eb; background: #fff; }
+.bk-panel-body { padding: 14px 16px; display: flex; flex-direction: column; gap: 14px; }
+.bk-panel-foot { display: flex; justify-content: flex-end; align-items: center; gap: 12px; padding: 12px 16px; border-top: 0.5px solid #e5e7eb; background: #fff; }
+.bk-panel-body > .bk-fm { border-top: 0.5px solid #e5e7eb; padding-top: 14px; }
+.bk-dirty { font-size: 12px; font-weight: 600; color: #B45309; }
+.bk-btn.is-dirty { box-shadow: 0 0 0 3px rgba(24, 95, 165, .22); }
 .bk-checks { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
 .bk-checks li { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; border: 0.5px solid #e5e7eb; }
 .bk-checks li > i { font-size: 18px; }
