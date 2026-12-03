@@ -190,7 +190,7 @@
                                         class="label-text-title color-heading font-medium mb-2">{{ __('Status') }}</label>
                                     <select name="status" class="form-control">
                                         <option value="1">{{ __('Active') }}</option>
-                                        <option value="0">{{ __('Deactive') }}</option>
+                                        <option value="0">{{ __('Inactive') }}</option>
                                     </select>
                                 </div>
                                 <div class="col-md-12 mb-3">
@@ -251,7 +251,7 @@
                                         class="label-text-title color-heading font-medium mb-2">{{ __('Status') }}</label>
                                     <select name="status" class="form-control status">
                                         <option value="1">{{ __('Active') }}</option>
-                                        <option value="0">{{ __('Deactive') }}</option>
+                                        <option value="0">{{ __('Inactive') }}</option>
                                     </select>
                                 </div>
                                 <div class="col-md-12 mb-3">
