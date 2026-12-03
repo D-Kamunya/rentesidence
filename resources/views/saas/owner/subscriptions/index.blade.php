@@ -337,6 +337,21 @@
     background: #f5d5cc;
 }
 
+/* ─── What a lapsed plan falls back to ────────────── */
+.sub-freeterms {
+    margin: 14px 0 0;
+    padding: 11px 14px;
+    border-radius: 10px;
+    background: var(--blue-light);
+    border: 1px solid var(--blue-border);
+    color: var(--gray-700, #374151);
+    font-size: 13px;
+    line-height: 1.55;
+}
+.sub-freeterms strong { color: var(--blue); }
+.sub-freeterms--over { background: var(--amber-light); border-color: var(--amber-border); }
+.sub-freeterms--over strong { color: var(--amber); }
+
 /* ─── No Plan State ───────────────────────────────── */
 .sub-empty {
     padding: 48px 20px;
@@ -517,6 +532,21 @@
                                     </span>
                                 @endif
                             </div>
+
+                            @if ($planExpired)
+                                @php $ft = app(\App\Services\SubscriptionService::class)->freeTerms(); @endphp
+                                @if ($ft['on'])
+                                    <div class="sub-freeterms {{ $ft['over'] ? 'sub-freeterms--over' : '' }}">
+                                        @if ($ft['over'])
+                                            <strong>{{ __('Since it ended, you can’t add units.') }}</strong>
+                                            {{ __('You have :u units and Free covers :c. Everything you already have keeps running, rent included — renew to add more.', ['u' => $ft['units'], 'c' => $ft['cap']]) }}
+                                        @else
+                                            <strong>{{ __('Since it ended, you’re on Free terms.') }}</strong>
+                                            {{ $ft['cap'] ? __('Up to :c units (you have :u). Rent keeps coming straight to your own account. Renew to get this plan’s rates and limits back.', ['c' => $ft['cap'], 'u' => $ft['units']]) : __('Rent keeps coming straight to your own account. Renew to get this plan’s rates and limits back.') }}
+                                        @endif
+                                    </div>
+                                @endif
+                            @endif
 
                             <hr class="sub-divider">
 
@@ -902,13 +932,22 @@
                                         <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z" fill="currentColor"/>
                                     </svg>
                                 </div>
-                                <h3>No Active Subscription</h3>
-                                <p>Choose a plan to unlock properties, tenants,<br>invoicing, and more.</p>
+                                @php $ft = app(\App\Services\SubscriptionService::class)->freeTerms(); @endphp
+                                @if ($ft['on'] && ! $ft['over'])
+                                    <h3>{{ __('You’re on Free terms') }}</h3>
+                                    <p>{{ $ft['cap'] ? __('Up to :c units — you have :u.', ['c' => $ft['cap'], 'u' => $ft['units']]) : __('No unit limit.') }}<br>{{ __('Rent comes straight to your own account. Choose a plan when you need more.') }}</p>
+                                @elseif ($ft['on'])
+                                    <h3>{{ __('Over the Free plan’s limit') }}</h3>
+                                    <p>{{ __('You have :u units; Free covers :c.', ['u' => $ft['units'], 'c' => $ft['cap']]) }}<br>{{ __('Everything you have keeps running, rent included — choose a plan to add more units.') }}</p>
+                                @else
+                                    <h3>{{ __('No Active Subscription') }}</h3>
+                                    <p>{{ __('Choose a plan to unlock properties, tenants, invoicing, and more.') }}</p>
+                                @endif
                                 <button type="button" class="sub-btn sub-btn--primary" id="chooseAPlan">
                                     <svg width="13" height="13" viewBox="0 0 13 13" fill="none">
                                         <path d="M6.5 2V11M2 6.5H11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
                                     </svg>
-                                    Choose a Plan
+                                    {{ ($ft['on'] && ! $ft['over']) ? __('See plans') : __('Choose a Plan') }}
                                 </button>
                             </div>
                         </div>

@@ -151,6 +151,7 @@ class SubscriptionService
         return array_merge($plan, [
             'state'      => $overall,
             'plan_state' => $plan['state'],
+            'free_terms' => in_array($plan['state'], ['expired', 'none'], true) ? $this->freeTerms($userId) : null,
             'infra'      => $infra,
             // readonly signal — cadence-aware, so it can be true even when the banner
             // reads 'expired' (a lapsed monthly owner with unpaid bundled infra).
@@ -185,6 +186,27 @@ class SubscriptionService
             'duration_type' => (int) ($p->duration_type ?? 1),
             'quantity'      => (int) ($p->quantity ?? 1),
         ];
+    }
+
+    /**
+     * What an owner WITHOUT a live plan actually runs on. They are never left with nothing: within
+     * the Free unit cap they get Free terms (effectiveOwnerPackage); over it, everything they have
+     * keeps running (rent included) but they can't add units. Lets the banner and the subscription
+     * page say so instead of a bare "No active subscription".
+     *
+     * @return array{on:bool, over:bool, cap:?int, units:int}  on=false only when no Free plan exists
+     */
+    public function freeTerms($userId = null): array
+    {
+        $userId = $userId ?? auth()->id();
+        $cap    = freeTierUnitCap();
+        $units  = ownerUnitCount($userId);
+        if ($cap === null) {
+            return ['on' => false, 'over' => false, 'cap' => null, 'units' => $units];
+        }
+        $over = $units > $cap;
+
+        return ['on' => true, 'over' => $over, 'cap' => $cap === PHP_INT_MAX ? null : $cap, 'units' => $units];
     }
 
     /** Plan-side status only (active / expiring / expired / none) + days_left. */
