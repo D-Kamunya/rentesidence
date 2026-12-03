@@ -230,7 +230,37 @@ class AgreementController extends Controller
             return back()->with('error', $e->getMessage());
         }
 
+        // Booking that's secured by payment: signing is step one of two — take them straight to the
+        // move-in payment while they're in the moment, instead of leaving them on the agreements list.
+        if ($pay = $this->moveInPaymentAfterSigning((int) $agreement->id)) {
+            return redirect()->route('tenant.invoice.pay', $pay->id)->with('success',
+                __('Agreement signed. One last step: pay :amount to secure your unit.', ['amount' => $this->kes($pay)]));
+        }
+
         return redirect()->route('tenant.agreement.index')->with('success', __('Agreement signed. You can download your copy anytime.'));
+    }
+
+    /** The unpaid move-in invoice the just-signed agreement unlocked, if this was a pay-to-secure booking. */
+    private function moveInPaymentAfterSigning(int $agreementId): ?\App\Models\Invoice
+    {
+        try {
+            $app = \App\Models\HouseHuntApplication::where('agreement_id', $agreementId)->first();
+            if (! $app || ! $app->isAwaitingPayment() || ! $app->move_in_invoice_id) {
+                return null;
+            }
+            $invoice = \App\Models\Invoice::find($app->move_in_invoice_id);
+
+            return $invoice && (int) $invoice->status !== INVOICE_STATUS_PAID ? $invoice : null;
+        } catch (\Throwable $e) {
+            return null; // never let the hand-off break a completed signature
+        }
+    }
+
+    private function kes(\App\Models\Invoice $invoice): string
+    {
+        $amount = (float) $invoice->amount;
+
+        return 'KES ' . number_format($amount, fmod($amount, 1) == 0.0 ? 0 : 2);
     }
 
     public function decline(Request $request, $id)

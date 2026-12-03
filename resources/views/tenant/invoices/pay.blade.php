@@ -226,13 +226,31 @@
                                                         </svg>
                                                         {{ __('M-Pesa Payment') }}
                                                     </h5>
-                                                    <div class="form-field">
+                                                    {{-- One account → nothing to choose: pre-selected, shown as "Paying to" for
+                                                         confirmation. The picker only appears when there's a real choice. --}}
+                                                    @php $soleMpesa = count($mpesaAccounts) === 1 ? $mpesaAccounts->first() : null; @endphp
+                                                    @if ($soleMpesa)
+                                                        <div class="form-field">
+                                                            <label class="form-field__label">{{ __('Paying to') }}</label>
+                                                            <div class="form-select-custom" style="background:#f8fafc;cursor:default;">
+                                                                @if ($soleMpesa->account_type === 'PAYBILL')
+                                                                    {{ __('Paybill') }} {{ $soleMpesa->paybill }} · {{ __('Acc') }} {{ $soleMpesa->account_name }}
+                                                                @else
+                                                                    {{ __('Till') }} {{ $soleMpesa->till_number }}
+                                                                @endif
+                                                            </div>
+                                                        </div>
+                                                    @endif
+                                                    <div class="form-field" @if ($soleMpesa) hidden @endif>
                                                         <label class="form-field__label">{{ __('M-Pesa Account') }}</label>
                                                         <select name="mpesa_account_id" id="mpesa_account_id" class="form-select-custom">
-                                                            <option value="">{{ __('Select Option') }}</option>
+                                                            @unless ($soleMpesa)<option value="">{{ __('Select Option') }}</option>@endunless
                                                             @foreach ($mpesaAccounts as $mpesaAccount)
-                                                                <option value="{{ $mpesaAccount->id }}"
-                                                                        data-details="{{ nl2br($mpesaAccount->account_type) }}">
+                                                                <option value="{{ $mpesaAccount->id }}" @if ($soleMpesa) selected @endif
+                                                                        data-details="{{ $mpesaAccount->account_type }}"
+                                                                        data-till="{{ $mpesaAccount->till_number }}"
+                                                                        data-paybill="{{ $mpesaAccount->paybill }}"
+                                                                        data-acc="{{ $mpesaAccount->account_name }}">
                                                                     {{ $mpesaAccount->account_type }}
                                                                     @if ($mpesaAccount->account_type === 'PAYBILL')
                                                                         — Paybill: {{ $mpesaAccount->paybill }}, Acc: {{ $mpesaAccount->account_name }}
@@ -336,7 +354,7 @@
                             <div class="mpesa-step"><div class="mpesa-step__num">1</div><p>{{ __('Go to the Safaricom SIM Tool Kit and select the M-Pesa menu.') }}</p></div>
                             <div class="mpesa-step"><div class="mpesa-step__num">2</div><p>{{ __('Select') }} <strong>Lipa na M-Pesa</strong>.</p></div>
                             <div id="mpesa-code-payment-paybill">
-                                <div class="mpesa-step"><div class="mpesa-step__num">3</div><p>{{ __('Select') }} <strong>Pay Bill</strong> → {{ __('Enter Business No.') }} <strong id="bs-number" class="mpesa-highlight">111739</strong></p></div>
+                                <div class="mpesa-step"><div class="mpesa-step__num">3</div><p>{{ __('Select') }} <strong>Pay Bill</strong> → {{ __('Enter Business No.') }} <strong id="bs-number" class="mpesa-highlight"></strong></p></div>
                                 <div class="mpesa-step"><div class="mpesa-step__num">4</div><p>{{ __('Enter Account Number:') }} <strong id="acc-number" class="mpesa-highlight"></strong></p></div>
                             </div>
                             <div id="mpesa-code-payment-till">
