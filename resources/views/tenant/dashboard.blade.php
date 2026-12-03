@@ -51,7 +51,7 @@
                     @if (empty($tenancyEnded))
                     {{-- Booking signed (or no agreement) — the move-in payment is what secures the unit. --}}
                     @if (!empty($moveInPayment))
-                        <a href="{{ route('instant.invoice.pay', ['token' => $moveInPayment['invoice']->payment_token]) }}" class="tmo-nudge tmo-nudge--action">
+                        <a href="{{ route('tenant.invoice.pay', $moveInPayment['invoice']->id) }}" class="tmo-nudge tmo-nudge--action">
                             <span class="tmo-nudge__ic"><i class="ri-secure-payment-line"></i></span>
                             <span class="tmo-nudge__body">
                                 <strong>{{ __('Pay :amount to secure your unit', ['amount' => currencyPrice($moveInPayment['invoice']->amount)]) }}</strong>

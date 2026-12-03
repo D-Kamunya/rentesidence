@@ -120,11 +120,8 @@ function getCurrencyRes(response) {
             '<input type="hidden" id="txn-cart-total" name="cart_total" value="' + formatted + '">'
         );
 
-        toastr.info(
-            "<strong>" + onlyCurrency.currency + "</strong> has been auto-selected.",
-            "Currency Selected",
-            { timeOut: 5000, extendedTimeOut: 2000, closeButton: true, progressBar: true, positionClass: "toast-bottom-right" }
-        );
+        // Only one currency (always the case for M-Pesa, locked to KES) — selected silently; the
+        // amount shows on the Pay button. The selector only appears when there's a real choice.
 
     } else if (currencies.length > 1) {
         // Multiple currencies — tenant must click one; cart_total injected by
