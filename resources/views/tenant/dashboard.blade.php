@@ -49,6 +49,22 @@
 
                     {{-- Live-tenancy nudges — suppressed once the tenancy has ended (see banner above). --}}
                     @if (empty($tenancyEnded))
+                    {{-- Booking signed (or no agreement) — the move-in payment is what secures the unit. --}}
+                    @if (!empty($moveInPayment))
+                        <a href="{{ route('instant.invoice.pay', ['token' => $moveInPayment['invoice']->payment_token]) }}" class="tmo-nudge tmo-nudge--action">
+                            <span class="tmo-nudge__ic"><i class="ri-secure-payment-line"></i></span>
+                            <span class="tmo-nudge__body">
+                                <strong>{{ __('Pay :amount to secure your unit', ['amount' => currencyPrice($moveInPayment['invoice']->amount)]) }}</strong>
+                                <span>
+                                    {{ __('Your move-in payment (deposit + first rent). Your tenancy starts the moment it is paid.') }}
+                                    @if ($moveInPayment['until'] && $moveInPayment['until']->isFuture())
+                                        {{ __('Reserved for you until :date.', ['date' => $moveInPayment['until']->format('d M Y')]) }}
+                                    @endif
+                                </span>
+                            </span>
+                            <span class="tmo-nudge__go"><i class="ri-arrow-right-line"></i></span>
+                        </a>
+                    @endif
                     {{-- Approved applicant: the tenancy is a DRAFT until they sign — make that the first thing they see. --}}
                     @if (!empty($moveInAgreement))
                         <a href="{{ route('tenant.agreement.show', $moveInAgreement->id) }}" class="tmo-nudge tmo-nudge--action">
@@ -56,7 +72,11 @@
                             <span class="tmo-nudge__body">
                                 @if ((int) $tenant->status === TENANT_STATUS_DRAFT)
                                     <strong>{{ __('Sign your tenancy agreement to complete your move-in') }}</strong>
-                                    <span>{{ __('Your application was approved. Review and sign ":title" — your tenancy activates as soon as you sign.', ['title' => $moveInAgreement->title]) }}</span>
+                                    @if (!empty($moveInRequiresPayment))
+                                        <span>{{ __('Your application was approved. Review and sign ":title" — you will then get a link to pay the move-in amount, and your tenancy starts once it is paid.', ['title' => $moveInAgreement->title]) }}</span>
+                                    @else
+                                        <span>{{ __('Your application was approved. Review and sign ":title" — your tenancy activates as soon as you sign.', ['title' => $moveInAgreement->title]) }}</span>
+                                    @endif
                                 @else
                                     <strong>{{ __('Please sign your tenancy agreement') }}</strong>
                                     <span>{{ __('Your tenancy is active. Review and sign ":title" so you both have a signed copy on record.', ['title' => $moveInAgreement->title]) }}</span>

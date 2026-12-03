@@ -26,6 +26,9 @@ class PaymentController extends Controller
         DB::beginTransaction();
         try {
             $invoice = Invoice::where('owner_user_id', auth()->user()->owner_user_id)->where('tenant_id', auth()->user()->tenant->id)->findOrFail($request->invoice_id);
+            if ($blocker = app(\App\Services\TenantApplicationService::class)->moveInPaymentBlocker($invoice)) {
+                throw new \Exception($blocker);
+            }
             $gateway = Gateway::where(['owner_user_id' => auth()->user()->owner_user_id, 'slug' => $request->gateway, 'status' => ACTIVE])->firstOrFail();
             $gatewayCurrency = GatewayCurrency::where(['owner_user_id' => auth()->user()->owner_user_id, 'gateway_id' => $gateway->id, 'currency' => $request->currency])->firstOrFail();
             if ($gateway->slug == 'bank') {

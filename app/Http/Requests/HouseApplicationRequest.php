@@ -29,6 +29,8 @@ class HouseApplicationRequest extends FormRequest
             'last_name' => 'required|string',
             'email' => 'required|email',
             'contact_number' => 'required|string',
+            // Auto-booking: the lease (and the first rent) starts here. Up to 90 days ahead.
+            'preferred_move_in' => 'nullable|date|after_or_equal:today|before_or_equal:' . now()->addDays(90)->toDateString(),
             // Parity with the onboarding flow: these are OPTIONAL at apply time (the owner collects
             // what's needed at move-in). Zip stays in the schema/form for ZIP-code markets — just not
             // required here (don't drop it; re-require per-market when we expand to ZIP markets).
@@ -48,6 +50,8 @@ class HouseApplicationRequest extends FormRequest
             'last_name.required' => 'Last name field is required.',
             'email.required' => 'Email is required.',
             'contact_number.required' => 'Contact Number field is required.',
+            'preferred_move_in.after_or_equal' => 'Choose a move-in date from today onwards.',
+            'preferred_move_in.before_or_equal' => 'Choose a move-in date within the next 90 days.',
             'permanent_address.required' => 'Address field is required.',
             'permanent_country_id.required' => 'Country field is required.',
             'permanent_state_id.required' => 'State field is required.',

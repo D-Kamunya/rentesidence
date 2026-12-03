@@ -54,6 +54,12 @@ class PropertyUnit extends Model
 
     protected static function booted()
     {
+        // ONE deposit system: when the owner has a deposit policy, every unit save takes it — the
+        // unit form, the property wizard, CSV import and the API all pass through here.
+        static::saving(function ($unit) {
+            app(\App\Services\DepositPolicyService::class)->enforceOnUnit($unit);
+        });
+
         static::deleting(function ($unit) {
             // Force delete images when unit is deleted (soft or hard)
             foreach ($unit->images as $image) {

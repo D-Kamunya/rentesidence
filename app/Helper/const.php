@@ -179,6 +179,8 @@ const HOUSE_HUNT_APPLICATION_PENDING = 2;
 const HOUSE_HUNT_APPLICATION_REJECTED = 3;
 // Approved, DRAFT tenancy created, agreement sent — activates when the tenant signs.
 const HOUSE_HUNT_APPLICATION_AWAITING_SIGNATURE = 4;
+// Signed (or no agreement required), move-in invoice raised — activates when it is PAID.
+const HOUSE_HUNT_APPLICATION_AWAITING_PAYMENT = 5;
 
 const RENT_TYPE_MONTHLY = 1;
 const RENT_TYPE_YEARLY = 2;

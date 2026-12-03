@@ -710,8 +710,8 @@ class TenantService
             // A draft created by an application approval is managed there (it owns the agreement
             // + unit hold); discarding it here would leave that application dangling.
             if (\App\Models\HouseHuntApplication::where('tenant_id', $tenant->id)
-                ->where('status', HOUSE_HUNT_APPLICATION_AWAITING_SIGNATURE)->exists()) {
-                throw new Exception(__('This tenant is awaiting their agreement signature. Manage it from Tenant Applications.'));
+                ->whereIn('status', [HOUSE_HUNT_APPLICATION_AWAITING_SIGNATURE, HOUSE_HUNT_APPLICATION_AWAITING_PAYMENT])->exists()) {
+                throw new Exception(__('This tenant is awaiting their agreement signature or move-in payment. Manage it from Tenant Applications.'));
             }
 
             $userId = $tenant->user_id;

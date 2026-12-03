@@ -28,15 +28,24 @@ use Illuminate\Support\Str;
  *   PENDING ──[screen: owner-clicked, metered, cached]──► approve
  *      approve + "require signed agreement" ─► AWAITING_SIGNATURE  (user + DRAFT tenant, agreement
  *                                              sent, unit Reserved until hold_expires_at)
- *          tenant signs ─► activate(): unit re-checked → ACTIVE, application ACCEPTED, rent recurring on
+ *          tenant signs (or owner "signed on paper") ─► afterSignature():
+ *              require_payment ─► AWAITING_PAYMENT (move-in invoice: deposit + first rent, pay link,
+ *                                 unit Reserved for the payment window)
+ *              otherwise        ─► activate()
  *          tenant declines ─► owner told → resend or drop
- *          owner "Activate now" ─► activate() (e.g. a paper agreement)
- *      approve without agreement ─► ACTIVE immediately (the original behaviour)
- *   drop ─► reject notice + remove; a DRAFT tenancy and an account WE created are cleaned up,
- *           a pre-existing person is never deleted.
+ *      approve, no agreement, require_payment ─► AWAITING_PAYMENT straight away
+ *      approve, no agreement, no payment      ─► ACTIVE immediately (the original behaviour)
+ *   AWAITING_PAYMENT ── move-in invoice PAID (any route — STK, cash, owner mark-paid; Invoice model
+ *      hook → onInvoicePaid) ─► activate(): unit re-checked → ACTIVE, application ACCEPTED, rent recurring on.
+ *      owner "Move in without payment" ─► activate() (invoice stays open for the tenant to pay).
+ *   drop ─► reject notice + remove; a DRAFT tenancy, its UNPAID move-in invoice and an account WE
+ *           created are cleaned up; a pre-existing person is never deleted; a PAID booking can't be dropped.
  *
- * MONEY SAFETY: a DRAFT tenant is invisible to invoicing (GenerateInvoice + ensureUnitRecurringSetting
- * only touch ACTIVE tenants), so nothing is billed until activation.
+ * PAYMENT, not the signature, secures the unit (auto-booking G1).
+ *
+ * MONEY SAFETY: a DRAFT tenant is invisible to recurring invoicing + reminders (GenerateInvoice,
+ * ensureUnitRecurringSetting and ReminderInvoice only touch ACTIVE tenants). The only invoice a draft
+ * carries is the move-in invoice, which takes its first rent period so activation never double-bills.
  */
 class TenantApplicationService
 {
@@ -50,6 +59,12 @@ class TenantApplicationService
     public function holdDays(): int
     {
         return max(1, (int) getOption('application_hold_days', 7));
+    }
+
+    /** How long the unit stays Reserved once the move-in invoice is out (the payment window). */
+    public function paymentDays(): int
+    {
+        return max(1, (int) getOption('application_payment_days', 3));
     }
 
     /** Owner-scoped lookup. */
@@ -94,30 +109,39 @@ class TenantApplicationService
      * Convert a pending application. With $requireAgreement the tenancy is created as a DRAFT,
      * the agreement is auto-sent and the unit is held; otherwise the tenant is ACTIVE at once.
      *
-     * @return array{tenant:Tenant, awaiting:bool, agreement:?Agreement}
+     * With $requirePayment the tenancy only activates once the move-in invoice (deposit + first rent,
+     * $firstMonth 'prorate'|'full') is paid — raised after signing, or at once when no agreement.
+     *
+     * @return array{tenant:Tenant, awaiting:bool, stage:string, agreement:?Agreement}
      */
-    public function approve(int $ownerId, int $applicationId, array $terms, bool $requireAgreement, ?int $templateId = null): array
+    public function approve(int $ownerId, int $applicationId, array $terms, bool $requireAgreement, ?int $templateId = null, bool $requirePayment = false, string $firstMonth = 'prorate'): array
     {
         $agreements = app(AgreementService::class);
         $autoPassword = null;
         $user = null;
+        $firstMonth = $firstMonth === 'full' ? 'full' : 'prorate';
 
         if ($requireAgreement && ! $this->agreementsAvailable()) {
             throw new \RuntimeException(__('Agreements are not available on this account. Untick "Require signed agreement" to assign directly.'));
         }
 
-        $result = DB::transaction(function () use ($ownerId, $applicationId, $terms, $requireAgreement, $templateId, $agreements, &$autoPassword, &$user) {
+        $result = DB::transaction(function () use ($ownerId, $applicationId, $terms, $requireAgreement, $templateId, $requirePayment, $firstMonth, $agreements, &$autoPassword, &$user) {
             $app = $this->forOwner($ownerId, $applicationId, [HOUSE_HUNT_APPLICATION_PENDING], true);
 
             // The unit must be the owner's; property is DERIVED from the unit (never trusted separately).
+            // Row-lock the UNIT: two approvals for the same unit (two instant bookings arriving
+            // together) run one after the other, so the second sees the first's hold and is refused —
+            // instead of both reserving and each hold blocking the other's payment.
             $unit = PropertyUnit::with('property')
                 ->whereHas('property', fn ($q) => $q->where('owner_user_id', $ownerId))
+                ->lockForUpdate()
                 ->findOrFail($terms['unit_id']);
 
             $this->assertUnitFree($unit, $app->id);
 
             // NB: the old `!getOwnerLimit(...) > 0` only tripped at exactly 0 (precedence) — match `< 1`.
-            if (getOwnerLimit(RULES_TENANT) < 1) {
+            // Owner passed explicitly: instant-book approves with the APPLICANT (or a guest) logged in.
+            if (getOwnerLimit(RULES_TENANT, $ownerId) < 1) {
                 throw new \RuntimeException(__('Your Tenant Limit is Finished. Choose or Renew Package Plan'));
             }
 
@@ -157,8 +181,8 @@ class TenantApplicationService
             $tenant->late_fee_type         = $this->amountType($terms['late_fee_type'] ?? null);
             $tenant->late_fee              = $terms['late_fee'] ?? 0;
             $tenant->incident_receipt      = $terms['incident_receipt'] ?? 0;
-            // DRAFT until signed — never invoiced (see class docblock).
-            $tenant->status = $requireAgreement ? TENANT_STATUS_DRAFT : TENANT_STATUS_ACTIVE;
+            // DRAFT until signed and/or paid — never recurring-invoiced (see class docblock).
+            $tenant->status = ($requireAgreement || $requirePayment) ? TENANT_STATUS_DRAFT : TENANT_STATUS_ACTIVE;
             $tenant->save();
 
             $details                       = new TenantDetails();
@@ -170,14 +194,18 @@ class TenantApplicationService
             $details->permanent_zip_code   = $app->permanent_zip_code;
             $details->save();
 
-            $app->tenant_id       = $tenant->id;
-            $app->created_user_id = $createdUser ? $user->id : null;
-            $app->approved_at     = now();
+            $app->tenant_id        = $tenant->id;
+            $app->created_user_id  = $createdUser ? $user->id : null;
+            $app->approved_at      = now();
+            $app->require_payment  = $requirePayment;
+            $app->first_month_mode = $firstMonth;
             // The hold sits on the unit actually OFFERED (owner may have picked a different one).
             $app->property_unit_id = $unit->id;
 
             $agreement = null;
+            $moveIn    = null;
             if ($requireAgreement) {
+                $stage                = 'signature';
                 $app->status          = HOUSE_HUNT_APPLICATION_AWAITING_SIGNATURE;
                 $app->hold_expires_at = now()->addDays($this->holdDays());
                 $app->save();
@@ -187,12 +215,16 @@ class TenantApplicationService
                 // about it (approval + hold date + sign button). In-app + SMS still go from send().
                 $agreement = $agreements->send($ownerId, $templateId, $user->id, false, false);
                 $app->agreement_id = $agreement->id;
+            } elseif ($requirePayment) {
+                $stage  = 'payment';
+                $moveIn = $this->raiseMoveInInvoice($app, $tenant);
             } else {
+                $stage       = 'active';
                 $app->status = HOUSE_HUNT_APPLICATION_ACCEPTED;
             }
             $app->save();
 
-            return ['tenant' => $tenant, 'awaiting' => $requireAgreement, 'agreement' => $agreement, 'unit' => $unit, 'app' => $app];
+            return ['tenant' => $tenant, 'stage' => $stage, 'agreement' => $agreement, 'unit' => $unit, 'app' => $app, 'moveIn' => $moveIn];
         });
 
         // ── After commit: notifications + rent automation ───────────────────────
@@ -203,14 +235,193 @@ class TenantApplicationService
             \App\Services\Sms\SmsCreditsService::warnIfExhausted($ownerId, ! empty($user->contact_number));
         }
 
-        if ($result['awaiting']) {
+        if ($result['stage'] === 'signature') {
             $this->notifyApplicantToSign($result['app'], $user, $result['unit']);
+        } elseif ($result['stage'] === 'payment') {
+            $this->notifyApplicantToPay($result['app'], $user, $result['unit'], $result['moveIn']);
         } else {
             app(InvoiceRecurringService::class)->ensureUnitRecurringSetting($result['tenant']);
             $this->sendTenancyConfirmed($ownerId, $user, $result['unit'], $result['tenant']);
         }
 
-        return ['tenant' => $result['tenant'], 'awaiting' => $result['awaiting'], 'agreement' => $result['agreement']];
+        return [
+            'tenant'    => $result['tenant'],
+            'awaiting'  => $result['stage'] !== 'active',
+            'stage'     => $result['stage'],
+            'agreement' => $result['agreement'],
+        ];
+    }
+
+    /* ─────────────────────────────── Payment stage ──────────────────────── */
+
+    /**
+     * Raise the move-in invoice for the application's DRAFT tenancy and put the application into
+     * AWAITING_PAYMENT with the payment-window hold. Call INSIDE a transaction holding the app row.
+     * Idempotent: an existing move-in invoice is reused, never duplicated.
+     *
+     * @return array{invoice:Invoice, rent:float, deposit:float}
+     */
+    private function raiseMoveInInvoice(HouseHuntApplication $app, Tenant $tenant): array
+    {
+        $existing = $app->move_in_invoice_id ? Invoice::find($app->move_in_invoice_id) : null;
+        if ($existing) {
+            $deposit = (float) $existing->invoiceItems()
+                ->whereHas('invoiceType', fn ($q) => $q->whereRaw('LOWER(name) = ?', [strtolower(DepositService::DEPOSIT_TYPE_NAME)]))
+                ->sum('amount');
+            $moveIn = ['invoice' => $existing, 'rent' => round((float) $existing->amount - $deposit, 2), 'deposit' => $deposit];
+        } else {
+            $hold   = now()->addDays($this->paymentDays());
+            $moveIn = app(InvoiceRecurringService::class)->createMoveInInvoice($tenant, (string) ($app->first_month_mode ?: 'prorate'), $hold);
+        }
+
+        $app->move_in_invoice_id = $moveIn['invoice']->id;
+        $app->status             = HOUSE_HUNT_APPLICATION_AWAITING_PAYMENT;
+        $app->hold_expires_at    = now()->addDays($this->paymentDays());
+        $app->save();
+
+        return $moveIn;
+    }
+
+    /**
+     * After the agreement is signed (or the owner confirms a paper signature): either ask for the
+     * move-in payment, or — when the owner didn't require payment — activate straight away.
+     *
+     * @return array{stage:string, tenant:Tenant}  stage 'payment' | 'active'
+     */
+    public function afterSignature(int $applicationId, string $via = 'signed'): array
+    {
+        $app = HouseHuntApplication::findOrFail($applicationId);
+        if (! $app->require_payment) {
+            return ['stage' => 'active', 'tenant' => $this->activate($applicationId, $via)];
+        }
+
+        $done = DB::transaction(function () use ($applicationId) {
+            $app = HouseHuntApplication::with('propertyUnit.property')->lockForUpdate()->findOrFail($applicationId);
+            $tenant = $app->tenant_id ? Tenant::lockForUpdate()->find($app->tenant_id) : null;
+            if (! $tenant || (int) $tenant->status !== TENANT_STATUS_DRAFT) {
+                throw new \RuntimeException(__('The draft tenancy for this application no longer exists.'));
+            }
+            if ($app->isAwaitingPayment()) {
+                return ['app' => $app, 'tenant' => $tenant, 'moveIn' => null]; // already asked — idempotent
+            }
+            if (! $app->isAwaitingSignature()) {
+                throw new \RuntimeException(__('This application is not awaiting a signature.'));
+            }
+            // The signing hold may have lapsed and someone else been approved meanwhile — re-check.
+            $this->assertUnitFree(PropertyUnit::findOrFail($tenant->unit_id), $app->id, $tenant->id);
+
+            return ['app' => $app, 'tenant' => $tenant, 'moveIn' => $this->raiseMoveInInvoice($app, $tenant)];
+        });
+
+        if ($done['moveIn']) {
+            $app    = $done['app'];
+            $user   = User::find($done['tenant']->user_id);
+            $unit   = $app->propertyUnit;
+            $name   = $user ? trim($user->first_name . ' ' . $user->last_name) : __('The applicant');
+
+            if ($via === 'owner' && $app->agreement_id) {
+                $agr = Agreement::find($app->agreement_id);
+                if ($agr && ! $agr->isSigned()) {
+                    $agr->logEvent(\App\Models\AgreementSignatureEvent::EVENT_OWNER_ACTIVATED, [
+                        'note' => 'Owner moved this application to the payment stage before the agreement was e-signed (e.g. signed on paper).',
+                    ]);
+                }
+            }
+            if ($user && $unit) {
+                $this->notifyApplicantToPay($app, $user, $unit, $done['moveIn']);
+            }
+            if ($via === 'signed' && $unit) {
+                $this->notifyOwner((int) $done['tenant']->owner_user_id,
+                    __('Agreement signed — awaiting the move-in payment'),
+                    __(':name signed the agreement for :unit. They have been sent the move-in invoice (:amount). The tenancy activates the moment it is paid.', [
+                        'name' => $name, 'unit' => $this->unitLabel($unit), 'amount' => $this->money($done['moveIn']['invoice']->amount),
+                    ]),
+                    route('owner.tenant.applications.index'),
+                    __('View the application'),
+                    __(':app: :name signed the agreement for :unit. Move-in invoice of :amount sent — the tenancy activates when it is paid.', [
+                        'app' => $this->appName(), 'name' => $name, 'unit' => $this->unitLabel($unit), 'amount' => $this->money($done['moveIn']['invoice']->amount),
+                    ]));
+            }
+        }
+
+        return ['stage' => 'payment', 'tenant' => $done['tenant']];
+    }
+
+    /**
+     * Invoice hook (Invoice model, after commit): a move-in invoice was PAID → activate the tenancy.
+     * Runs for every route that marks an invoice paid. Never throws into the payment flow.
+     */
+    public function onInvoicePaid(int $invoiceId): void
+    {
+        try {
+            $app = HouseHuntApplication::where('move_in_invoice_id', $invoiceId)->first();
+        } catch (\Throwable $e) {
+            return; // e.g. migration not yet run — payments must never break
+        }
+        if (! $app || ! $app->isAwaitingPayment()) {
+            return;
+        }
+
+        if (! $app->paid_at) {
+            $app->paid_at = now();
+            $app->save();
+        }
+
+        try {
+            $this->activate($app->id, 'paid');
+        } catch (\Throwable $e) {
+            // Money is in but the unit can't be handed over (e.g. the hold lapsed and someone else
+            // moved in). Never silent: owner + platform admins are told — a refund may be due.
+            Log::error('Move-in invoice paid but activation failed', ['application_id' => $app->id, 'invoice_id' => $invoiceId, 'error' => $e->getMessage()]);
+            $name = trim($app->first_name . ' ' . $app->last_name);
+            $this->notifyOwner((int) optional($app->propertyUnit?->property)->owner_user_id,
+                __('Move-in payment received — action needed'),
+                __(':name paid the move-in invoice, but the tenancy could not be activated: :reason Activate it if the unit is free, otherwise refund them.', [
+                    'name' => $name, 'reason' => $e->getMessage(),
+                ]),
+                route('owner.tenant.applications.index'),
+                __('Review the application'),
+                __(':app: :name paid the move-in invoice but the tenancy could not activate. Open Tenant Applications to resolve it.', [
+                    'app' => $this->appName(), 'name' => $name,
+                ]));
+            try {
+                $sender = (int) (User::where('role', USER_ROLE_ADMIN)->min('id') ?? 0);
+                foreach (User::where('role', USER_ROLE_ADMIN)->pluck('id') as $adminId) {
+                    addNotification(__('Paid booking could not activate'),
+                        __('Application #:id: move-in invoice #:inv was paid but activation failed (:reason). A refund may be due.', [
+                            'id' => $app->id, 'inv' => $invoiceId, 'reason' => $e->getMessage(),
+                        ]), null, null, $adminId, $sender ?: $adminId);
+                }
+            } catch (\Throwable $ignored) {
+            }
+        }
+    }
+
+    /**
+     * Pre-payment guard for checkout: a reason to REFUSE paying this invoice, or null. Only move-in
+     * invoices of a live booking are checked — stops someone paying for a unit that has since gone
+     * to another applicant (their hold lapsed). Any other invoice → null (unaffected).
+     */
+    public function moveInPaymentBlocker(Invoice $invoice): ?string
+    {
+        try {
+            $app = HouseHuntApplication::where('move_in_invoice_id', $invoice->id)->first();
+        } catch (\Throwable $e) {
+            return null;
+        }
+        if (! $app || (int) $app->status === HOUSE_HUNT_APPLICATION_ACCEPTED) {
+            return null; // not a booking, or already a live tenancy → an ordinary invoice now
+        }
+        if (! $app->isAwaitingPayment()) {
+            return __('This booking is no longer active, so it can’t be paid. You have not been charged.');
+        }
+        try {
+            $unit = PropertyUnit::findOrFail($app->property_unit_id);
+            $this->assertUnitFree($unit, $app->id, $app->tenant_id ? (int) $app->tenant_id : null);
+        } catch (\Throwable $e) {
+            return __('Sorry — this unit is no longer available, so the payment can’t go through. You have not been charged. Please contact the landlord.');
+        }
+        return null;
     }
 
     /** 'percentage' / '1' / 1 → TYPE_PERCENTAGE; anything else (incl. empty) → TYPE_FIXED. */
@@ -287,8 +498,9 @@ class TenantApplicationService
     /* ─────────────────────────────── Activate ───────────────────────────── */
 
     /**
-     * Turn an AWAITING_SIGNATURE application's DRAFT tenancy ACTIVE. Called by the agreement
-     * sign hook ($via='signed') or the owner's "Activate now" ($via='owner'). Idempotent.
+     * Turn an in-pipeline application's DRAFT tenancy ACTIVE. Called after signing when no payment
+     * is required ($via='signed'), by the move-in invoice being paid ($via='paid'), or by the owner's
+     * override ($via='owner'). Idempotent.
      */
     public function activate(int $applicationId, string $via = 'signed'): Tenant
     {
@@ -303,8 +515,8 @@ class TenantApplicationService
             if ((int) $app->status === HOUSE_HUNT_APPLICATION_ACCEPTED) {
                 return ['tenant' => $tenant, 'changed' => false, 'app' => $app]; // already done
             }
-            if (! $app->isAwaitingSignature()) {
-                throw new \RuntimeException(__('This application is not awaiting a signature.'));
+            if (! $app->isInPipeline()) {
+                throw new \RuntimeException(__('This application is not awaiting a signature or payment.'));
             }
 
             $changed = false;
@@ -356,6 +568,17 @@ class TenantApplicationService
                         __(':app: :name signed the agreement for :unit — tenancy is now active. Raise the move-in invoice in your dashboard.', [
                             'app' => $this->appName(), 'name' => trim($user->first_name . ' ' . $user->last_name), 'unit' => $this->unitLabel($unit),
                         ]));
+                } elseif ($via === 'paid') {
+                    $this->notifyOwner((int) $tenant->owner_user_id,
+                        __('Move-in paid — tenant moved in'),
+                        __(':name paid the move-in invoice for :unit. Their tenancy is now active and rent will bill automatically from here.', [
+                            'name' => trim($user->first_name . ' ' . $user->last_name), 'unit' => $this->unitLabel($unit),
+                        ]),
+                        route('owner.tenant.index'),
+                        __('View tenants'),
+                        __(':app: :name paid the move-in invoice for :unit — tenancy is now active.', [
+                            'app' => $this->appName(), 'name' => trim($user->first_name . ' ' . $user->last_name), 'unit' => $this->unitLabel($unit),
+                        ]));
                 }
             }
         }
@@ -375,9 +598,10 @@ class TenantApplicationService
             return;
         }
         try {
-            $this->activate($app->id, 'signed');
+            // Payment required → the move-in invoice goes out; otherwise the tenancy activates now.
+            $this->afterSignature($app->id, 'signed');
         } catch (\Throwable $e) {
-            Log::warning('Application agreement signed but activation failed', ['application_id' => $app->id, 'error' => $e->getMessage()]);
+            Log::warning('Application agreement signed but the next step failed', ['application_id' => $app->id, 'error' => $e->getMessage()]);
             $this->notifyOwner((int) $agreement->owner_user_id,
                 __('Agreement signed — action needed'),
                 __(':name signed their agreement, but the tenancy could not be activated: :reason', [
@@ -415,6 +639,16 @@ class TenantApplicationService
     private function appName(): string
     {
         return getOption('app_name') ?: 'Centresidence';
+    }
+
+    /** Currency-formatted amount for notices — never lets a formatting lookup break the pipeline. */
+    private function money($amount): string
+    {
+        try {
+            return (string) currencyPrice((float) $amount);
+        } catch (\Throwable $e) {
+            return 'KES ' . number_format((float) $amount, 2);
+        }
     }
 
     /* ─────────────────────── Resend / extend hold / drop ────────────────── */
@@ -460,10 +694,21 @@ class TenantApplicationService
     public function extendHold(int $ownerId, int $applicationId): HouseHuntApplication
     {
         return DB::transaction(function () use ($ownerId, $applicationId) {
-            $app = $this->forOwner($ownerId, $applicationId, [HOUSE_HUNT_APPLICATION_AWAITING_SIGNATURE], true);
+            $app = $this->forOwner($ownerId, $applicationId,
+                [HOUSE_HUNT_APPLICATION_AWAITING_SIGNATURE, HOUSE_HUNT_APPLICATION_AWAITING_PAYMENT], true);
             $this->assertUnitFree(PropertyUnit::findOrFail($app->property_unit_id), $app->id, $app->tenant_id);
-            $app->hold_expires_at = now()->addDays($this->holdDays());
+            $app->hold_expires_at = now()->addDays($app->isAwaitingPayment() ? $this->paymentDays() : $this->holdDays());
             $app->save();
+
+            // Keep the move-in invoice's due date + pay link in step with the renewed hold.
+            if ($app->isAwaitingPayment() && $app->move_in_invoice_id) {
+                $inv = Invoice::find($app->move_in_invoice_id);
+                if ($inv && (int) $inv->status !== INVOICE_STATUS_PAID) {
+                    $inv->due_date = $app->hold_expires_at->copy()->endOfDay();
+                    $inv->payment_token_expires_at = invoicePayTokenExpiry($inv->due_date);
+                    $inv->save();
+                }
+            }
             return $app;
         });
     }
@@ -477,9 +722,25 @@ class TenantApplicationService
     {
         $app = DB::transaction(function () use ($ownerId, $applicationId) {
             $app = $this->forOwner($ownerId, $applicationId,
-                [HOUSE_HUNT_APPLICATION_PENDING, HOUSE_HUNT_APPLICATION_AWAITING_SIGNATURE], true);
+                [HOUSE_HUNT_APPLICATION_PENDING, HOUSE_HUNT_APPLICATION_AWAITING_SIGNATURE, HOUSE_HUNT_APPLICATION_AWAITING_PAYMENT], true);
 
-            if ($app->isAwaitingSignature()) {
+            if ($app->isInPipeline()) {
+                // A PAID booking is the tenant's money — never silently discarded with the application.
+                $moveIn = $app->move_in_invoice_id ? Invoice::find($app->move_in_invoice_id) : null;
+                if ($moveIn && (int) $moveIn->status === INVOICE_STATUS_PAID) {
+                    throw new \RuntimeException(__('This applicant has already paid the move-in invoice. Move them in, or refund them before dropping the application.'));
+                }
+                // An STK push in flight would land its callback on a deleted invoice — wait it out.
+                if ($moveIn && \App\Models\Order::where('invoice_id', $moveIn->id)
+                        ->where('payment_status', ORDER_PAYMENT_STATUS_PENDING)
+                        ->where('created_at', '>', now()->subMinutes(10))->exists()) {
+                    throw new \RuntimeException(__('The applicant has a payment in progress for this booking. Try again in a few minutes.'));
+                }
+                if ($moveIn) {
+                    \App\Models\InvoiceItem::where('invoice_id', $moveIn->id)->delete();
+                    $moveIn->forceDelete();
+                }
+
                 if ($app->agreement && ! $app->agreement->isSigned()) {
                     $app->agreement->status = Agreement::STATUS_CANCELLED;
                     $app->agreement->save();
@@ -576,15 +837,72 @@ class TenantApplicationService
                 'eyebrow' => __('Application approved'),
                 'title'   => __('Sign your agreement to secure :unit', ['unit' => $this->unitLabel($unit)]),
                 'blocks'  => [
-                    ['type' => 'text', 'html' => e(__('Good news — your application was approved. The unit is reserved for you until :date. Sign your tenancy agreement in your portal to complete your move-in.', [
-                        'date' => $app->hold_expires_at->format('d M Y'),
-                    ]))],
+                    ['type' => 'text', 'html' => e($app->require_payment
+                        ? __('Good news — your application was approved. The unit is reserved for you until :date. Sign your tenancy agreement in your portal; you will then get a link to pay the move-in amount, and your tenancy starts once it is paid.', [
+                            'date' => $app->hold_expires_at->format('d M Y'),
+                        ])
+                        : __('Good news — your application was approved. The unit is reserved for you until :date. Sign your tenancy agreement in your portal to complete your move-in.', [
+                            'date' => $app->hold_expires_at->format('d M Y'),
+                        ]))],
                     ['type' => 'button', 'label' => __('Sign my agreement'), 'url' => route('tenant.agreement.index')],
                 ],
                 'footnote' => __('New to the portal? Your login details were sent separately.'),
             ]);
         } catch (\Throwable $e) {
             Log::warning('Applicant sign-notice failed', ['application_id' => $app->id, 'error' => $e->getMessage()]);
+        }
+    }
+
+    /**
+     * "Pay to secure your unit" — the ONE notice for the payment stage: email (always — like the sign
+     * notice, it's transactional), in-app bell, and an SMS with the instant pay link (owner-funded,
+     * like every invoice SMS). Never throws.
+     *
+     * @param array{invoice:Invoice, rent:float, deposit:float} $moveIn
+     */
+    private function notifyApplicantToPay(HouseHuntApplication $app, User $user, PropertyUnit $unit, array $moveIn): void
+    {
+        $invoice = $moveIn['invoice'];
+        $url     = route('instant.invoice.pay', ['token' => $invoice->payment_token]);
+        $amount  = $this->money($invoice->amount);
+        $until   = $app->hold_expires_at ? $app->hold_expires_at->format('d M Y') : '';
+        $breakdown = $moveIn['deposit'] > 0
+            ? __('That is the security deposit (:deposit) plus your first rent (:rent).', ['deposit' => $this->money($moveIn['deposit']), 'rent' => $this->money($moveIn['rent'])])
+            : __('That is your first rent.');
+
+        try {
+            $this->sendCs([$user->email], __('Pay :amount to secure :unit', ['amount' => $amount, 'unit' => $this->unitLabel($unit)]), [
+                'eyebrow' => __('One step left'),
+                'title'   => __('Pay to secure :unit', ['unit' => $this->unitLabel($unit)]),
+                'blocks'  => [
+                    ['type' => 'text', 'html' => e(__('Your move-in payment is :amount. :breakdown The unit is reserved for you until :date — your tenancy starts the moment it is paid.', [
+                        'amount' => $amount, 'breakdown' => $breakdown, 'date' => $until,
+                    ]))],
+                    ['type' => 'button', 'label' => __('Pay :amount now', ['amount' => $amount]), 'url' => $url],
+                ],
+                'footnote' => __('If the reservation lapses before payment, the unit may be offered to someone else.'),
+            ]);
+        } catch (\Throwable $e) {
+            Log::warning('Applicant pay-notice email failed', ['application_id' => $app->id, 'error' => $e->getMessage()]);
+        }
+
+        try {
+            $sender = (int) (User::where('role', USER_ROLE_ADMIN)->min('id') ?? $user->id);
+            addNotification(__('Pay to secure your unit'),
+                __('Pay :amount by :date to secure :unit — your tenancy starts the moment it is paid.', ['amount' => $amount, 'date' => $until, 'unit' => $this->unitLabel($unit)]),
+                $url, null, $user->id, $sender);
+        } catch (\Throwable $e) {
+            Log::warning('Applicant pay-notice bell failed', ['application_id' => $app->id, 'error' => $e->getMessage()]);
+        }
+
+        try {
+            if (! empty($user->contact_number)) {
+                SendSmsJob::dispatch([$user->contact_number], __(':app: pay :amount by :date to secure :unit. Pay now: :url', [
+                    'app' => $this->appName(), 'amount' => $amount, 'date' => $until, 'unit' => $this->unitLabel($unit), 'url' => $url,
+                ]), (int) $invoice->owner_user_id);
+            }
+        } catch (\Throwable $e) {
+            Log::warning('Applicant pay-notice SMS failed', ['application_id' => $app->id, 'error' => $e->getMessage()]);
         }
     }
 

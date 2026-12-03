@@ -427,6 +427,92 @@ class InvoiceRecurringService
     }
 
     /**
+     * The MOVE-IN invoice for an approved-but-not-yet-active (DRAFT) tenancy — paying it is what
+     * secures the unit (auto-booking G1). Deposit + first rent on ONE invoice so it's one STK.
+     *
+     *  • Monthly rent: billed for the first billable period (the lease-start month when later), so
+     *    once the tenancy activates the cron sees that period as already invoiced and never re-bills
+     *    it. 'prorate' charges only the days from the lease start when it falls mid-month.
+     *  • Yearly/custom: the full rent, no billing period (the cron's own idempotency applies).
+     *  • The rent line is typed 'Rent' (commissioned via rentPortion); the deposit line 'Deposit'
+     *    (never commissioned, becomes HELD only when paid).
+     *
+     * Pure creation — no notifications (the application pipeline sends its own pay-to-secure notice).
+     *
+     * @return array{invoice:Invoice, rent:float, deposit:float}
+     */
+    public function createMoveInInvoice(Tenant $tenant, string $firstMonth, Carbon $dueDate): array
+    {
+        $unit = PropertyUnit::find($tenant->unit_id);
+        if (!$unit) {
+            throw new \RuntimeException(__('The unit for this tenancy no longer exists.'));
+        }
+        $rent = (float) ($tenant->general_rent ?: $unit->general_rent);
+        if ($rent <= 0) {
+            throw new \RuntimeException(__('Set a rent above zero before asking for the move-in payment.'));
+        }
+
+        $ownerUserId = (int) $tenant->owner_user_id;
+        ensureOwnerDefaults($ownerUserId, InvoiceType::class, 'setOwnerInvoiceType');
+        $rentType = InvoiceType::where('owner_user_id', $ownerUserId)->whereRaw('LOWER(name) = ?', ['rent'])->first();
+        if (!$rentType) {
+            throw new \RuntimeException(__('Could not prepare the move-in invoice (no Rent invoice type).'));
+        }
+
+        $depSvc   = app(DepositService::class);
+        $deposit  = $depSvc->configuredDepositAmount($tenant, $rent);
+        $isMonthly = (int) $unit->rent_type === PROPERTY_UNIT_RENT_TYPE_MONTHLY;
+        $period   = $isMonthly ? $this->firstBillablePeriod($tenant) : null;
+
+        $rentAmount = $rent;
+        $rentDesc   = __('Rent');
+        $lease      = $this->leaseStart($tenant);
+        if ($isMonthly && $firstMonth === 'prorate' && $lease && $lease->isSameMonth($period) && $lease->day > 1) {
+            $pr         = $this->proratedRent($rent, $lease);
+            $rentAmount = $pr['amount'];
+            $rentDesc   = __('Rent') . ' — ' . __('pro-rated') . ' (' . $pr['days_remaining'] . '/' . $pr['days_in_month'] . ' ' . __('days') . ')';
+        }
+
+        $invoice = DB::transaction(function () use ($tenant, $ownerUserId, $period, $dueDate, $rentType, $rentAmount, $rentDesc, $deposit, $depSvc) {
+            $invoice = new Invoice();
+            $invoice->name             = 'INV';
+            $invoice->tenant_id        = $tenant->id;
+            $invoice->owner_user_id    = $ownerUserId;
+            $invoice->property_id      = $tenant->property_id;
+            $invoice->property_unit_id = $tenant->unit_id;
+            $invoice->month            = month((int) ($period ?: now())->format('n'));
+            $invoice->billing_period   = $period?->toDateString();
+            $invoice->due_date         = $dueDate->copy()->endOfDay();
+            $invoice->status           = INVOICE_STATUS_PENDING;
+            $invoice->payment_token    = (string) Str::uuid();
+            $invoice->payment_token_expires_at = invoicePayTokenExpiry($invoice->due_date);
+            $invoice->save();
+
+            $ii = new InvoiceItem();
+            $ii->invoice_id      = $invoice->id;
+            $ii->invoice_type_id = $rentType->id;
+            $ii->amount          = round($rentAmount, 2);
+            $ii->description     = $rentDesc;
+            $ii->save();
+            $invoice->amount = $ii->amount;
+            $invoice->save();
+
+            if ($deposit > 0) {
+                $this->appendDepositLine($invoice, $ownerUserId, $deposit, $depSvc);
+                // appendDepositLine is best-effort elsewhere; here a missing deposit line would let the
+                // tenant secure the unit without the deposit the agreement states — refuse instead.
+                if (round((float) $invoice->amount, 2) !== round($rentAmount + $deposit, 2)) {
+                    throw new \RuntimeException(__('Could not add the deposit to the move-in invoice. Please try again.'));
+                }
+            }
+
+            return $invoice;
+        });
+
+        return ['invoice' => $invoice->fresh(), 'rent' => round($rentAmount, 2), 'deposit' => round($deposit, 2)];
+    }
+
+    /**
      * Notify the tenant of a newly-generated invoice — SMS with the instant/offline pay link, plus
      * the in-app bell + email. Mirrors the recurring cron (GenerateInvoice::generateInvoice) so the
      * move-in first invoice reaches the tenant exactly like the monthly ones. Best-effort: a comms

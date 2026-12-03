@@ -39,6 +39,14 @@ class PaymentController extends Controller
             ->where('tenant_id', auth()->user()->tenant->id)
             ->findOrFail($request->invoice_id);
 
+        // A move-in (booking) invoice for a unit that has since gone to someone else → refuse
+        // before any payment starts.
+        if ($blocker = app(\App\Services\TenantApplicationService::class)->moveInPaymentBlocker($invoice)) {
+            return ($request->expectsJson() || $request->ajax())
+                ? response()->json(['success' => false, 'error' => $blocker])
+                : redirect()->back()->with('error', $blocker);
+        }
+
         // Editable STK target (defaults to the tenant's registered number when blank —
         // MpesaService falls back to auth()->user()->contact_number). Set once up front so
         // every M-Pesa path below (transaction-model and standard owner-gateway) uses it.
@@ -283,6 +291,12 @@ class PaymentController extends Controller
                 'success' => false,
                 'error'   => __('This payment link is no longer active — the tenancy has ended.'),
             ], 410);
+        }
+
+        // A move-in (booking) invoice for a unit that has since gone to someone else → refuse
+        // BEFORE the STK, so nobody pays for a unit they can't have.
+        if ($blocker = app(\App\Services\TenantApplicationService::class)->moveInPaymentBlocker($invoice)) {
+            return response()->json(['success' => false, 'error' => $blocker], 409);
         }
 
         // ── Transaction model: resolve company gateway and return early ────────

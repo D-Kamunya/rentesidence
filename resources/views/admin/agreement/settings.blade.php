@@ -60,6 +60,13 @@
                                     <p style="font-size:11.5px;color:#9ca3af;margin:6px 0 0;">{{ __('When an owner approves an applicant with an agreement, the unit shows as Reserved for this many days. If unsigned by then it relists automatically (owners can re-reserve).') }}</p>
                                 </div>
 
+                                <div style="margin-bottom:20px;">
+                                    <label style="display:block;font-size:12px;font-weight:500;color:#374151;margin-bottom:6px;">{{ __('Unit reservation while an applicant pays (days)') }}</label>
+                                    <input type="number" name="application_payment_days" min="1" max="30" value="{{ $payDays }}" required
+                                           style="width:180px;border:0.5px solid #e5e7eb;border-radius:9px;padding:10px 12px;font-size:14px;outline:none;">
+                                    <p style="font-size:11.5px;color:#9ca3af;margin:6px 0 0;">{{ __('Once the move-in invoice (deposit + first rent) is sent, the unit stays Reserved for this many days. Payment is what secures the unit; if unpaid by then it relists (they can still pay while it stays free).') }}</p>
+                                </div>
+
                                 <button type="submit"
                                         style="background:#185FA5;color:#fff;border:none;border-radius:9px;font-size:13.5px;font-weight:500;padding:10px 22px;cursor:pointer;">
                                     {{ __('Save Settings') }}

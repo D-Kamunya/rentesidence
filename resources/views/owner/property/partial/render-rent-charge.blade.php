@@ -385,6 +385,9 @@
                                 <label class="rnc-field__label">
                                     {{ __('Security Deposit') }} <span class="required">*</span>
                                 </label>
+                                @if ($depositPolicy = app(\App\Services\DepositPolicyService::class)->forOwner((int) auth()->id()))
+                                    @include('owner.property.partial.deposit-policy-field', ['policy' => $depositPolicy, 'typeName' => 'propertyUnit[security_deposit_type][]', 'amountName' => 'propertyUnit[security_deposit][]', 'amountId' => 'security_deposit' . $propertyUnit->id])
+                                @else
                                 <div class="rnc-field__input-group">
                                     <select name="propertyUnit[security_deposit_type][]" required>
                                         <option value="0" {{ $propertyUnit->security_deposit_type == TYPE_FIXED ? 'selected' : '' }}>
@@ -400,6 +403,7 @@
                                         class="rnc-field__input"
                                         placeholder="{{ __('0.00') }}" required>
                                 </div>
+                                @endif
                             </div>
                         </div>
 

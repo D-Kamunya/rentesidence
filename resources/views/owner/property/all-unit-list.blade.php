@@ -184,6 +184,9 @@
                         </div>
                         <div class="ul-field">
                             <label class="ul-field__label">{{ __('Security Deposit') }}</label>
+                            @if ($depositPolicy = app(\App\Services\DepositPolicyService::class)->forOwner((int) auth()->id()))
+                                @include('owner.property.partial.deposit-policy-field', ['policy' => $depositPolicy, 'typeName' => 'security_deposit_type', 'amountName' => 'security_deposit', 'typeId' => 'security_deposit_type', 'amountId' => 'security_deposit'])
+                            @else
                             <div class="ul-split-input">
                                 <select id="security_deposit_type" name="security_deposit_type" class="ul-split-input__select">
                                     <option value="0">{{ __('Fixed') }}</option>
@@ -191,6 +194,7 @@
                                 </select>
                                 <input type="number" name="security_deposit" id="security_deposit" class="ul-split-input__input" placeholder="">
                             </div>
+                            @endif
                         </div>
                         <div class="ul-field">
                             <label class="ul-field__label">{{ __('Late Fee') }}</label>
@@ -386,6 +390,9 @@
                         </div>
                         <div class="ul-field">
                             <label class="ul-field__label">{{ __('Security Deposit') }}</label>
+                            @if ($depositPolicy = app(\App\Services\DepositPolicyService::class)->forOwner((int) auth()->id()))
+                                @include('owner.property.partial.deposit-policy-field', ['policy' => $depositPolicy, 'typeName' => 'security_deposit_type', 'amountName' => 'security_deposit', 'typeId' => 'security_deposit_type', 'amountId' => 'security_deposit'])
+                            @else
                             <div class="ul-split-input">
                                 <select id="security_deposit_type" name="security_deposit_type" class="ul-split-input__select">
                                     <option value="0">{{ __('Fixed') }}</option>
@@ -393,6 +400,7 @@
                                 </select>
                                 <input type="number" name="security_deposit" id="security_deposit" class="ul-split-input__input" placeholder="">
                             </div>
+                            @endif
                         </div>
                         <div class="ul-field">
                             <label class="ul-field__label">{{ __('Late Fee') }}</label>
