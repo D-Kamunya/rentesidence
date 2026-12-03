@@ -140,5 +140,5 @@
 @push('script')
     <script src="{{ asset('assets/libs/spectrum-colorpicker2/spectrum.min.js') }}"></script>
     <script src="{{ asset('assets/js/pages/color-picker.init.js') }}"></script>
-    <script src="{{ asset('assets/js/custom/colorsetting.js') }}"></script>
+    <script src="{{ asset('assets/js/custom/colorsetting.js') }}?v={{ @filemtime(public_path('assets/js/custom/colorsetting.js')) }}"></script>
 @endpush

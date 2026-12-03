@@ -467,7 +467,7 @@
     window.ownerMpesaGatewayId = {{ $ownerMpesaGatewayId ?? 'null' }};
     window.mpesaIconUrl        = "{{ asset('assets/images/gateway-icon/mpesa.jpg') }}";
 </script>
-<script src="{{ asset('assets/js/custom/tenant-invoice-pay.js') }}"></script>
+<script src="{{ asset('assets/js/custom/tenant-invoice-pay.js') }}?v={{ @filemtime(public_path('assets/js/custom/tenant-invoice-pay.js')) }}"></script>
 <script>
     document.addEventListener('DOMContentLoaded', function () {
 

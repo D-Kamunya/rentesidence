@@ -145,7 +145,7 @@
 @endsection
 
 @push('script')
-    <script src="{{ asset('assets/js/custom/tenant-product.js') }}"></script>
+    <script src="{{ asset('assets/js/custom/tenant-product.js') }}?v={{ @filemtime(public_path('assets/js/custom/tenant-product.js')) }}"></script>
     <script>
         document.addEventListener('DOMContentLoaded', function () {
             const mainImage  = document.getElementById('mainImage');

@@ -236,12 +236,12 @@
     @endpush
     @push('script')
         @include('common.layouts.datatable-script')
-        <script src="{{ asset('assets/js/custom/tenant-datatable.js') }}"></script>
+        <script src="{{ asset('assets/js/custom/tenant-datatable.js') }}?v={{ @filemtime(public_path('assets/js/custom/tenant-datatable.js')) }}"></script>
     @endpush
 @endif
 
 @push('script')
-<script src="{{ asset('assets/js/custom/tenant-list.js') }}"></script>
+<script src="{{ asset('assets/js/custom/tenant-list.js') }}?v={{ @filemtime(public_path('assets/js/custom/tenant-list.js')) }}"></script>
 <script>
     $(document).ready(function () {
         const $search      = $('#tenantSearch');

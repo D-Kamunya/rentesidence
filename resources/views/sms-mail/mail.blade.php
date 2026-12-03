@@ -216,5 +216,5 @@
 @push('script')
     @include('common.layouts.datatable-script')
     <script src="{{ asset('assets/libs/bootstrap-select/bootstrap-select.min.js') }}"></script>
-    <script src="{{ asset('assets/js/custom/sms-mail/mail.js') }}"></script>
+    <script src="{{ asset('assets/js/custom/sms-mail/mail.js') }}?v={{ @filemtime(public_path('assets/js/custom/sms-mail/mail.js')) }}"></script>
 @endpush

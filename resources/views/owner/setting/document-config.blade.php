@@ -284,5 +284,5 @@
     @include('common.layouts.datatable-script')
 
     <script src="{{ asset('/') }}assets/js/pages/alldatatables.init.js"></script>
-    <script src="{{ asset('assets/js/custom/document-config.js') }}"></script>
+    <script src="{{ asset('assets/js/custom/document-config.js') }}?v={{ @filemtime(public_path('assets/js/custom/document-config.js')) }}"></script>
 @endpush

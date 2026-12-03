@@ -109,5 +109,5 @@
 
 @push('script')
     @include('common.layouts.datatable-script')
-    <script src="{{ asset('assets/js/custom/listing/listing-contact.js') }}"></script>
+    <script src="{{ asset('assets/js/custom/listing/listing-contact.js') }}?v={{ @filemtime(public_path('assets/js/custom/listing/listing-contact.js')) }}"></script>
 @endpush

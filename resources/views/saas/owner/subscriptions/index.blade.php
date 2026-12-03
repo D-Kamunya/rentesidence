@@ -970,5 +970,5 @@
 @endsection
 
 @push('script')
-    <script src="{{ asset('assets/js/custom/owner-subscription.js') }}"></script>
+    <script src="{{ asset('assets/js/custom/owner-subscription.js') }}?v={{ @filemtime(public_path('assets/js/custom/owner-subscription.js')) }}"></script>
 @endpush

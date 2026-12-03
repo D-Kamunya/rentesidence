@@ -208,6 +208,6 @@
     @endpush
     @push('script')
         @include('common.layouts.datatable-script')
-        <script src="{{ asset('assets/js/custom/propery-datatable.js') }}"></script>
+        <script src="{{ asset('assets/js/custom/propery-datatable.js') }}?v={{ @filemtime(public_path('assets/js/custom/propery-datatable.js')) }}"></script>
     @endpush
 @endif

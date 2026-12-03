@@ -241,5 +241,5 @@
 @push('script')
     @include('common.layouts.datatable-script')
     <script src="{{ asset('/') }}assets/js/pages/currency-datatables.init.js"></script>
-    <script src="{{ asset('assets/js/custom/currency.js') }}"></script>
+    <script src="{{ asset('assets/js/custom/currency.js') }}?v={{ @filemtime(public_path('assets/js/custom/currency.js')) }}"></script>
 @endpush

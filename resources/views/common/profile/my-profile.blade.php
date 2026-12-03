@@ -291,5 +291,5 @@
     @include('common.partials.image-resize')
     <script src="{{ asset('/') }}assets/js/pages/profile-setting.init.js"></script>
     <script src="{{ asset('/') }}assets/js/pages/default-profile-setting.init.js"></script>
-    <script src="{{ asset('assets/js/custom/delete-my-account.js') }}"></script>
+    <script src="{{ asset('assets/js/custom/delete-my-account.js') }}?v={{ @filemtime(public_path('assets/js/custom/delete-my-account.js')) }}"></script>
 @endpush
