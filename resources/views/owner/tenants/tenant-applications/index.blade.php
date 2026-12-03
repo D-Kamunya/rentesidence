@@ -328,7 +328,7 @@ select.ta-form-control {
 .ta-pay-amt { font-size: 18px; font-weight: 800; color: #0B3D2E; line-height: 1.1; }
 .ta-pay-lines { margin: 4px 0 6px; }
 .ta-pay-lines div { display: flex; justify-content: space-between; gap: 8px; font-size: 11.5px; color: #37675A; }
-.ta-firstmonth { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: -6px 0 16px 34px; }
+.ta-firstmonth { display: flex; flex-direction: column; align-items: stretch; gap: 6px; margin: 0 0 14px; }
 .ta-firstmonth-title { font-size: 12.5px; font-weight: 700; color: var(--gray-900); }
 .ta-fm-opt { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border-radius: 9px; border: 0.5px solid var(--gray-200); background: #fff; cursor: pointer; width: 100%; }
 .ta-fm-opt:has(input:checked) { border-color: var(--blue); background: var(--blue-ghost); }
@@ -1136,7 +1136,11 @@ select.ta-form-control {
 
     // ── Move-in figures (mirrors the server's move-in invoice: lease-start month, pro-rated from the
     // lease day when monthly and mid-month; a lease in an earlier month bills this month in full). ──
-    var TA_MONEY = function (n) { return 'KES ' + Math.round(n).toLocaleString(); };
+    // Same precision as the invoice: whole shillings when whole, otherwise cents (e.g. KES 0.71).
+    var TA_MONEY = function (n) {
+        var v = Math.round(n * 100) / 100;
+        return 'KES ' + v.toLocaleString(undefined, { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 });
+    };
     @php $taMonths = array_map(fn ($m) => \Carbon\Carbon::create(2000, $m, 1)->translatedFormat('M'), range(1, 12)); @endphp
     var TA_MONTHS = {!! json_encode($taMonths) !!};
     var TA_RULE_LABEL = @json($depositPolicyLabel);
