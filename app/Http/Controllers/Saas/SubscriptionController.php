@@ -184,6 +184,10 @@ class SubscriptionController extends Controller
             if ($msg = $this->facilityLockMessage($targetPlan->pricing_model ?? null)) {
                 return $this->error([], $msg);
             }
+            // The Transaction plan isn't bought for a period — it's switched to (and never lapses).
+            if (($targetPlan->pricing_model ?? null) === 'transaction') {
+                return $this->error([], __('The Transaction plan has no subscription to pay for — choose it from the plans page to switch to it.'));
+            }
 
             $gateWayService = new GatewayService;
             $data['gateways'] = $gateWayService->getActiveAll($user->id);
