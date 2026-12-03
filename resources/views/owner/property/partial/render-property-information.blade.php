@@ -321,6 +321,14 @@
         justify-content: center;
     }
 }
+
+.pis-usage__opts { display: flex; flex-wrap: wrap; gap: 8px; }
+.pis-usage__opt { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; border: 1px solid #e5e7eb; cursor: pointer; min-width: 180px; }
+.pis-usage__opt:has(input:checked) { border-color: #185FA5; background: #F4F9FE; }
+.pis-usage__opt input { margin-top: 3px; accent-color: #185FA5; }
+.pis-usage__opt span { display: flex; flex-direction: column; font-size: 13px; }
+.pis-usage__opt small { font-size: 11.5px; color: #6b7280; }
+.pis-usage__hint { display: block; font-size: 11.5px; color: #9ca3af; margin-top: 6px; }
 </style>
 
 <div class="pis-wrap">
@@ -696,6 +704,22 @@
                                 placeholder="{{ __('Describe the property...') }}">{{ @$property->property_type ? ($property->property_type == 2 ? $property->description : '') : '' }}</textarea>
                         </div>
                     </div>
+                </div>
+
+                {{-- What it's used for — decides its tax treatment (residential → monthly rental income
+                     tax report; commercial → excluded from it). Mixed = set each unit separately. --}}
+                @php $pUse = $property->usage ?? 'residential'; @endphp
+                <div class="pis-usage mb-10">
+                    <label class="label-text-title color-heading font-medium mb-2">{{ __('What is this property used for?') }}</label>
+                    <div class="pis-usage__opts">
+                        <label class="pis-usage__opt"><input type="radio" name="usage" value="residential" @checked($pUse === 'residential')>
+                            <span><strong>{{ __('Residential') }}</strong><small>{{ __('Homes and apartments') }}</small></span></label>
+                        <label class="pis-usage__opt"><input type="radio" name="usage" value="commercial" @checked($pUse === 'commercial')>
+                            <span><strong>{{ __('Commercial') }}</strong><small>{{ __('Shops, offices, stalls') }}</small></span></label>
+                        <label class="pis-usage__opt"><input type="radio" name="usage" value="mixed" @checked($pUse === 'mixed')>
+                            <span><strong>{{ __('Both') }}</strong><small>{{ __('Set each unit on the units page') }}</small></span></label>
+                    </div>
+                    <small class="pis-usage__hint">{{ __('This decides how rent is treated for tax: residential rent goes into your monthly rental income report.') }}</small>
                 </div>
             </div>
         </div>

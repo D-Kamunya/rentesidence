@@ -59,7 +59,7 @@ trait MoveInHarness
             $t->unsignedBigInteger('property_id')->nullable(); $t->unsignedBigInteger('property_unit_id')->nullable();
             $t->string('month')->nullable(); $t->date('billing_period')->nullable(); $t->dateTime('due_date')->nullable();
             $t->string('payment_token')->nullable(); $t->timestamp('payment_token_expires_at')->nullable();
-            $t->decimal('amount', 14, 2)->default(0); $t->unsignedTinyInteger('status')->default(0);
+            $t->decimal('amount', 14, 2)->default(0); $t->unsignedTinyInteger('status')->default(0); $t->timestamp('paid_at')->nullable();
             $t->unsignedBigInteger('order_id')->nullable();
             $t->softDeletes(); $t->timestamps();
         });

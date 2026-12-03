@@ -148,12 +148,33 @@ class Invoice extends Model
 
     // ── Boot ──────────────────────────────────────────────────
 
+    /** Cached per DB connection — the paid_at column check must not cost a schema query on every save. */
+    private static array $paidAtColumn = [];
+
+    public static function hasPaidAtColumn(): bool
+    {
+        try {
+            $conn = (new static())->getConnectionName() ?: config('database.default');
+            return self::$paidAtColumn[$conn] ??= \Illuminate\Support\Facades\Schema::connection($conn)->hasColumn('invoices', 'paid_at');
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+
     protected static function boot()
     {
         parent::boot();
         self::created(function ($model) {
             $model->invoice_no = $model->name . '-' . sprintf("%'.08d", $model->id);
             $model->save();
+        });
+
+        // When the money was received (rental income tax counts rent by the month it was RECEIVED).
+        self::saving(function ($model) {
+            if ($model->isDirty('status') && (int) $model->status === INVOICE_STATUS_PAID && empty($model->paid_at)
+                && self::hasPaidAtColumn()) {
+                $model->paid_at = now();
+            }
         });
 
         // ONE place that sees every route an invoice becomes PAID (STK webhook, polling fallback,

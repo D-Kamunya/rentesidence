@@ -232,6 +232,12 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['auth', 'a
         Route::post('/topup',  [SmsCreditsAdminController::class, 'manualTopup'])->name('topup');
     });
 
+    // Rental income tax (Kenya MRI) rates — KRA changes them, so they're settings, not code.
+    Route::prefix('tax-settings')->name('tax.settings.')->group(function () {
+        Route::get('/', [\App\Http\Controllers\Admin\TaxSettingsController::class, 'index'])->name('index');
+        Route::put('/', [\App\Http\Controllers\Admin\TaxSettingsController::class, 'update'])->name('update');
+    });
+
     Route::prefix('agreement-settings')->name('agreement.settings.')->group(function () {
         Route::get('/',  [\App\Http\Controllers\Admin\AgreementSettingsController::class, 'index'])->name('index');
         Route::put('/',  [\App\Http\Controllers\Admin\AgreementSettingsController::class, 'update'])->name('update');

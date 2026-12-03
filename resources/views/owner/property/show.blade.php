@@ -150,12 +150,16 @@
                             <span class="ps-detail-value">{{ count($property->propertyUnits) }}</span>
                         </div>
                         <div class="ps-detail-row">
+                            <span class="ps-detail-label">{{ __('Used for') }}</span>
+                            <span class="ps-detail-value">{{ ['residential' => __('Residential'), 'commercial' => __('Commercial'), 'mixed' => __('Residential & commercial')][$property->usage ?? 'residential'] ?? __('Residential') }}</span>
+                        </div>
+                        <div class="ps-detail-row">
                             <span class="ps-detail-label">{{ __('Available for Lease') }}</span>
-                            <span class="ps-detail-value ps-detail-value--green">{{ $property->available_unit }}</span>
+                            <span class="ps-detail-value ps-detail-value--green">{{ $availableUnits ?? max(0, (int) $property->available_unit) }}</span>
                         </div>
                         <div class="ps-detail-row">
                             <span class="ps-detail-label">{{ __('Current Tenants') }}</span>
-                            <span class="ps-detail-value">{{ $property->number_of_unit - $property->available_unit }}</span>
+                            <span class="ps-detail-value">{{ $activeTenants ?? max(0, $property->number_of_unit - $property->available_unit) }}</span>
                         </div>
                         <div class="ps-detail-row">
                             <span class="ps-detail-label">{{ __('Average Rent') }}</span>
