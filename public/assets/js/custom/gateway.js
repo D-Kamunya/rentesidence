@@ -44,6 +44,8 @@ $(document).on("click", ".update", function (e) {
 });
 
 function getDataEditRes(response) {
+    // Once the modal is filled (this function returns early on some paths), colour every switch.
+    setTimeout(csPaintStatuses, 0);
     const selector = $("#editModal");
     selector.find(".gateway-input").removeClass("d-none");
     selector.modal("show");
@@ -132,7 +134,7 @@ function getDataEditRes(response) {
                                                 bank[1].status == 0
                                                     ? "selected"
                                                     : ""
-                                            }>Deactive</option>
+                                            }>Inactive</option>
                                         </select>
                                     </div>
                                     <div class="col-12 mb-20">
@@ -195,7 +197,7 @@ function getDataEditRes(response) {
                                             mpesaAccount[1].status == 0
                                                 ? "selected"
                                                 : ""
-                                        }>Deactive</option>
+                                        }>Inactive</option>
                                     </select>
                                 </div>`;
 
@@ -386,6 +388,7 @@ $(".add-bank").on("click", function () {
 // Mpesa
 $(".add-mpesa").on("click", function () {
     $(".mpesa-div-append").append(addMpesaAccount());
+    csPaintStatuses();
 });
 
 $(document).on("click", ".remove-bank", function () {
@@ -437,7 +440,7 @@ function addMpesaAccount() {
                         <label for="name" class="label-text-title color-heading font-medium mb-2">Status</label>
                         <select name="mpesaAccount[status][]" class="form-control mpesa-account-status" id="mpesa-account-status">
                             <option value="1" >Active</option>
-                            <option value="0" >Deactive</option>
+                            <option value="0" >Inactive</option>
                         </select>
                     </div>
                     <div class="col-6 mb-20 paybill-fields">
@@ -507,4 +510,34 @@ $("#editModal form.ajax").on("submit", function (e) {
         mpesaSaveConfirmed = true;
         $("#editModal form.ajax").trigger("submit");
     });
+});
+
+
+// ── Make "off" impossible to miss ────────────────────────────────────────────────────────────
+// A switched-off gateway or Till/Paybill silently stops tenants paying, so an Inactive status turns
+// the field amber and says what it means, right under it.
+function csPaintStatus(select) {
+    var $s = $(select);
+    var off = String($s.val()) === "0";
+    $s.toggleClass("cs-status-off", off).toggleClass("cs-status-on", !off);
+    $s.closest(".multi-mpesa-accounts, .multi-bank").toggleClass("cs-row-off", off);
+    var $hint = $s.siblings(".cs-status-hint");
+    if (!$hint.length) {
+        $hint = $('<small class="cs-status-hint"></small>');
+        $s.after($hint);
+    }
+    var msg = $s.hasClass("mpesa-account-status")
+        ? "This account is off — tenants can't pay to it."
+        : $s.hasClass("bank-status")
+            ? "This bank account is off — tenants won't see it."
+            : "This payment method is off — tenants can't pay you with it.";
+    $hint.text(off ? msg : "").toggle(off);
+}
+function csPaintStatuses() {
+    $("#editModal select[name='status'], #editModal .mpesa-account-status, #editModal .bank-status").each(function () {
+        csPaintStatus(this);
+    });
+}
+$(document).on("change", "#editModal select[name='status'], #editModal .mpesa-account-status, #editModal .bank-status", function () {
+    csPaintStatus(this);
 });

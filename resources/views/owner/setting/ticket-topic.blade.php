@@ -72,7 +72,7 @@
                                                                         @else
                                                                             <div
                                                                                 class="status-btn status-btn-red font-13 radius-4">
-                                                                                {{ __('Deactive') }}</div>
+                                                                                {{ __('Inactive') }}</div>
                                                                         @endif
                                                                     </td>
                                                                     <td>
@@ -149,7 +149,7 @@
                                         class="label-text-title color-heading font-medium mb-2">{{ __('Status') }}</label>
                                     <select name="status" id="status" class="form-control">
                                         <option value="1">{{ __('Active') }}</option>
-                                        <option value="0">{{ __('Deactive') }}</option>
+                                        <option value="0">{{ __('Inactive') }}</option>
                                     </select>
                                 </div>
                             </div>
@@ -191,7 +191,7 @@
                                         class="label-text-title color-heading font-medium mb-2">{{ __('Status') }}</label>
                                     <select name="status" id="status" class="form-control">
                                         <option value="1">{{ __('Active') }}</option>
-                                        <option value="0">{{ __('Deactive') }}</option>
+                                        <option value="0">{{ __('Inactive') }}</option>
                                     </select>
                                 </div>
                             </div>

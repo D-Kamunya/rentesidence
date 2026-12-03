@@ -159,7 +159,7 @@
                                     <label
                                         class="label-text-title color-heading font-medium mb-2">{{ __('Status') }}</label>
                                     <select name="status" id="status" class="form-control">
-                                        <option value="0">{{ __('Deactive') }}</option>
+                                        <option value="0">{{ __('Inactive') }}</option>
                                         <option value="1">{{ __('Active') }}</option>
                                     </select>
                                 </div>
@@ -249,6 +249,14 @@
 @endsection
 @push('style')
     @include('common.layouts.datatable-style')
+    <style>
+        /* Status switches: ON reads calm green, OFF reads loud amber + a plain-language line. */
+        #editModal select.cs-status-on { border-color: #9FE1CB; background-color: #F2FBF7; color: #0F6E56; font-weight: 600; }
+        #editModal select.cs-status-off { border-color: #F59E0B; background-color: #FFF7E6; color: #B45309; font-weight: 700; box-shadow: 0 0 0 3px rgba(245, 158, 11, .15); }
+        #editModal .cs-status-hint { display: block; margin-top: 6px; font-size: 12px; font-weight: 600; color: #B45309; }
+        #editModal .cs-status-hint::before { content: "⚠ "; }
+        #editModal .multi-mpesa-accounts.cs-row-off, #editModal .multi-bank.cs-row-off { border: 1px solid #F59E0B !important; background: #FFFBF2 !important; }
+    </style>
 @endpush
 
 @push('script')
