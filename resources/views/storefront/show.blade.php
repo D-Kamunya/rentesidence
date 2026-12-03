@@ -142,6 +142,13 @@
     display:flex;align-items:center;gap:9px}
   .sf-propgroup > h3 svg{width:18px;height:18px;color:var(--cs-blue)}
 
+  /* Instant booking chip — green pill with a lightning bolt, same everywhere */
+  .cs-ib-chip{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;letter-spacing:.01em;
+    color:#fff;background:rgba(15,110,86,.94);border:1px solid rgba(255,255,255,.28);border-radius:99px;padding:5px 12px;
+    box-shadow:0 4px 14px -6px rgba(0,0,0,.45);backdrop-filter:blur(6px);white-space:nowrap}
+  .cs-ib-chip svg{width:13px;height:13px;color:#FFD08A}
+  .sf-ib{margin-left:8px;vertical-align:middle}
+  .sf-hero-ib{margin:10px 0 2px}
   /* Property banner — the building photo partitions one property's units from the next */
   .sf-propbanner{position:relative;border-radius:16px;overflow:hidden;margin:38px 0 18px;min-height:156px;
     display:flex;align-items:flex-end;background:#13263d;box-shadow:var(--shadow-sm)}
@@ -262,10 +269,19 @@
           <span class="sf-lockup__tag">{{ __('Real Estate. Simplified. Connected.') }}</span>
         </span>
       </div>
+      @php
+          $ibCache = [];
+          // Property-scope page: the hero is that property's — show its instant-booking chip there too.
+          $heroIb = ($scope ?? '') === 'property' && !empty($notifyScope['scope_property_id'])
+              && ($ibCache[$notifyScope['scope_property_id']] = (bool) \App\Models\Property::where('id', $notifyScope['scope_property_id'])->value('instant_book'));
+      @endphp
       <span class="sf-eyebrow">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>
         {{ __('Available to rent') }}
       </span>
+      @if($heroIb)
+        <span class="cs-ib-chip sf-hero-ib"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12L13 2z"/></svg>{{ __('Instant booking — approved on the spot') }}</span>
+      @endif
       <h1>{{ $headline }}</h1>
       <p class="sf-hero__sub">{{ $subheadline }}</p>
 
@@ -342,6 +358,9 @@
                 </h3>
                 @if($loc)<span class="sf-propbanner__loc">{{ $loc }}</span>@endif
                 <span class="sf-propbanner__meta">{{ $vCount }} {{ trans_choice('vacancy|vacancies', $vCount) }} {{ __('available') }}</span>
+                @if($ibCache[$property->id] ??= (bool) \App\Models\Property::where('id', $property->id)->value('instant_book'))
+                  <span class="cs-ib-chip sf-ib"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12L13 2z"/></svg>{{ __('Instant booking') }}</span>
+                @endif
               </div>
             </div>
           @else
@@ -369,6 +388,9 @@
                   {{ __('Available units') }}
                 </h3>
                 <span class="sf-propbanner__meta">{{ $vCount }} {{ trans_choice('vacancy|vacancies', $vCount) }} {{ __('available') }}</span>
+                @if($ibCache[$property->id] ??= (bool) \App\Models\Property::where('id', $property->id)->value('instant_book'))
+                  <span class="cs-ib-chip sf-ib"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12L13 2z"/></svg>{{ __('Instant booking') }}</span>
+                @endif
               </div>
             </div>
           @endif
