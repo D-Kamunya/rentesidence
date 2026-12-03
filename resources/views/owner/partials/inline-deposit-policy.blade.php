@@ -90,7 +90,7 @@
                     csConfirm({
                         title: @json(__('Replace existing unit deposits?')),
                         message: p.data.overwrites + ' ' + @json(__('of your units have a different deposit today. They will all use')) + ' "' + p.data.label + '". ' + @json(__('Your current tenants keep the deposit they agreed to.')),
-                        confirmText: @json(__('Apply to all units'))
+                        confirmText: @json(__('Confirm'))
                     }).then(function (ok) { if (ok) go(); });
                 } else { go(); }
             }).catch(function () { err(@json(__('Network error. Please try again.'))); });

@@ -103,7 +103,7 @@
 
                         <div class="bk-actions">
                             <button type="button" class="bk-btn bk-btn-primary" id="previewBtn" onclick="bkPreview()">
-                                {{ __('Continue') }}
+                                {{ __('Save') }}
                             </button>
                             @if ($policy)
                                 <button type="button" class="bk-btn bk-btn-ghost" onclick="bkHideOptions()">{{ __('Cancel') }}</button>
@@ -111,13 +111,24 @@
                         </div>
                     </form>
 
-                    {{-- Preview (filled by bkPreview) --}}
+                    {{-- Confirm step (filled by bkPreview): summary + Confirm/Cancel FIRST, so the buttons
+                         are always in view; the unit-by-unit detail sits below, collapsed. --}}
                     <div class="bk-preview" id="bkPreview" hidden>
+                        <div class="bk-preview-title">{{ __('Confirm your deposit rule') }}</div>
                         <p class="bk-preview-sum" id="bkPrevSum"></p>
                         <div class="bk-warn" id="bkPrevMixed" hidden>
                             <i class="ri-error-warning-line"></i>
                             <span>{{ __('Your units have different rents, so a fixed amount will be a big deposit for some and a small one for others. "One month\'s rent" may suit you better.') }}</span>
                         </div>
+                        <div class="bk-actions" id="bkPrevActions">
+                            <button type="button" class="bk-btn bk-btn-primary" id="bkConfirmBtn" onclick="bkSave()">
+                                <i class="ri-check-line"></i> {{ __('Confirm') }}
+                            </button>
+                            <button type="button" class="bk-btn bk-btn-ghost" onclick="document.getElementById('bkPreview').hidden = true">
+                                {{ __('Cancel') }}
+                            </button>
+                        </div>
+                        <p class="bk-foot">{{ __('Applies to all your units. Current tenants keep the deposit they agreed to.') }}</p>
                         <details class="bk-details" id="bkPrevDetails">
                             <summary>{{ __('Show unit by unit') }}</summary>
                             <div class="bk-table-wrap">
@@ -130,15 +141,6 @@
                             </div>
                             <p class="bk-foot" id="bkPrevCap" hidden></p>
                         </details>
-                        <div class="bk-actions">
-                            <button type="button" class="bk-btn bk-btn-primary" onclick="bkSave()">
-                                <i class="ri-check-line"></i> {{ __('Apply to all units') }}
-                            </button>
-                            <button type="button" class="bk-btn bk-btn-ghost" onclick="document.getElementById('bkPreview').hidden = true">
-                                {{ __('Cancel') }}
-                            </button>
-                        </div>
-                        <p class="bk-foot">{{ __('Current tenants keep the deposit they agreed to.') }}</p>
                     </div>
                 </section>
 
@@ -312,23 +314,21 @@
             document.getElementById('bkPrevRows').innerHTML = rows || '<tr><td colspan="4">' + @json(__('No units yet.')) + '</td></tr>';
             var box = document.getElementById('bkPreview');
             box.hidden = false;
-            box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            // Bring the Confirm/Cancel buttons to the middle of the screen — never under the header
+            // or below the fold.
+            document.getElementById('bkPrevActions').scrollIntoView({ behavior: 'smooth', block: 'center' });
         }).catch(function () { toastr.error(@json(__('Something went wrong.'))); });
     }
 
+    // The confirm card IS the confirmation — no second pop-up.
     function bkSave() {
-        csConfirm({
-            title: @json(__('Apply this deposit rule?')),
-            message: @json(__('All your units will use this deposit. Current tenants keep the deposit they agreed to.')),
-            confirmText: @json(__('Apply to all units'))
-        }).then(function (ok) {
-            if (!ok) return;
-            bkPost(BK_URLS.save, bkSelected()).then(function (res) {
-                if (!res.status) { toastr.error(res.message); return; }
-                toastr.success(res.message);
-                setTimeout(function () { window.location.reload(); }, 700);
-            }).catch(function () { toastr.error(@json(__('Something went wrong.'))); });
-        });
+        var btn = document.getElementById('bkConfirmBtn');
+        btn.disabled = true;
+        bkPost(BK_URLS.save, bkSelected()).then(function (res) {
+            if (!res.status) { btn.disabled = false; toastr.error(res.message); return; }
+            toastr.success(res.message);
+            setTimeout(function () { window.location.reload(); }, 700);
+        }).catch(function () { btn.disabled = false; toastr.error(@json(__('Something went wrong.'))); });
     }
 
     var IB_URLS = { options: @json(route('owner.booking.instant-book.options')), toggle: @json(route('owner.booking.instant-book.toggle', ['property' => '__ID__'])) };
@@ -413,7 +413,9 @@
 .bk-chips { margin-top: 6px; }
 .bk-chip-more { font-size: 11.5px; color: #8A5A12; }
 .bk-eg { font-size: 12px; color: #0F6E56; }
-.bk-preview-sum { font-size: 13px; color: #374151; margin: 0 0 10px; }
+.bk-preview-title { font-size: 14px; font-weight: 700; color: #111827; margin-bottom: 4px; }
+.bk-preview-sum { font-size: 13px; color: #374151; margin: 0 0 4px; }
+.bk-btn:disabled { opacity: .6; cursor: default; }
 .bk-inline-form { list-style: none; border: none !important; padding: 0 !important; background: none !important; }
 .bk-inline-form .cs-mpesa { margin: 0 0 4px 0; }
 .bk-ic-amber { color: #B45309; background: #FEF3E2; }
