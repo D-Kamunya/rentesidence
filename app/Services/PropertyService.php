@@ -498,11 +498,22 @@ class PropertyService
             }
 
             $property->property_type = $request->property_type;
+            // Residential | commercial | mixed (per-unit) — drives tax treatment. Unknown → residential.
+            $clearUnitUsage = false;
+            if (\Illuminate\Support\Facades\Schema::hasColumn('properties', 'usage')) {
+                $property->usage = in_array($request->usage, ['residential', 'commercial', 'mixed'], true)
+                    ? $request->usage : ($property->usage ?: 'residential');
+                // No longer "both" → per-unit choices no longer apply; clear them.
+                $clearUnitUsage = $property->exists && $property->usage !== 'mixed';
+            }
             $property->owner_user_id = auth()->id();
             $property->name = ($request->property_type == PROPERTY_TYPE_OWN) ? $request->own_property_name : $request->lease_property_name;
             $property->number_of_unit = ($request->property_type == PROPERTY_TYPE_OWN) ? $request->own_number_of_unit : $request->lease_number_of_unit;
             $property->description = ($request->property_type == PROPERTY_TYPE_OWN) ? $request->own_description : $request->lease_description;
             $property->save();
+            if (! empty($clearUnitUsage) && \Illuminate\Support\Facades\Schema::hasColumn('property_units', 'usage')) {
+                \App\Models\PropertyUnit::where('property_id', $property->id)->whereNotNull('usage')->update(['usage' => null]);
+            }
 
             $propertyDetail = PropertyDetail::wherePropertyId($property->id)->first();
             if (!$propertyDetail) {
@@ -595,6 +606,12 @@ class PropertyService
             $property_unit->parking = $request->parking;
             $property_unit->description = $request->description;
             $property_unit->general_rent = $request->general_rent ?? 0;
+            // '' = follow the property's use; residential/commercial override it (mixed buildings).
+            if (\Illuminate\Support\Facades\Schema::hasColumn('property_units', 'usage')) {
+                // A unit's own use only means something in a property used for BOTH.
+                $property_unit->usage = (($property->usage ?? 'residential') === 'mixed'
+                    && in_array($request->usage, ['residential', 'commercial'], true)) ? $request->usage : null;
+            }
             $property_unit->security_deposit_type = $request->security_deposit_type ?? 0;
             $property_unit->security_deposit = $request->security_deposit ?? 0;
             $property_unit->late_fee_type = $request->late_fee_type ?? 0;
@@ -947,9 +964,11 @@ class PropertyService
     {
         try {
             $data=[];
+            // SECURITY: only the logged-in owner's own units (was readable by any owner via the id).
             $unit = PropertyUnit::query()
                         ->select('property_units.*')
                         ->where('property_units.id', $id)
+                        ->whereHas('property', fn ($q) => $q->where('owner_user_id', auth()->id()))
                         ->firstOrFail();
 
             // Unit images live in property_unit_images (the same source the listing uses via

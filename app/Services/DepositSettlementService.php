@@ -141,7 +141,9 @@ class DepositSettlementService
                         Invoice::where('id', $line['invoice_id'])
                             ->where('tenant_id', $tenant->id)
                             ->where('status', '!=', INVOICE_STATUS_PAID)
-                            ->update(['status' => INVOICE_STATUS_PAID]);
+                            ->update(array_merge(['status' => INVOICE_STATUS_PAID],
+                                // Received (from the held deposit) now — counts as rent received this month.
+                                \Illuminate\Support\Facades\Schema::hasColumn('invoices', 'paid_at') ? ['paid_at' => now()] : []));
                     }
                 }
 

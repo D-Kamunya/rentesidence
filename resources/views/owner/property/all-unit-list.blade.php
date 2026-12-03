@@ -182,6 +182,14 @@
                             <label class="ul-field__label">{{ __('General Rent') }}</label>
                             <input type="number" name="general_rent" id="general_rent" class="ul-field__input" placeholder="">
                         </div>
+                        {{-- Only for a property used for BOTH (mixed): each unit says what it is. --}}
+                        <div class="ul-field js-unit-usage" hidden>
+                            <label class="ul-field__label">{{ __('Used as') }}</label>
+                            <select name="usage" id="unit_usage" class="ul-field__input">
+                                <option value="residential">{{ __('Residential') }}</option>
+                                <option value="commercial">{{ __('Commercial') }}</option>
+                            </select>
+                        </div>
                         <div class="ul-field">
                             <label class="ul-field__label">{{ __('Security Deposit') }}</label>
                             @if ($depositPolicy = app(\App\Services\DepositPolicyService::class)->forOwner((int) auth()->id()))
@@ -345,7 +353,7 @@
                         <select class="ul-field__input property_id" name="property_id">
                             <option value="">--{{ __('Select Property') }}--</option>
                             @foreach ($properties as $property)
-                                <option value="{{ $property->id }}">{{ $property->name }}</option>
+                                <option value="{{ $property->id }}" data-usage="{{ $property->usage ?? 'residential' }}">{{ $property->name }}</option>
                             @endforeach
                         </select>
                     </div>
@@ -387,6 +395,14 @@
                         <div class="ul-field">
                             <label class="ul-field__label">{{ __('General Rent') }}</label>
                             <input type="number" name="general_rent" id="general_rent" class="ul-field__input" placeholder="">
+                        </div>
+                        {{-- Only for a property used for BOTH (mixed): each unit says what it is. --}}
+                        <div class="ul-field js-unit-usage" hidden>
+                            <label class="ul-field__label">{{ __('Used as') }}</label>
+                            <select name="usage" id="unit_usage" class="ul-field__input">
+                                <option value="residential">{{ __('Residential') }}</option>
+                                <option value="commercial">{{ __('Commercial') }}</option>
+                            </select>
                         </div>
                         <div class="ul-field">
                             <label class="ul-field__label">{{ __('Security Deposit') }}</label>

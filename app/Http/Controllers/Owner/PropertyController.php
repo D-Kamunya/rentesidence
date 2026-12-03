@@ -116,6 +116,14 @@ class PropertyController extends Controller
         // Get property details
         $data['property'] = $this->propertyService->getDetailsById($id);
 
+        // Occupancy from REAL units: units with at least one active tenant (never negative, and
+        // consistent with "Total Unit", which counts the unit rows — not the declared number).
+        $unitIds = \App\Models\PropertyUnit::where('property_id', $data['property']->id)->pluck('id');
+        $data['occupiedUnits'] = \App\Models\Tenant::whereIn('unit_id', $unitIds)->where('status', TENANT_STATUS_ACTIVE)
+            ->distinct('unit_id')->count('unit_id');
+        $data['activeTenants'] = \App\Models\Tenant::whereIn('unit_id', $unitIds)->where('status', TENANT_STATUS_ACTIVE)->count();
+        $data['availableUnits'] = max(0, $unitIds->count() - $data['occupiedUnits']);
+
         // Extract unit data from JSON response
         $unitsResponse = $this->propertyService->getUnitsByPropertyId($id);
         $units = collect($unitsResponse->getData()->data);
