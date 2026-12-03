@@ -1196,18 +1196,6 @@ select.ta-form-control {
             ? @json(__('One M-Pesa invoice after they sign. Rent then bills automatically from the following month.'))
             : '';
     }
-    // Switching unit refreshes rent / deposit / due day from that unit, then the figures.
-    $(document).on('change', '.ta-modal [data-ta-unit]', function () {
-        var modal = this.closest('.ta-modal'), d = (this.selectedOptions[0] || {}).dataset || {};
-        modal.querySelector('input[name=general_rent]').value = d.rent || '';
-        if (+d.due >= 1) modal.querySelector('input[name=due_date]').value = d.due;
-        var t = modal.querySelector('select[name=security_deposit_type]');
-        t.value = d.depType === '{{ TYPE_PERCENTAGE }}' ? '{{ TYPE_PERCENTAGE }}' : '{{ TYPE_FIXED }}';
-        modal.querySelector('input[name=security_deposit]').value = +d.dep > 0 ? d.dep : '';
-        taAdorn(t);
-        taCalc(modal);
-    });
-    $(document).on('change input changeDate', '.ta-modal .ta-calc', function () { taCalc(this.closest('.ta-modal')); });
     // % vs KES: the label and the marker follow the type.
     function taAdorn(sel) {
         var key = sel.dataset.taAmtType, modal = sel.closest('.ta-modal'), pct = sel.value === '{{ TYPE_PERCENTAGE }}';
@@ -1217,8 +1205,25 @@ select.ta-form-control {
         modal.querySelector('[data-ta-amt-pre="' + key + '"]').hidden = pct;
         modal.querySelector('[data-ta-amt-suf="' + key + '"]').hidden = !pct;
     }
-    $(document).on('change', '.ta-modal [data-ta-amt-type]', function () { taAdorn(this); });
-    $(document).on('shown.bs.modal', '.ta-modal', function () { taCalc(this); });
+    // jQuery is loaded at the END of the page (layout), after this inline script — so the listeners are
+    // attached once the document is ready, and every form's figures are filled in straight away.
+    document.addEventListener('DOMContentLoaded', function () {
+        // Switching unit refreshes rent / deposit / due day from that unit, then the figures.
+        $(document).on('change', '.ta-modal [data-ta-unit]', function () {
+            var modal = this.closest('.ta-modal'), d = (this.selectedOptions[0] || {}).dataset || {};
+            modal.querySelector('input[name=general_rent]').value = d.rent || '';
+            if (+d.due >= 1) modal.querySelector('input[name=due_date]').value = d.due;
+            var t = modal.querySelector('select[name=security_deposit_type]');
+            t.value = d.depType === '{{ TYPE_PERCENTAGE }}' ? '{{ TYPE_PERCENTAGE }}' : '{{ TYPE_FIXED }}';
+            modal.querySelector('input[name=security_deposit]').value = +d.dep > 0 ? d.dep : '';
+            taAdorn(t);
+            taCalc(modal);
+        });
+        $(document).on('change input changeDate', '.ta-modal .ta-calc', function () { taCalc(this.closest('.ta-modal')); });
+        $(document).on('change', '.ta-modal [data-ta-amt-type]', function () { taAdorn(this); });
+        $(document).on('shown.bs.modal', '.ta-modal', function () { taCalc(this); });
+        document.querySelectorAll('.ta-modal').forEach(function (m) { if (m.querySelector('[data-ta-sum]')) taCalc(m); });
+    });
 
     function taPost(url) {
         return fetch(url, {
