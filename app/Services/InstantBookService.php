@@ -41,9 +41,15 @@ class InstantBookService
         // Only the owner's OWN M-Pesa is theirs to fix — offer the same inline Till/Paybill form as the
         // dashboard. On the Transaction plan the payment goes to the platform account (nothing to set).
         if (! $rail['ok'] && ! $rail['platform']) {
-            $payment['inline'] = 'mpesa';
             $payment['url'] = $this->url('owner.setting.gateway.index');
-            $payment['cta'] = __('Set up M-Pesa');
+            if (empty($rail['saved'])) {
+                // Nothing saved yet → the quick inline Till/Paybill form.
+                $payment['inline'] = 'mpesa';
+                $payment['cta'] = __('Set up M-Pesa');
+            } else {
+                // Saved but switched off → it's a switch in Settings, not a second setup.
+                $payment['cta'] = __('Open Settings');
+            }
         }
         $checks[] = $payment;
 
@@ -85,29 +91,67 @@ class InstantBookService
     }
 
     /**
-     * Can this owner receive the move-in payment? Transaction plan → the platform's collection account
-     * (`platform` = true: nothing the owner can set); otherwise their own active M-Pesa Till/Paybill.
+     * Can this owner receive the move-in payment? Mirrors what checkout actually needs, and says
+     * WHICH account (or exactly what's off) so the owner can confirm it at a glance.
+     *  - Transaction plan → the platform collection account (`platform` = true; their own M-Pesa,
+     *    if saved, isn't used on this plan).
+     *  - Otherwise → their M-Pesa gateway switched ON + at least one Till/Paybill entry set Active
+     *    (both are switches on Settings → Gateway).
      *
-     * @return array{ok:bool, hint:string, platform:bool}
+     * @return array{ok:bool, hint:string, platform:bool, account:?string}
      */
     public function paymentRail(int $ownerId): array
     {
         try {
-            $plan = function_exists('ownerCurrentPackage') ? (optional(ownerCurrentPackage($ownerId))->pricing_model ?: 'free') : 'free';
+            // SAME source checkout uses to route the money (latest active package row — a lapsed plan
+            // still routes by it), so this check can never disagree with where the payment goes.
+            $plan = app(\App\Centresidence\Services\PaymentModeService::class)->currentMode($ownerId);
+            $accounts = Schema::hasTable('mpesa_accounts')
+                ? \App\Models\MpesaAccount::where('owner_user_id', $ownerId)->orderByDesc('status')->orderBy('id')->get()
+                : collect();
+
             if ($plan === 'transaction') {
                 $ok = (bool) getOption('centresidence_rent_mpesa_account_id');
-                return ['ok' => $ok, 'platform' => true, 'hint' => $ok
-                    ? __('Payments go to your Centresidence wallet.')
-                    : __('Payments for your plan aren’t available right now — please contact support.')];
+                $own = $accounts->isNotEmpty()
+                    ? ' ' . __('(Your own M-Pesa — :acc — isn\'t used on the Transaction plan.)', ['acc' => self::accountLabel($accounts->first())])
+                    : '';
+                return ['ok' => $ok, 'platform' => true, 'account' => null, 'hint' => ($ok
+                    ? __('Transaction plan: payments go to your Centresidence wallet.')
+                    : __('Transaction plan: payment collection isn\'t switched on yet — please contact support.')) . $own];
             }
-            $ok = Schema::hasTable('mpesa_accounts')
-                && \App\Models\MpesaAccount::where('owner_user_id', $ownerId)->where('status', ACTIVE)->exists();
-            return ['ok' => $ok, 'platform' => false, 'hint' => $ok
-                ? __('Payments go straight to your M-Pesa.')
-                : __('Add your M-Pesa Till or Paybill so tenants can pay you.')];
+
+            $gatewayOn = Schema::hasTable('gateways') && \App\Models\Gateway::where('owner_user_id', $ownerId)
+                ->where('slug', 'mpesa')->where('status', ACTIVE)->exists();
+            $active = $accounts->firstWhere('status', ACTIVE);
+
+            if ($gatewayOn && $active) {
+                $label = self::accountLabel($active);
+                return ['ok' => true, 'platform' => false, 'account' => $label,
+                    'hint' => __('Payments go straight to your M-Pesa: :acc.', ['acc' => $label])];
+            }
+            if ($accounts->isEmpty()) {
+                $hint = __('Add your M-Pesa Till or Paybill so tenants can pay you.');
+            } elseif (! $active) {
+                $hint = __('Your M-Pesa (:acc) is saved but switched off. Turn it on in Settings → Gateway.', ['acc' => self::accountLabel($accounts->first())]);
+            } else {
+                $hint = __('Your M-Pesa (:acc) is saved, but M-Pesa payments are switched off. Turn M-Pesa on in Settings → Gateway.', ['acc' => self::accountLabel($active)]);
+            }
+            return ['ok' => false, 'platform' => false, 'account' => null, 'hint' => $hint, 'saved' => $accounts->isNotEmpty()];
         } catch (\Throwable $e) {
-            return ['ok' => false, 'platform' => false, 'hint' => __('We couldn’t check your payment setup.')];
+            return ['ok' => false, 'platform' => false, 'account' => null, 'hint' => __('We couldn’t check your payment setup.')];
         }
+    }
+
+    /** "Till 5203988" / "Paybill 400200 · Acc 1234" — what the owner typed, read back to them. */
+    public static function accountLabel($a): string
+    {
+        if (! $a) {
+            return '';
+        }
+        if (strtoupper((string) $a->account_type) === 'PAYBILL') {
+            return trim(__('Paybill') . ' ' . $a->paybill . ($a->account_name ? ' · ' . __('Acc') . ' ' . $a->account_name : ''));
+        }
+        return trim(__('Till') . ' ' . $a->till_number);
     }
 
     /** @return array{template:bool, allowed:bool} */
