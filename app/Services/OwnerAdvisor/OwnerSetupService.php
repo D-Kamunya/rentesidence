@@ -45,9 +45,16 @@ class OwnerSetupService
                 $hasPayout  = true;
                 $payoutStep = $this->step('getpaid', __('Confirm how you get paid'), true, __('View wallet'), $this->url('owner.wallet.index'));
             } else {
-                $hasPayout  = Schema::hasTable('mpesa_accounts')
+                $hasAccount = Schema::hasTable('mpesa_accounts')
                     && \App\Models\MpesaAccount::where('owner_user_id', $userId)->where('status', ACTIVE)->exists();
-                $payoutStep = $this->step('getpaid', __('Set up how you get paid (M-Pesa Till/Paybill)'), (bool) $hasPayout, __('Set up here'), $this->url('owner.setting.gateway'));
+                // Accounts can be scoped to specific properties ("Use for"), so an active account alone
+                // isn't enough: a property no account covers can't be paid by M-Pesa.
+                $uncovered  = $hasAccount ? app(\App\Services\MpesaAccountResolver::class)->coverage($userId)['uncovered'] : collect();
+                $hasPayout  = $hasAccount && $uncovered->isEmpty();
+                $payoutLabel = $hasAccount && $uncovered->isNotEmpty()
+                    ? __('Cover every property with M-Pesa (not yet: :list)', ['list' => \App\Services\MpesaAccountResolver::shortList($uncovered)])
+                    : __('Set up how you get paid (M-Pesa Till/Paybill)');
+                $payoutStep = $this->step('getpaid', $payoutLabel, (bool) $hasPayout, __('Set up here'), $this->url('owner.setting.gateway'));
                 // Rendered as an inline Till/Paybill form right on the checklist (not a jump to the
                 // full settings screen) — this is the onboarding wall most owners stall at.
                 $payoutStep['inline'] = 'mpesa';

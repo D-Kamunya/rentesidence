@@ -139,8 +139,14 @@ class InstantBookService
             }
             if ($gatewayOn && $active) {
                 $label = self::accountLabel($active);
+                $uncovered = app(MpesaAccountResolver::class)->coverage($ownerId)['uncovered'];
+                $gap = $uncovered->isNotEmpty()
+                    ? ' ' . __('No account covers :list yet, so instant booking can\'t be switched on there.', ['list' => MpesaAccountResolver::shortList($uncovered)])
+                    : '';
                 return ['ok' => true, 'platform' => false, 'account' => $label,
-                    'hint' => __('Payments go straight to your M-Pesa: :acc.', ['acc' => $label])];
+                    'hint' => ($accounts->where('status', ACTIVE)->count() > 1
+                        ? __('Payments go straight to your M-Pesa accounts, each for the properties you set.')
+                        : __('Payments go straight to your M-Pesa: :acc.', ['acc' => $label])) . $gap];
             }
             if ($accounts->isEmpty()) {
                 $hint = __('Add your M-Pesa Till or Paybill so tenants can pay you.');

@@ -164,7 +164,9 @@
                             $steps = [
                                 ['property', __('Added a property'), __('They haven\'t added a property yet.')],
                                 ['tenant',   __('Added a tenant'),   __('No tenants added yet.')],
-                                ['payment',  __('Set up how they get paid'), __('No rent-receiving account yet — rent can\'t be collected until they add their M-Pesa Till/Paybill.')],
+                                ['payment',  __('Set up how they get paid'), ($uncoveredPayout ?? collect())->isNotEmpty()
+                                    ? __('Has M-Pesa, but no account covers: :list — tenants there can\'t pay by M-Pesa.', ['list' => \App\Services\MpesaAccountResolver::shortList($uncoveredPayout)])
+                                    : __('No rent-receiving account yet — rent can\'t be collected until they add their M-Pesa Till/Paybill.')],
                                 ['rent',     __('Collected first rent'), __('No rent collected through the system yet.')],
                             ];
                         @endphp

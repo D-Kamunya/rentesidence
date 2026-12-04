@@ -21,13 +21,14 @@ class OwnerSetupChecklistTest extends TestCase
         DB::purge('setup_sqlite');
         \Illuminate\Database\Eloquent\Model::unguard();
 
-        Schema::create('properties', function ($t) { $t->id(); $t->unsignedBigInteger('owner_user_id'); $t->softDeletes(); $t->timestamps(); });
+        Schema::create('properties', function ($t) { $t->id(); $t->unsignedBigInteger('owner_user_id'); $t->string('name')->nullable(); $t->softDeletes(); $t->timestamps(); });
         Schema::create('property_units', function ($t) { $t->id(); $t->unsignedBigInteger('property_id'); $t->unsignedTinyInteger('security_deposit_type')->default(0); $t->decimal('security_deposit', 14, 2)->default(0); $t->softDeletes(); $t->timestamps(); });
         Schema::create('tenants', function ($t) { $t->id(); $t->unsignedBigInteger('owner_user_id'); $t->unsignedTinyInteger('status')->nullable(); $t->string('pay_token')->nullable(); $t->softDeletes(); $t->timestamps(); });
         Schema::create('invoice_recurring_settings', function ($t) { $t->id(); $t->unsignedBigInteger('owner_user_id'); $t->softDeletes(); $t->timestamps(); });
         // "How you get paid" step reads active M-Pesa accounts (no owner_packages table here, so the
         // service treats the owner as a Free-plan owner, who must set a Till/Paybill to collect rent).
-        Schema::create('mpesa_accounts', function ($t) { $t->id(); $t->unsignedBigInteger('owner_user_id'); $t->unsignedTinyInteger('status')->nullable(); $t->softDeletes(); $t->timestamps(); });
+        Schema::create('mpesa_accounts', function ($t) { $t->id(); $t->unsignedBigInteger('owner_user_id'); $t->string('label', 40)->nullable(); $t->boolean('applies_to_all')->default(true); $t->unsignedTinyInteger('status')->nullable(); $t->softDeletes(); $t->timestamps(); });
+        Schema::create('mpesa_account_property', function ($t) { $t->id(); $t->unsignedBigInteger('mpesa_account_id'); $t->unsignedBigInteger('property_id'); $t->unsignedBigInteger('owner_user_id'); $t->timestamps(); });
         // "Choose your deposit rule" reads the owner's deposit policy.
         Schema::create('owners', function ($t) { $t->id(); $t->unsignedBigInteger('user_id'); $t->string('deposit_policy', 20)->nullable(); $t->decimal('deposit_policy_value', 12, 2)->nullable(); $t->timestamp('deposit_policy_set_at')->nullable(); $t->softDeletes(); $t->timestamps(); });
         \App\Services\DepositPolicyService::flushCache();
@@ -44,6 +45,23 @@ class OwnerSetupChecklistTest extends TestCase
         $this->assertSame(7, $c['total']); // property, units, deposit rule, tenant, get-paid, recurring + Load SMS credits
         $this->assertSame(0, $c['done']);
         $this->assertFalse($c['complete']);
+    }
+
+    public function test_get_paid_stays_open_while_a_property_has_no_account(): void
+    {
+        \App\Models\Property::create(['id' => 10, 'owner_user_id' => 1, 'name' => 'Riverside']);
+        \App\Models\Property::create(['id' => 11, 'owner_user_id' => 1, 'name' => 'Hilltop']);
+        $acc = \App\Models\MpesaAccount::create(['owner_user_id' => 1, 'status' => 1, 'applies_to_all' => false]);
+        $acc->properties()->sync([10 => ['owner_user_id' => 1]]); // only Riverside
+
+        $step = collect($this->svc()->checklist(1)['steps'] ?? [])->firstWhere('key', 'getpaid');
+        $this->assertNotNull($step);
+        $this->assertFalse($step['done']);
+        $this->assertStringContainsString('Hilltop', $step['label']);
+
+        $acc->update(['applies_to_all' => true]); // now covers every property
+        $step = collect($this->svc()->checklist(1)['steps'] ?? [])->firstWhere('key', 'getpaid');
+        $this->assertTrue($step['done']);
     }
 
     public function test_steps_complete_as_the_owner_sets_up(): void

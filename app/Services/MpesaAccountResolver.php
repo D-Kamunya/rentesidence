@@ -92,6 +92,14 @@ class MpesaAccountResolver
         return ['uncovered' => $uncovered, 'overlapping' => $overlapping];
     }
 
+    /** "A, B, C and 2 more" — property names for one-line hints. */
+    public static function shortList(Collection $names, int $max = 3): string
+    {
+        $shown = $names->take($max)->implode(', ');
+        $rest = $names->count() - $max;
+        return $rest > 0 ? __(':shown and :n more', ['shown' => $shown, 'n' => $rest]) : $shown;
+    }
+
     /**
      * The settings save rule that keeps checkout picker-free. $rows are the ACTIVE accounts being
      * saved: [['all' => bool, 'property_ids' => int[], 'name' => string], ...].
