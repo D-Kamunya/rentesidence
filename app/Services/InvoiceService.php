@@ -764,7 +764,8 @@ class InvoiceService
 
         $invoiceItem->invoice_id      = $invoice->id;
         $invoiceItem->invoice_type_id = $request->invoiceItem['invoice_type_id'][$index];
-        $invoiceItem->description     = $request->invoiceItem['description'][$index];
+        // Optional (validation is nullable); the column is NOT NULL, so a blank note is stored as ''.
+        $invoiceItem->description     = (string) ($request->invoiceItem['description'][$index] ?? '');
         $invoiceItem->updated_at      = now();
 
         $invoiceType = InvoiceType::findOrFail($request->invoiceItem['invoice_type_id'][$index]);

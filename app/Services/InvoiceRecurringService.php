@@ -932,7 +932,8 @@ class InvoiceRecurringService
 
         $invoiceRecurringItem->invoice_recurring_setting_id = $invoiceRecurring->id;
         $invoiceRecurringItem->invoice_type_id = $request->invoiceItem['invoice_type_id'][$index];
-        $invoiceRecurringItem->description = $request->invoiceItem['description'][$index];
+        // Optional (validation is nullable); the column is NOT NULL, so a blank note is stored as ''.
+        $invoiceRecurringItem->description = (string) ($request->invoiceItem['description'][$index] ?? '');
         $invoiceRecurringItem->updated_at = now();
         $invoiceType = InvoiceType::findOrFail($request->invoiceItem['invoice_type_id'][$index]);
 
