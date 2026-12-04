@@ -7,6 +7,11 @@
             <div class="page-content-wrapper bg-white p-30 radius-20">
                 <div class="container">
 
+                    {{-- Lapsed plan over the Free cap: grace countdown or the paused screen (login nudge). --}}
+                    @unless(session('demo_mode'))
+                        @include('owner.partials.standing-card')
+                    @endunless
+
                     @unless(session('demo_mode'))
                         {{-- Owner setup checklist — live "get set up to collect rent" tracker for new owners
                              (auto-hides once complete or dismissed). --}}

@@ -811,6 +811,14 @@ if (!function_exists('setUserPackage')) {
             'status'            => ACTIVE,
         ]);
 
+        // A renewal / plan switch ends any grace or pause at once (gates are live already; this
+        // refreshes the owners.standing snapshot so listings and storefronts reopen immediately).
+        try {
+            app(\App\Services\OwnerStandingService::class)->refreshSnapshot((int) $userId);
+        } catch (\Throwable $e) {
+            Log::warning("setUserPackage: standing refresh failed for user_id={$userId}: " . $e->getMessage());
+        }
+
         // ââ Grant monthly SMS credits for this package ââââââââââââââââ
         // Wrapped in try/catch so a credit failure never breaks activation
         try {
@@ -1689,6 +1697,14 @@ if (!function_exists('effectiveOwnerPackage')) {
         $current = ownerCurrentPackage($userId);
         if ($current) {
             return $current;
+        }
+        // GRACE (over the Free cap, plan ended within `owner_lapse_grace_days`): everything keeps
+        // running on the lapsed plan's terms until the grace ends — then null = paused.
+        $standing = app(\App\Services\OwnerStandingService::class)->standing((int) $userId);
+        if ($standing['state'] === \App\Services\OwnerStandingService::GRACE && $standing['plan']) {
+            $grace = clone $standing['plan'];
+            $grace->setAttribute('is_in_grace', true);
+            return $grace;
         }
         $free = defaultFreePackage();
         $cap  = freeTierUnitCap();

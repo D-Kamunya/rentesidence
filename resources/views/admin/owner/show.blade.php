@@ -91,6 +91,69 @@
                         @endforeach
                     </div>
 
+                    {{-- Plan standing + marketplace --}}
+                    <style>
+                        .cs-standing-btn{display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:9px;font-size:13px;font-weight:600;text-decoration:none;border:1px solid #185FA5;background:#185FA5;color:#fff;cursor:pointer;line-height:1.2}
+                        .cs-standing-btn:hover,.cs-standing-btn:focus{background:#134d86;border-color:#134d86;color:#fff}
+                        .cs-standing-btn--ghost{background:#fff;color:#185FA5}
+                        .cs-standing-btn--ghost:hover,.cs-standing-btn--ghost:focus{background:#EEF4FB;color:#134d86}
+                        .cs-standing-btn--danger{background:#A32D2D;border-color:#A32D2D}
+                        .cs-standing-btn--danger:hover,.cs-standing-btn--danger:focus{background:#862222;border-color:#862222;color:#fff}
+                    </style>
+                    <div class="ow-card mt-3" style="background:#fff;border:0.5px solid #e5e7eb;border-radius:12px;padding:22px 24px;box-shadow:0 4px 12px rgba(0,0,0,0.04);">
+                        @php
+                            $st = $standing['state'] ?? 'active';
+                            $stLabel = ['active' => __('Active'), 'grace' => __('Grace'), 'paused' => __('Paused')][$st] ?? $st;
+                            $stColor = ['active' => ['#0F6E56', '#E1F5EE'], 'grace' => ['#854F0B', '#FAEEDA'], 'paused' => ['#A32D2D', '#FCEBEB']][$st] ?? ['#374151', '#f3f4f6'];
+                            $suspended = $ownerRow && $ownerRow->marketplace_suspended_at;
+                        @endphp
+                        <div class="d-flex align-items-center justify-content-between mb-2">
+                            <h5 style="font-size:15px;font-weight:600;color:#111827;margin:0;">{{ __('Account standing') }}</h5>
+                            <span style="font-size:12px;font-weight:600;color:{{ $stColor[0] }};background:{{ $stColor[1] }};padding:3px 11px;border-radius:99px;">{{ $stLabel }}</span>
+                        </div>
+                        <div style="font-size:13px;color:#6b7280;">
+                            @if ($st === 'grace')
+                                {{ __('Plan not renewed — pauses on :date (:days day(s) left).', ['date' => optional($standing['grace_ends_at'])->format('j M Y'), 'days' => $standing['days_left']]) }}
+                            @elseif ($st === 'paused')
+                                {{ __('Paused since :date — plan not renewed and over the Free unit cap. New activity is halted; existing invoices stay payable.', ['date' => optional($standing['grace_ends_at'])->format('j M Y')]) }}
+                            @else
+                                {{ __('Running normally.') }}
+                            @endif
+                        </div>
+
+                        <div class="d-flex align-items-center justify-content-between mt-4 mb-2" style="border-top:1px solid #f3f4f6;padding-top:16px;">
+                            <h5 style="font-size:15px;font-weight:600;color:#111827;margin:0;">{{ __('Marketplace') }}</h5>
+                            <span style="font-size:12px;font-weight:600;color:{{ $suspended ? '#A32D2D' : '#0F6E56' }};background:{{ $suspended ? '#FCEBEB' : '#E1F5EE' }};padding:3px 11px;border-radius:99px;">{{ $suspended ? __('Suspended') : __('Open') }}</span>
+                        </div>
+                        @if ($suspended)
+                            <p style="font-size:13px;color:#6b7280;margin-bottom:10px;">
+                                {{ __('Suspended :date. Reason: :reason', ['date' => $ownerRow->marketplace_suspended_at->format('j M Y'), 'reason' => $ownerRow->marketplace_suspended_reason]) }}
+                            </p>
+                            <form method="POST" action="{{ route('admin.owner.marketplace.lift', $user->id) }}">
+                                @csrf
+                                <input type="text" name="note" class="form-control mb-2" maxlength="500" placeholder="{{ __('Note (optional) — e.g. resolved after review') }}">
+                                <button type="submit" class="cs-standing-btn"
+                                        data-cs-confirm="{{ __('Lift the marketplace suspension? Tenants will be able to see and order this owner\'s products again.') }}">{{ __('Lift suspension') }}</button>
+                            </form>
+                        @else
+                            <p style="font-size:13px;color:#6b7280;margin-bottom:10px;">{{ __('Suspend if the owner is reported for breaking the marketplace rules. Tenants then see the shop as unavailable and can\'t order; paid orders still complete or refund; the wallet stays withdrawable. Renewing the plan does not lift it.') }}</p>
+                            <form method="POST" action="{{ route('admin.owner.marketplace.suspend', $user->id) }}">
+                                @csrf
+                                <textarea name="reason" class="form-control mb-2" rows="2" minlength="5" maxlength="500" required placeholder="{{ __('Reason — the owner will see this') }}"></textarea>
+                                @error('reason')<div class="text-danger small mb-2">{{ $message }}</div>@enderror
+                                <button type="submit" class="cs-standing-btn cs-standing-btn--danger"
+                                        data-cs-confirm="{{ __('Suspend this owner\'s marketplace? They\'ll be told the reason.') }}">{{ __('Suspend marketplace') }}</button>
+                            </form>
+                        @endif
+                        @if ($suspensions->isNotEmpty())
+                            <div style="margin-top:14px;font-size:12px;color:#9ca3af;">
+                                @foreach ($suspensions as $h)
+                                    <div>{{ \Carbon\Carbon::parse($h->created_at)->format('j M Y') }} · {{ $h->action === 'suspended' ? __('Suspended') : __('Lifted') }}@if ($h->reason) — {{ $h->reason }}@endif</div>
+                                @endforeach
+                            </div>
+                        @endif
+                    </div>
+
                     {{-- Setup progress --}}
                     <div class="ow-card mt-3" style="background:#fff;border:0.5px solid #e5e7eb;border-radius:12px;padding:22px 24px;box-shadow:0 4px 12px rgba(0,0,0,0.04);">
                         <div class="d-flex align-items-center justify-content-between mb-3">

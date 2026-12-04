@@ -139,6 +139,13 @@
                                                                     class="form-control" placeholder="3">
                                                                 <small>{{ __('Remind Days after expiration, separate by comma(,). Set 0 for due date reminder') }}</small>
                                                             </div>
+                                                            <div class="col-md-4 mb-25">
+                                                                <label class="label-text-title color-heading font-medium mb-2">{{ __('Grace before pause (days)') }}</label>
+                                                                <input type="number" name="owner_lapse_grace_days" min="0" max="60"
+                                                                    value="{{ getOption('owner_lapse_grace_days', 5) }}"
+                                                                    class="form-control" placeholder="5">
+                                                                <small>{{ __('An owner over the Free unit cap keeps running this many days after their plan ends; then the account pauses until they renew. Owners within the cap drop to Free terms instead. The owner gets an SMS, email and notice when grace starts, midway, and on pause (platform-paid).') }}</small>
+                                                            </div>
                                                         </div>
                                                     </div>
                                                 </div>

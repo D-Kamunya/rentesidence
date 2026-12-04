@@ -5,7 +5,7 @@ use App\Http\Controllers\Listing\FrontendListingController;
 use App\Http\Controllers\Listing\HouseHuntController;
 use Illuminate\Support\Facades\Route;
 
-Route::group(['prefix' => 'owner', 'as' => 'owner.', 'middleware' => ['auth', 'owner']], function () {
+Route::group(['prefix' => 'owner', 'as' => 'owner.', 'middleware' => ['auth', 'owner', 'owner.standing']], function () {
     Route::group(['prefix' => 'listing', 'as' => 'listing.'], function () {
         Route::get('/', [ListingController::class, 'index'])->name('index');
         Route::get('create', [ListingController::class, 'create'])->name('create');

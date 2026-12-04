@@ -102,15 +102,26 @@
                                 @if($state === 'none')
                                     @if($freeTerms && $freeTerms['over'])
                                         <span class="subscription-banner__title">{{ __('Over the Free plan’s limit') }}</span>
-                                        <span class="subscription-banner__subtitle">{{ __('You have :u units; Free covers :c. Everything keeps running — choose a plan to add more units.', ['u' => $freeTerms['units'], 'c' => $freeTerms['cap']]) }}</span>
+                                        <span class="subscription-banner__subtitle">{{ __('You have :u units; Free covers :c. Choose a plan to keep adding units.', ['u' => $freeTerms['units'], 'c' => $freeTerms['cap']]) }}</span>
                                     @else
                                         <span class="subscription-banner__title">{{ __('No Active Subscription') }}</span>
                                         <span class="subscription-banner__subtitle">{{ __('Choose a plan to unlock all features') }}</span>
                                     @endif
                                 @elseif($state === 'expired')
+                                    @php $lapse = $subscriptionState['standing'] ?? null; @endphp
+                                    @if($lapse && $lapse['state'] === 'paused')
+                                        <span class="subscription-banner__title">{{ __('Account paused') }}</span>
+                                        <span class="subscription-banner__subtitle">{{ __('Your plan wasn’t renewed. New invoices, bookings and listings are on hold — existing invoices stay payable. Renew or switch plan to carry on.') }}</span>
+                                    @elseif($lapse && $lapse['state'] === 'grace')
+                                        <span class="subscription-banner__title">{{ __('Plan ended — renew within :d day(s)', ['d' => $lapse['days_left']]) }}</span>
+                                        <span class="subscription-banner__subtitle">{{ __('Everything runs until :date, then your account pauses until you renew or switch plan.', ['date' => optional($lapse['grace_ends_at'])->format('j M')]) }}</span>
+                                    @else
                                     <span class="subscription-banner__title">{{ __('Subscription Expired') }}</span>
-                                    @if($freeTerms && $freeTerms['over'])
-                                        <span class="subscription-banner__subtitle">{{ __('Everything keeps running, rent included — but you can’t add units until you renew (you have :u; Free covers :c).', ['u' => $freeTerms['units'], 'c' => $freeTerms['cap']]) }}</span>
+                                    @endif
+                                    @if($lapse && $lapse['state'] !== 'active')
+                                        {{-- copy above --}}
+                                    @elseif($freeTerms && $freeTerms['over'])
+                                        <span class="subscription-banner__subtitle">{{ __('Renew to keep adding units (you have :u; Free covers :c).', ['u' => $freeTerms['units'], 'c' => $freeTerms['cap']]) }}</span>
                                     @elseif($onFreeTerms)
                                         <span class="subscription-banner__subtitle">{{ __('You’re on Free terms for now (:cap). Renew to restore your plan’s rates and limits.', ['cap' => $freeCapText]) }}</span>
                                     @else

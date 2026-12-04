@@ -41,7 +41,11 @@ class VacancyStorefrontController extends Controller
 
         abort_if(! $owner, 404);
 
-        $grouped = $this->propertyService->getVacantUnitsGroupedForOwner($owner->id);
+        // Paused owner → the empty "notify me" state (the QR/link stays live; prospects can still
+        // leave their email and are told when homes open up again).
+        $grouped = app(\App\Services\OwnerStandingService::class)->isPaused((int) $owner->id)
+            ? collect()
+            : $this->propertyService->getVacantUnitsGroupedForOwner($owner->id);
 
         $groups = $grouped->map(fn ($units) => (object) [
             'property' => $units->first()->property,
@@ -76,7 +80,9 @@ class VacancyStorefrontController extends Controller
 
         abort_if(! $property, 404);
 
-        $units = $this->propertyService->getVacantUnitsForProperty($property->id);
+        $units = app(\App\Services\OwnerStandingService::class)->isPaused((int) $property->owner_user_id)
+            ? collect()
+            : $this->propertyService->getVacantUnitsForProperty($property->id);
 
         $groups = collect();
         if ($units->isNotEmpty()) {

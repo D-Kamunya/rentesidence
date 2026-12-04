@@ -46,7 +46,7 @@ Route::group(['prefix' => 'owner', 'as' => 'owner.', 'middleware' => ['auth', 'o
     Route::post('accept-terms', [TermsAcceptanceController::class, 'accept'])->name('terms.accept');
 });
 
-Route::group(['prefix' => 'owner', 'as' => 'owner.', 'middleware' => ['auth', 'owner', 'owner.active', 'infra.standing', 'terms.accepted']], function () {
+Route::group(['prefix' => 'owner', 'as' => 'owner.', 'middleware' => ['auth', 'owner', 'owner.active', 'infra.standing', 'owner.standing', 'terms.accepted']], function () {
     Route::get('/', [DashboardController::class, 'dashboard'])->name('dashboard');
     // Owner Upgrade Advisor — dismiss/snooze a suggestion (server-side).
     Route::post('advisor/dismiss', [\App\Http\Controllers\Owner\AdvisorController::class, 'dismiss'])->name('advisor.dismiss');

@@ -538,8 +538,8 @@
                                 @if ($ft['on'])
                                     <div class="sub-freeterms {{ $ft['over'] ? 'sub-freeterms--over' : '' }}">
                                         @if ($ft['over'])
-                                            <strong>{{ __('Since it ended, you can’t add units.') }}</strong>
-                                            {{ __('You have :u units and Free covers :c. Everything you already have keeps running, rent included — renew to add more.', ['u' => $ft['units'], 'c' => $ft['cap']]) }}
+                                            {{-- Over the Free cap: grace, then paused (OwnerStandingService). --}}
+                                            @include('owner.partials.standing-card')
                                         @else
                                             <strong>{{ __('Since it ended, you’re on Free terms.') }}</strong>
                                             {{ $ft['cap'] ? __('Up to :c units (you have :u). Rent keeps coming straight to your own account. Renew to get this plan’s rates and limits back.', ['c' => $ft['cap'], 'u' => $ft['units']]) : __('Rent keeps coming straight to your own account. Renew to get this plan’s rates and limits back.') }}
@@ -938,7 +938,7 @@
                                     <p>{{ $ft['cap'] ? __('Up to :c units — you have :u.', ['c' => $ft['cap'], 'u' => $ft['units']]) : __('No unit limit.') }}<br>{{ __('Rent comes straight to your own account. Choose a plan when you need more.') }}</p>
                                 @elseif ($ft['on'])
                                     <h3>{{ __('Over the Free plan’s limit') }}</h3>
-                                    <p>{{ __('You have :u units; Free covers :c.', ['u' => $ft['units'], 'c' => $ft['cap']]) }}<br>{{ __('Everything you have keeps running, rent included — choose a plan to add more units.') }}</p>
+                                    <p>{{ __('You have :u units; Free covers :c.', ['u' => $ft['units'], 'c' => $ft['cap']]) }}<br>{{ __('Choose a plan, or the Transaction plan (no upfront payment), to keep adding units.') }}</p>
                                 @else
                                     <h3>{{ __('No Active Subscription') }}</h3>
                                     <p>{{ __('Choose a plan to unlock properties, tenants, invoicing, and more.') }}</p>

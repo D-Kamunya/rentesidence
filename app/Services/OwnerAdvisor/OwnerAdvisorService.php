@@ -319,6 +319,18 @@ class OwnerAdvisorService
         return implode(', ', $items) . ' ' . __('and') . ' ' . $last;
     }
 
+    /** The Transaction fee, as a percent of rent collected (config; 1 by default). */
+    public static function transactionFeePercent(): float
+    {
+        return (float) config('centresidence.billing.transaction_fee_percentage', config('centresidence.transaction_fee_percentage', 1));
+    }
+
+    /** What Transaction costs an owner per month on a given monthly rent roll. */
+    public static function transactionMonthlyCost(float $rentRoll): float
+    {
+        return round($rentRoll * self::transactionFeePercent() / 100, 2);
+    }
+
     /** Free owner with real rent → the Transaction pull (their 1% cost, plus what it unlocks). */
     private function ruleUpgradeTransaction(array $s): ?OwnerSuggestion
     {
@@ -326,7 +338,7 @@ class OwnerAdvisorService
             return null;
         }
 
-        $monthly = (int) round($s['rentGmv'] * 0.01);
+        $monthly = (int) round(self::transactionMonthlyCost($s['rentGmv']));
 
         return new OwnerSuggestion(
             key: 'upgrade_transaction',

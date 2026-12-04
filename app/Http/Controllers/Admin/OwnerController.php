@@ -94,8 +94,15 @@ class OwnerController extends Controller
         $setup = ['property' => $properties > 0, 'tenant' => $tenants > 0, 'payment' => $hasPayout, 'rent' => (bool) $hasRent];
         $stepsDone = collect($setup)->filter()->count();
 
+        $standing = app(\App\Services\OwnerStandingService::class)->standing((int) $user->id);
+        $suspensions = \Illuminate\Support\Facades\Schema::hasTable('marketplace_suspensions')
+            ? \Illuminate\Support\Facades\DB::table('marketplace_suspensions')->where('owner_user_id', $user->id)->latest('id')->limit(5)->get()
+            : collect();
+
         return view('admin.owner.show', [
             'pageTitle'     => __('Owner'),
+            'standing'      => $standing,
+            'suspensions'   => $suspensions,
             'user'          => $user,
             'ownerRow'      => $ownerRow,
             'properties'    => $properties,
@@ -189,6 +196,23 @@ class OwnerController extends Controller
             return back()->with('error', $e->getMessage());
         }
     }
+    /** Suspend an owner's marketplace (reason required; the owner sees it and can appeal by ticket). */
+    public function suspendMarketplace(Request $request, $owner)
+    {
+        $request->validate(['reason' => 'required|string|min:5|max:500']);
+        $user = User::where('id', $owner)->where('role', USER_ROLE_OWNER)->firstOrFail();
+        app(\App\Services\MarketplaceSuspensionService::class)->suspend((int) $user->id, (string) $request->reason, (int) auth()->id());
+        return back()->with('success', __('Marketplace suspended. The owner has been told why.'));
+    }
+
+    public function liftMarketplace(Request $request, $owner)
+    {
+        $request->validate(['note' => 'nullable|string|max:500']);
+        $user = User::where('id', $owner)->where('role', USER_ROLE_OWNER)->firstOrFail();
+        app(\App\Services\MarketplaceSuspensionService::class)->lift((int) $user->id, (int) auth()->id(), $request->note);
+        return back()->with('success', __('Marketplace suspension lifted.'));
+    }
+
     public function activate($id)
     {
         $owner = Owner::findOrFail($id);

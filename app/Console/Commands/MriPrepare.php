@@ -22,6 +22,10 @@ class MriPrepare extends Command
         $owners = $this->option('owner') ? collect([(int) $this->option('owner')]) : $mri->autoOwners();
         $sent = 0;
         foreach ($owners as $ownerId) {
+            // Paused accounts (plan not renewed, grace over) get no automatic work.
+            if (! $this->option('owner') && app(\App\Services\OwnerStandingService::class)->isPaused((int) $ownerId)) {
+                continue;
+            }
             try {
                 $r = $mri->prepareAndNotify((int) $ownerId, $period);
                 $sent += ($r && $r->notified_at && $r->notified_at->isToday()) ? 1 : 0;
