@@ -526,8 +526,15 @@
         <div class="sf-empty__icon">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M9 21V13h6v8"/></svg>
         </div>
+        @if(!empty($notTakingApplications))
+        {{-- Paused owner: there may well be empty units, so never claim "everything is occupied".
+             Neutral — a visitor doesn't need the owner's billing status. --}}
+        <h2>{{ __('Not taking applications online right now') }}</h2>
+        <p>{{ __('Leave your details and we’ll tell you as soon as homes here are open for applications — and you can watch your whole area, not just this one.') }}</p>
+        @else
         <h2>{{ __('No vacancies right now') }}</h2>
         <p>{{ __('Everything here is currently occupied. Leave your details and we’ll be the first to tell you when a home opens up — and you can watch your whole area, not just this one.') }}</p>
+        @endif
 
         <div class="sf-panel sf-notify">
           @include('storefront.partials.notify-form', ['variant' => 'empty'])
