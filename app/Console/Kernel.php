@@ -17,6 +17,9 @@ class Kernel extends ConsoleKernel
     {
         $schedule->command('reminder:invoice')->dailyAt('06:00')
         ->appendOutputTo(storage_path('logs/invoice_reminder_scheduler.log'));
+        // Lapsed plan → grace → pause: refresh owners.standing and send each message once (platform-paid SMS).
+        $schedule->command('owner:standing')->dailyAt('05:50')->withoutOverlapping()
+            ->appendOutputTo(storage_path('logs/owner_standing_scheduler.log'));
         $schedule->command('reminder:subscription')->dailyAt('06:00')
         ->appendOutputTo(storage_path('logs/reminder_scheduler.log'));
         $schedule->command('generate:invoice')->dailyAt('06:00')

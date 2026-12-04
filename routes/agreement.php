@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\Route;
  | template; tenant reviews + signs in-portal behind an SMS OTP.
  */
 
-Route::group(['prefix' => 'owner', 'as' => 'owner.', 'middleware' => ['auth', 'owner']], function () {
+Route::group(['prefix' => 'owner', 'as' => 'owner.', 'middleware' => ['auth', 'owner', 'owner.standing']], function () {
     Route::group(['prefix' => 'agreement', 'as' => 'agreement.'], function () {
         Route::get('/', [AgreementController::class, 'index'])->name('index');
         Route::post('send', [AgreementController::class, 'send'])->name('send');

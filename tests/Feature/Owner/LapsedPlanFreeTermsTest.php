@@ -51,10 +51,10 @@ class LapsedPlanFreeTermsTest extends TestCase
         $this->freeId = Package::create(['name' => 'Free', 'pricing_model' => 'free', 'type' => PACKAGE_TYPE_UNIT, 'max_unit' => 30, 'is_default' => 1, 'commission_markup' => 2.00])->id;
     }
 
-    private function lapsedOwnerWithUnits(int $userId, int $units): void
+    private function lapsedOwnerWithUnits(int $userId, int $units, int $endedDaysAgo = 30): void
     {
         $paid = Package::create(['name' => 'Growth', 'pricing_model' => 'subscription', 'type' => PACKAGE_TYPE_UNIT, 'max_unit' => 100, 'commission_markup' => 1.00]);
-        OwnerPackage::create(['user_id' => $userId, 'package_id' => $paid->id, 'package_type' => PACKAGE_TYPE_UNIT, 'quantity' => 100, 'max_unit' => 100, 'status' => ACTIVE, 'end_date' => now()->subDays(3)]);
+        OwnerPackage::create(['user_id' => $userId, 'package_id' => $paid->id, 'package_type' => PACKAGE_TYPE_UNIT, 'quantity' => 100, 'max_unit' => 100, 'status' => ACTIVE, 'end_date' => now()->subDays($endedDaysAgo)]);
         $propId = DB::table('properties')->insertGetId(['owner_user_id' => $userId]);
         for ($i = 0; $i < $units; $i++) {
             DB::table('property_units')->insert(['property_id' => $propId]);
@@ -76,8 +76,21 @@ class LapsedPlanFreeTermsTest extends TestCase
     }
 
     /** @test */
+    public function over_the_free_cap_a_fresh_lapse_keeps_the_plans_terms_during_grace(): void
+    {
+        // Decided 2026-12-05: over-cap owners get a grace period (default 5 days) on the lapsed plan.
+        $this->lapsedOwnerWithUnits(11, 80, 2);
+
+        $terms = effectiveOwnerPackage(11);
+        $this->assertNotNull($terms);
+        $this->assertTrue((bool) $terms->is_in_grace);
+        $this->assertTrue(getOwnerLimit(RULES_UNIT, 11) > 0);
+    }
+
+    /** @test */
     public function a_lapsed_owner_above_the_free_cap_stays_locked_until_renewal(): void
     {
+        // Grace is over (ended 30 days ago) → paused: limits are zero until they renew.
         $this->lapsedOwnerWithUnits(8, 80);
 
         $this->assertNull(effectiveOwnerPackage(8));

@@ -29,15 +29,25 @@ class ProductPaymentController extends Controller
 
     public function checkout(CheckoutRequest $request)
     {
+        // The seller's shop must be open: not paused (plan not renewed) and not suspended by an admin.
+        // Checked before anything is placed; neutral wording for the buyer.
+        $standing = app(\App\Services\OwnerStandingService::class);
+        $sellerOwnerIds = \App\Models\Product::whereIn('id', collect($request->input('products'))->pluck('id')->filter()->all() ?: [0])
+            ->pluck('owner_user_id')->unique();
+        foreach (\App\Models\Owner::whereIn('id', $sellerOwnerIds)->pluck('user_id') as $sellerUserId) {
+            if ($standing->marketplaceBlock((int) $sellerUserId)) {
+                return response()->json(['success' => false, 'error' => __('This shop is unavailable right now, so new orders can\'t be placed.')]);
+            }
+        }
+
         DB::beginTransaction();
         try {
             // ── using Centresidence gateway, not owner's ──────
             // The centresidence_mpesa_account_id is set by admin in markeplace accounts settings
-            // ── Gateway resolution: client hint → fallback to centresidence ──
-            // If a specific mpesa_account_id is passed (future owner-selected flow),
-            // use it. Otherwise fall back to the platform default.
-            $accountId = $request->input('mpesa_account_id') 
-                        ?? getOption('centresidence_mpesa_account_id');
+            // ALWAYS the platform's marketplace account. The order is booked as platform-collected
+            // (held, then the owner's wallet is credited net), so a client-posted account id must
+            // never redirect the STK: that would credit the owner for money the platform never got.
+            $accountId = getOption('centresidence_mpesa_account_id');
 
             if (!$accountId) {
                 throw new Exception('Marketplace payments are not configured. Please contact support.');
@@ -52,6 +62,7 @@ class ProductPaymentController extends Controller
             }
 
             $products = $request->input('products');
+
 
             // SECURITY: never trust the client-supplied `cartTotal` as the charge amount.
             // Recompute the total server-side from the real product prices, so a tampered

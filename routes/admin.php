@@ -281,6 +281,9 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['auth', 'a
         Route::get('{owner}', [OwnerController::class, 'show'])->whereNumber('owner')->name('show');
         // Assign / change / clear the affiliate attributed to an existing owner (prospective-only).
         Route::post('{owner}/assign-affiliate', [OwnerController::class, 'assignAffiliate'])->name('assign-affiliate');
+        // Marketplace suspension (rule breaches) — audited; lifts only by an admin, never by renewal.
+        Route::post('{owner}/marketplace/suspend', [OwnerController::class, 'suspendMarketplace'])->whereNumber('owner')->name('marketplace.suspend');
+        Route::post('{owner}/marketplace/lift', [OwnerController::class, 'liftMarketplace'])->whereNumber('owner')->name('marketplace.lift');
 
     });
 

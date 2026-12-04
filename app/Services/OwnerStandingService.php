@@ -1,0 +1,170 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Owner;
+use App\Models\OwnerPackage;
+use App\Models\Package;
+use App\Models\Tenant;
+use Carbon\Carbon;
+use Illuminate\Support\Facades\Schema;
+
+/**
+ * ONE source of truth for whether an owner's account is running: active, in grace, or paused.
+ *
+ *  - ACTIVE  a live plan; OR no live plan but within the Free unit cap (they run on Free terms —
+ *            effectiveOwnerPackage); OR they never had a plan (nothing has lapsed).
+ *  - GRACE   no live plan, over the Free cap, and the plan ended less than `owner_lapse_grace_days`
+ *            (admin setting, default 5) ago. Everything keeps running on the expired plan's terms.
+ *  - PAUSED  grace is over. New activity halts until they renew or switch plan; already-issued
+ *            invoices stay payable, tickets/notices, utility tokens and withdrawals keep working.
+ *
+ * Computed LIVE from the plan records, so a gate is right the moment a plan lapses or is renewed —
+ * the daily `owner:standing` job only sends the messages and refreshes the owners.standing snapshot
+ * that list queries (House Hunt, storefronts) filter on. A plan lapse means "didn't renew" (there is
+ * no auto-renew), never "payment failed".
+ */
+class OwnerStandingService
+{
+    public const ACTIVE = 'active';
+    public const GRACE  = 'grace';
+    public const PAUSED = 'paused';
+
+    /**
+     * Kept for callers/tests; standing is deliberately NOT cached — a static memo goes stale inside
+     * long-running processes (queue workers, scheduled commands) right after a renewal. An active
+     * owner costs one indexed query.
+     */
+    public static function forget(?int $ownerId = null): void
+    {
+    }
+
+    public function graceDays(): int
+    {
+        return max(0, (int) getOption('owner_lapse_grace_days', 5));
+    }
+
+    /**
+     * @return array{state:string, lapsed_at:?Carbon, grace_ends_at:?Carbon, days_left:?int, plan:?OwnerPackage}
+     *         plan = the lapsed plan (for grace terms and messages)
+     */
+    public function standing(int $ownerId, ?Carbon $now = null): array
+    {
+        return $this->compute($ownerId, $now ?? now());
+    }
+
+    public function state(int $ownerId): string
+    {
+        return $this->standing($ownerId)['state'];
+    }
+
+    public function isPaused(int $ownerId): bool
+    {
+        return $this->state($ownerId) === self::PAUSED;
+    }
+
+    private function compute(int $ownerId, Carbon $now): array
+    {
+        $active = ['state' => self::ACTIVE, 'lapsed_at' => null, 'grace_ends_at' => null, 'days_left' => null, 'plan' => null];
+
+        try {
+            if (! Schema::hasTable('owner_packages')) {
+                return $active;
+            }
+            // A live plan (same test as ownerCurrentPackage, evaluated at $now).
+            $live = OwnerPackage::where('user_id', $ownerId)->where('status', ACTIVE)
+                ->whereDate('end_date', '>=', $now->toDateString())->exists();
+            if ($live) {
+                return $active;
+            }
+            // Within the Free cap → Free terms, never paused.
+            $cap = freeTierUnitCap();
+            if ($cap !== null && ownerUnitCount($ownerId) <= $cap) {
+                return $active;
+            }
+            // The plan that lapsed: the latest active row; else the latest row of any status (cancelled).
+            $plan = OwnerPackage::where('user_id', $ownerId)->where('status', ACTIVE)->latest('id')->first()
+                ?? OwnerPackage::where('user_id', $ownerId)->latest('id')->first();
+            if (! $plan) {
+                return $active; // never had a plan — nothing has lapsed
+            }
+
+            $end = $plan->end_date ? Carbon::parse($plan->end_date)->endOfDay() : $now->copy();
+            // A cancelled plan whose end date is still ahead lapsed when it was cancelled.
+            $lapsedAt = $end->gt($now) ? Carbon::parse($plan->updated_at ?? $now) : $end;
+            $graceEnds = $lapsedAt->copy()->addDays($this->graceDays());
+
+            if ($now->lt($graceEnds)) {
+                return ['state' => self::GRACE, 'lapsed_at' => $lapsedAt, 'grace_ends_at' => $graceEnds,
+                    'days_left' => max(1, (int) ceil($now->diffInSeconds($graceEnds) / 86400)), 'plan' => $plan];
+            }
+            return ['state' => self::PAUSED, 'lapsed_at' => $lapsedAt, 'grace_ends_at' => $graceEnds, 'days_left' => 0, 'plan' => $plan];
+        } catch (\Throwable $e) {
+            report($e);
+            return $active; // fail open: never halt an owner on an evaluation error
+        }
+    }
+
+    /** Recompute and store the owners.standing snapshot (job + renewal). Returns the live standing. */
+    public function refreshSnapshot(int $ownerId): array
+    {
+        $s = $this->standing($ownerId);
+        if (Schema::hasColumn('owners', 'standing')) {
+            Owner::where('user_id', $ownerId)->where('standing', '!=', $s['state'])->update(['standing' => $s['state']]);
+        }
+        return $s;
+    }
+
+    /** owners.user_id of every PAUSED owner, per the snapshot — for list queries. */
+    public static function pausedOwnerIdsQuery()
+    {
+        if (! Schema::hasTable('owners') || ! Schema::hasColumn('owners', 'standing')) {
+            return \Illuminate\Support\Facades\DB::query()->selectRaw('0 as user_id')->whereRaw('1 = 0');
+        }
+        return Owner::query()->where('standing', self::PAUSED)->select('user_id');
+    }
+
+    /**
+     * Why this owner's marketplace is closed, or null when it's open.
+     *  'suspended' — an admin suspended it (stays until an admin lifts it, renewal or not)
+     *  'paused'    — the account is paused (lifts on renewal)
+     */
+    public function marketplaceBlock(int $ownerUserId): ?string
+    {
+        try {
+            if (Schema::hasColumn('owners', 'marketplace_suspended_at')
+                && Owner::where('user_id', $ownerUserId)->whereNotNull('marketplace_suspended_at')->exists()) {
+                return 'suspended';
+            }
+        } catch (\Throwable $e) {
+            report($e);
+        }
+        return $this->isPaused($ownerUserId) ? 'paused' : null;
+    }
+
+    /**
+     * The honest "which plan is cheaper for you" guide on the paused screen. Reuses the Upgrade
+     * Advisor's maths for Transaction (fee % of the active rent roll) and the plan catalogue for
+     * Subscription (the cheapest active subscription plan whose unit cap fits).
+     *
+     * @return array{units:int, rent_roll:float, transaction:float, fee_percent:float, subscription:?array{name:string, price:float}, cheaper:string}
+     */
+    public function valueGuide(int $ownerId): array
+    {
+        $units = ownerUnitCount($ownerId);
+        $rentRoll = (float) Tenant::where('owner_user_id', $ownerId)->where('status', TENANT_STATUS_ACTIVE)->sum('general_rent');
+        $feePercent = \App\Services\OwnerAdvisor\OwnerAdvisorService::transactionFeePercent();
+        $transaction = \App\Services\OwnerAdvisor\OwnerAdvisorService::transactionMonthlyCost($rentRoll);
+
+        $plan = Package::where('status', ACTIVE)->where('pricing_model', 'subscription')
+            ->where(fn ($q) => $q->where('max_unit', '>=', $units)->orWhere('max_unit', -1))
+            ->orderBy('monthly_price')->first();
+        $subscription = $plan ? ['name' => (string) $plan->name, 'price' => (float) $plan->monthly_price] : null;
+
+        $cheaper = ! $subscription ? 'transaction'
+            : ($transaction < $subscription['price'] ? 'transaction' : ($transaction > $subscription['price'] ? 'subscription' : 'either'));
+
+        return ['units' => $units, 'rent_roll' => $rentRoll, 'transaction' => $transaction, 'fee_percent' => $feePercent,
+            'subscription' => $subscription, 'cheaper' => $cheaper];
+    }
+}

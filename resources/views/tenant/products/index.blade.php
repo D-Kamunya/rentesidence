@@ -258,8 +258,13 @@
                                             <path d="M21 15l-5-5L8 21h13v-6z" fill="currentColor" opacity="0.5"/>
                                         </svg>
                                     </div>
+                                    @if (!empty($shopClosed))
+                                        <h4 class="empty-state__title">{{ __('The shop is unavailable right now') }}</h4>
+                                        <p class="empty-state__text">{{ __('New orders can\'t be placed at the moment. Any order you\'ve already paid for will still be delivered or refunded.') }}</p>
+                                    @else
                                     <h4 class="empty-state__title">{{ __('No products found') }}</h4>
                                     <p class="empty-state__text">{{ __('Check back later for new products and services.') }}</p>
+                                    @endif
                                 </div>
                             @endif
 
