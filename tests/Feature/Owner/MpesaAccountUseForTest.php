@@ -258,4 +258,21 @@ class MpesaAccountUseForTest extends TestCase
         // Owner-level checklist (no property) is unchanged: one active account is enough.
         $this->assertTrue(app(InstantBookService::class)->paymentRail(self::OWNER)['ok']);
     }
+
+    // ── Other M-Pesa surfaces agree on coverage ──────────────────────────────────────────────
+
+    public function test_instant_book_readiness_names_uncovered_properties(): void
+    {
+        $this->account('111111', false, [1], ACTIVE, 'Riverside');
+
+        $rail = app(InstantBookService::class)->paymentRail(self::OWNER);
+        $this->assertTrue($rail['ok']);
+        $this->assertStringContainsString('No account covers Hilltop, Lakeview yet', $rail['hint']);
+    }
+
+    public function test_short_list_caps_names(): void
+    {
+        $this->assertSame('A, B, C and 2 more', MpesaAccountResolver::shortList(collect(['A', 'B', 'C', 'D', 'E'])));
+        $this->assertSame('A, B', MpesaAccountResolver::shortList(collect(['A', 'B'])));
+    }
 }

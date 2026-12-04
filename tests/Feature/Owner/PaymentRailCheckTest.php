@@ -24,7 +24,9 @@ class PaymentRailCheckTest extends TestCase
 
         Schema::create('owner_packages', function ($t) { $t->id(); $t->unsignedBigInteger('user_id'); $t->unsignedTinyInteger('status'); $t->string('pricing_model')->nullable(); $t->dateTime('end_date')->nullable(); $t->softDeletes(); $t->timestamps(); });
         Schema::create('gateways', function ($t) { $t->id(); $t->unsignedBigInteger('owner_user_id'); $t->string('slug'); $t->unsignedTinyInteger('status')->default(0); $t->softDeletes(); $t->timestamps(); });
-        Schema::create('mpesa_accounts', function ($t) { $t->id(); $t->unsignedBigInteger('owner_user_id'); $t->unsignedBigInteger('gateway_id')->nullable(); $t->string('account_type'); $t->string('till_number')->nullable(); $t->string('paybill')->nullable(); $t->string('account_name')->nullable(); $t->unsignedTinyInteger('status')->default(0); $t->softDeletes(); $t->timestamps(); });
+        Schema::create('mpesa_accounts', function ($t) { $t->id(); $t->unsignedBigInteger('owner_user_id'); $t->unsignedBigInteger('gateway_id')->nullable(); $t->string('account_type'); $t->string('till_number')->nullable(); $t->string('paybill')->nullable(); $t->string('account_name')->nullable(); $t->string('label', 40)->nullable(); $t->boolean('applies_to_all')->default(true); $t->unsignedTinyInteger('status')->default(0); $t->softDeletes(); $t->timestamps(); });
+        Schema::create('mpesa_account_property', function ($t) { $t->id(); $t->unsignedBigInteger('mpesa_account_id'); $t->unsignedBigInteger('property_id'); $t->unsignedBigInteger('owner_user_id'); $t->timestamps(); });
+        Schema::create('properties', function ($t) { $t->id(); $t->unsignedBigInteger('owner_user_id'); $t->string('name')->nullable(); $t->softDeletes(); $t->timestamps(); });
     }
 
     private function rail(): array

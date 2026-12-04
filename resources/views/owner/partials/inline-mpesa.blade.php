@@ -21,7 +21,7 @@
                             <button type="button" class="cs-mpesa__save" id="csMpesaSave" onclick="csMpesaSave()">{{ __('Save & activate') }}</button>
                             <a href="{{ $moreUrl }}" class="cs-mpesa__adv">{{ __('More options') }}</a>
                         </div>
-                        <p class="cs-mpesa__hint">{{ __('Rent is paid straight to this M-Pesa. You can change it anytime in Settings.') }}</p>
+                        <p class="cs-mpesa__hint">{{ __('Rent is paid straight to this M-Pesa, for every property that doesn\'t have its own account. To use different accounts for different properties, open More options. You can change it anytime in Settings.') }}</p>
                     </div>
 @once
 <style>
