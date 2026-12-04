@@ -52,6 +52,22 @@ class MpesaService extends BasePaymentService
             . '?type=' . urlencode($this->payment['type'])
             . '&id='   . urlencode($this->payment['id']);
 
+        // Money-routing audit trail: WHERE each STK sends money (PartyB) and for what, so routing can
+        // always be checked against the books. No phone number (privacy); never blocks the payment.
+        try {
+            \Illuminate\Support\Facades\Log::info('M-Pesa STK destination', [
+                'type'             => $this->payment['type'] ?? null,
+                'id'               => $this->payment['id'] ?? null,
+                'mpesa_account_id' => $mpesaAccount->id ?? null,
+                'account_owner'    => $mpesaAccount->owner_user_id ?? null,
+                'party_b'          => ($mpesaAccount->account_type ?? null) === 'PAYBILL'
+                    ? 'Paybill ' . ($mpesaAccount->paybill ?? '?') . ' / Acc ' . ($mpesaAccount->account_name ?? '')
+                    : 'Till ' . ($mpesaAccount->till_number ?? '?'),
+                'amount'           => $amount,
+            ]);
+        } catch (\Throwable $e) {
+        }
+
         $response = $this->stkpush(
             $customerPhoneNumber,
             $amount,
