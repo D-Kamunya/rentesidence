@@ -68,7 +68,12 @@ class ReminderSubscription extends Command
                     }
                 }
 
-                if (getOption('SUBSCRIPTION_OVERDUE_REMAINDER_STATUS', 0) == SUBSCRIPTION_REMAINDER_STATUS_ACTIVE) {
+                // Over-cap owners in grace/paused get the grace-start, mid-grace and paused messages
+                // from `owner:standing` instead — skip the generic "expired" reminder so nobody gets
+                // two texts about the same lapse. (Lapsed owners within the Free cap still get it.)
+                $inLapseCycle = app(\App\Services\OwnerStandingService::class)->state((int) $subscription->user_id) !== \App\Services\OwnerStandingService::ACTIVE;
+
+                if (! $inLapseCycle && getOption('SUBSCRIPTION_OVERDUE_REMAINDER_STATUS', 0) == SUBSCRIPTION_REMAINDER_STATUS_ACTIVE) {
                     if ($sendEverydayOverDue && $dueDate <= today()) {
                         $this->sendReminder($mailService, $subscription,true);
                     } elseif (!$sendEverydayOverDue && in_array($diffDay, $reminderDaysOverDue) && $dueDate <= today()) {

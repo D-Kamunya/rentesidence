@@ -66,8 +66,11 @@ class ProductController extends Controller
         // otherwise claims a dispatch actor that doesn't exist).
         $hasMaintainer = \App\Models\Maintainer::where('owner_user_id', Auth::id())->exists();
 
+        // Closed marketplace: why, so the owner isn't left guessing (admin suspension shows its reason).
+        $marketplaceBlock = app(\App\Services\OwnerStandingService::class)->marketplaceBlock((int) Auth::id());
+
         // Pass the products and filter values to the view
-        return view('owner.products.index', compact('products', 'type', 'category', 'packageMarkup', 'packageDiscount', 'owner', 'hasMaintainer'));
+        return view('owner.products.index', compact('products', 'type', 'category', 'packageMarkup', 'packageDiscount', 'owner', 'hasMaintainer', 'marketplaceBlock'));
     }
 
     // For owners to create a new product/service
@@ -84,6 +87,9 @@ class ProductController extends Controller
     // Store new product/service
     public function store(Request $request)
     {
+        if ($blocked = $this->sellingBlockedMessage()) {
+            return redirect()->route('owner.products.index')->with('error', $blocked);
+        }
         $request->validate([
             'name'                => 'required|string|max:255',
             'description'         => 'nullable|string',
@@ -133,6 +139,9 @@ class ProductController extends Controller
     public function update(Request $request, Product $product)
     {
         $this->authorizeOwner($product);
+        if ($blocked = $this->sellingBlockedMessage()) {
+            return redirect()->route('owner.products.index')->with('error', $blocked);
+        }
 
         $request->validate([
             'name'                => 'required|string|max:255',
@@ -201,8 +210,12 @@ class ProductController extends Controller
             ->distinct()
             ->pluck('category');
 
+        // Closed shop (owner paused, or suspended by an admin) → the neutral "unavailable" state.
+        $shopClosed = (bool) app(\App\Services\OwnerStandingService::class)->marketplaceBlock((int) $owner->user_id);
+
         // Query products by owner.id
         $products = Product::where('owner_user_id', $owner->id)
+        ->when($shopClosed, fn ($q) => $q->whereRaw('1 = 0'))
         ->when($request->category, function ($query) use ($request) {
             return $query->where('category', $request->category);
         })
@@ -212,12 +225,18 @@ class ProductController extends Controller
         ->paginate(12)
         ->appends($request->only('category', 'type'));
 
-        return view('tenant.products.index', compact('products', 'categories'));
+        return view('tenant.products.index', compact('products', 'categories', 'shopClosed'));
     }
 
     //show products in single product page
     public function show($id){
         $product = Product::findOrFail($id);
+        // Only the tenant's own landlord's shop, and only while it's open.
+        $sellerUserId = (int) Owner::where('id', $product->owner_user_id)->value('user_id');
+        if ($sellerUserId !== (int) Auth::user()->owner_user_id
+            || app(\App\Services\OwnerStandingService::class)->marketplaceBlock($sellerUserId)) {
+            return redirect()->route('tenant.product.index');
+        }
         return view('tenant.products.show', compact('product'));
     }
 
@@ -229,7 +248,11 @@ class ProductController extends Controller
         $data['navMarketPlaceActiveClass'] = 'active';
         $data['gateways'] = $this->gatewayService->getActiveAll(auth()->user()->owner_user_id);
         $data['banks'] = $this->gatewayService->getActiveBanks();
-        $data['mpesaAccounts'] = $this->gatewayService->getActiveMpesaAccounts();
+        // (Marketplace orders always pay the platform account — the owner's own accounts aren't used.)
+        $data['mpesaAccounts'] = collect();
+        if (app(\App\Services\OwnerStandingService::class)->marketplaceBlock((int) auth()->user()->owner_user_id)) {
+            return redirect()->route('tenant.product.index');
+        }
         return view('tenant.products.pay', $data);
     }
 
@@ -240,5 +263,14 @@ class ProductController extends Controller
             ->findOrFail($id);
     
         return view('tenant.products.order.receipt', compact('order'));
+    }
+
+    /** Why this owner can't list or edit products right now (admin suspension), or null. */
+    private function sellingBlockedMessage(): ?string
+    {
+        if (app(\App\Services\OwnerStandingService::class)->marketplaceBlock((int) Auth::id()) === 'suspended') {
+            return __('Your marketplace is suspended, so products can\'t be added or changed. See the reason on your Marketplace page; to appeal, open a support ticket.');
+        }
+        return null;
     }
 }

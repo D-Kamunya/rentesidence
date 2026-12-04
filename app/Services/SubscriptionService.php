@@ -152,6 +152,8 @@ class SubscriptionService
             'state'      => $overall,
             'plan_state' => $plan['state'],
             'free_terms' => in_array($plan['state'], ['expired', 'none'], true) ? $this->freeTerms($userId) : null,
+            // Over-cap lapse: active | grace (days_left, grace_ends_at) | paused — OwnerStandingService.
+            'standing'   => $plan['state'] === 'expired' ? app(OwnerStandingService::class)->standing((int) $userId) : null,
             'infra'      => $infra,
             // readonly signal — cadence-aware, so it can be true even when the banner
             // reads 'expired' (a lapsed monthly owner with unpaid bundled infra).
@@ -189,10 +191,10 @@ class SubscriptionService
     }
 
     /**
-     * What an owner WITHOUT a live plan actually runs on. They are never left with nothing: within
-     * the Free unit cap they get Free terms (effectiveOwnerPackage); over it, everything they have
-     * keeps running (rent included) but they can't add units. Lets the banner and the subscription
-     * page say so instead of a bare "No active subscription".
+     * What an owner WITHOUT a live plan actually runs on: within the Free unit cap they get Free terms
+     * (effectiveOwnerPackage); over it they get a grace period, then the account pauses
+     * (OwnerStandingService). Lets the banner and the subscription page say so instead of a bare
+     * "No active subscription".
      *
      * @return array{on:bool, over:bool, cap:?int, units:int}  on=false only when no Free plan exists
      */

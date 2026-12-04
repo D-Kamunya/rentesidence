@@ -11,6 +11,34 @@
                         $pageTitle = 'Marketplace';
                     @endphp
 
+                    @if ($marketplaceBlock ?? null)
+                        @once
+                        <style>
+                            .cs-standing-btn{display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:9px;font-size:13px;font-weight:600;text-decoration:none;border:1px solid #185FA5;background:#185FA5;color:#fff;cursor:pointer;line-height:1.2}
+                            .cs-standing-btn:hover,.cs-standing-btn:focus{background:#134d86;border-color:#134d86;color:#fff}
+                            .cs-standing-btn--ghost{background:#fff;color:#185FA5}
+                            .cs-standing-btn--ghost:hover,.cs-standing-btn--ghost:focus{background:#EEF4FB;color:#134d86}
+                            .cs-standing-btn--danger{background:#A32D2D;border-color:#A32D2D}
+                            .cs-standing-btn--danger:hover,.cs-standing-btn--danger:focus{background:#862222;border-color:#862222;color:#fff}
+                        </style>
+                        @endonce
+                    @endif
+                    @if (($marketplaceBlock ?? null) === 'suspended')
+                        <div class="alert alert-danger mb-4" role="alert">
+                            <strong>{{ __('Your marketplace is suspended.') }}</strong>
+                            {{ __('Tenants can\'t see or order your products, and you can\'t add or change them.') }}
+                            @if ($owner->marketplace_suspended_reason)
+                                <br><span>{{ __('Reason:') }} {{ $owner->marketplace_suspended_reason }}</span>
+                            @endif
+                            <br>{{ __('Orders already paid still need to be completed or refunded. To appeal, open a support ticket.') }}
+                        </div>
+                    @elseif (($marketplaceBlock ?? null) === 'paused')
+                        <div class="alert alert-warning mb-4" role="alert">
+                            <strong>{{ __('Your marketplace is paused') }}</strong> {{ __('because your plan wasn\'t renewed. Tenants can\'t order until you renew or switch plan. Orders already paid still need to be completed or refunded.') }}
+                            <a href="{{ route('owner.subscription.index') }}" class="cs-standing-btn ms-2">{{ __('Renew or switch plan') }}</a>
+                        </div>
+                    @endif
+
                     {{-- Page Header --}}
                     <div class="dash-header mb-4">
                         <div>

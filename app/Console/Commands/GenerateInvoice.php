@@ -55,6 +55,7 @@ class GenerateInvoice extends Command
 
         $standing     = app(OwnerBillingStandingService::class);
         $overdueCache = []; // owner_user_id => bool (computed once per owner per run)
+        $pausedCache  = []; // owner_user_id => bool (OwnerStandingService, once per owner per run)
         $ownerInvoiceCounts = []; // owner_user_id => invoices generated this run (for the SMS pre-flight)
 
         foreach ($invoiceRecurringSettings as $invoiceRecurring) {
@@ -73,6 +74,16 @@ class GenerateInvoice extends Command
                 }
                 if ($overdueCache[$ownerUserId]) {
                     echo "Skipped (owner infrastructure bill overdue) \n";
+                    continue;
+                }
+                // Lapsed plan, over the Free cap, grace over → PAUSED: no new invoices until they
+                // renew (OwnerStandingService; during grace invoicing carries on). Resumes from the
+                // current month on renewal — missed months are never back-billed.
+                if (! array_key_exists($ownerUserId, $pausedCache)) {
+                    $pausedCache[$ownerUserId] = app(\App\Services\OwnerStandingService::class)->isPaused((int) $ownerUserId);
+                }
+                if ($pausedCache[$ownerUserId]) {
+                    echo "Skipped (owner account paused — plan not renewed) \n";
                     continue;
                 }
             }

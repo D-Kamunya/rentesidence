@@ -219,7 +219,8 @@ class HouseHuntController extends Controller
             ->orderBy('id')
             ->get();
 
-        if ($units->isEmpty()) {
+        // A paused owner's property isn't taking applications (live check, not the snapshot).
+        if ($units->isEmpty() || app(\App\Services\OwnerStandingService::class)->isPaused((int) $units->first()->property?->owner_user_id)) {
             abort(404, 'Property not found or has no vacant units.');
         }
 
@@ -244,6 +245,15 @@ class HouseHuntController extends Controller
 
             if ($existing) {
                 return $this->error([], 'You have already applied for this unit.');
+            }
+
+            // The owner's account is paused (plan not renewed) → no new applications. Neutral wording:
+            // the applicant doesn't need the owner's billing details.
+            $unitOwnerId = (int) \App\Models\PropertyUnit::join('properties', 'properties.id', '=', 'property_units.property_id')
+                ->where('property_units.id', $request->property_unit_id)->value('properties.owner_user_id');
+            if ($unitOwnerId && app(\App\Services\OwnerStandingService::class)->isPaused($unitOwnerId)) {
+                DB::rollBack();
+                return $this->error([], __('This home isn\'t taking applications right now. Ask to be notified when it opens up.'));
             }
 
             // Reserved: an approved applicant is signing for this unit — no new applications

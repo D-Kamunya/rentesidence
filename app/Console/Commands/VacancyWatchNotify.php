@@ -106,7 +106,9 @@ class VacancyWatchNotify extends Command
     {
         // Property scope — a specific building.
         if ($watcher->scope_type === 'property' && $watcher->scope_property_id) {
+            // A paused owner's homes aren't taking applications — no "it's open" email.
             $count = PropertyUnit::where('property_id', $watcher->scope_property_id)
+                ->whereHas('property', fn ($q) => $q->whereNotIn('owner_user_id', \App\Services\OwnerStandingService::pausedOwnerIdsQuery()))
                 ->whereDoesntHave('activeTenant')->count();
             if ($count > 0) {
                 $property = optional($watcher->property);
@@ -121,7 +123,8 @@ class VacancyWatchNotify extends Command
 
         // Owner scope — any vacancy from a specific owner.
         if ($watcher->scope_type === 'owner' && $watcher->scope_owner_user_id) {
-            $count = PropertyUnit::whereHas('property', fn ($q) => $q->where('owner_user_id', $watcher->scope_owner_user_id))
+            $count = PropertyUnit::whereHas('property', fn ($q) => $q->where('owner_user_id', $watcher->scope_owner_user_id)
+                    ->whereNotIn('owner_user_id', \App\Services\OwnerStandingService::pausedOwnerIdsQuery()))
                 ->whereDoesntHave('activeTenant')->count();
             if ($count > 0) {
                 $owner = User::find($watcher->scope_owner_user_id);
@@ -142,6 +145,7 @@ class VacancyWatchNotify extends Command
         // Area watch — match current vacancies by city and/or state.
         if ($watcher->area_city || $watcher->area_state) {
             $count = PropertyUnit::whereDoesntHave('activeTenant')
+                ->whereHas('property', fn ($q) => $q->whereNotIn('owner_user_id', \App\Services\OwnerStandingService::pausedOwnerIdsQuery()))
                 ->whereHas('property.propertyDetail', function ($d) use ($watcher) {
                     if ($watcher->area_city) {
                         $d->whereRaw('LOWER(city_id) = ?', [strtolower($watcher->area_city)]);

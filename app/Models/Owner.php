@@ -11,6 +11,14 @@ class Owner extends Model
     use HasFactory, SoftDeletes;
     protected $fillable = ['user_id', 'activation_nudge_count', 'activation_nudged_at'];
 
+    protected $casts = [
+        'standing_cycle'             => 'datetime',
+        'lapse_grace_notified_at'    => 'datetime',
+        'lapse_midgrace_notified_at' => 'datetime',
+        'lapse_paused_notified_at'   => 'datetime',
+        'marketplace_suspended_at'   => 'datetime',
+    ];
+
     public function user()
     {
         return $this->belongsTo(User::class, 'user_id');
