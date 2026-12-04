@@ -587,7 +587,7 @@
                     @endif
 
                     @if($plan->max_marketplace_listings ?? null)
-                        - Up to {{ $plan->max_marketplace_listings }} Markeplace listings 
+                        - Up to {{ $plan->max_marketplace_listings }} Marketplace listings 
                     @endif
 
                     @if($plan->commission_discount ?? null)

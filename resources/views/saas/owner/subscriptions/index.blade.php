@@ -350,7 +350,8 @@
 }
 .sub-freeterms strong { color: var(--blue); }
 .sub-standing { margin: 16px 0 0; }
-.sub-standing .cs-standing { margin-bottom: 0 !important; }
+/* Edge to edge inside the plan card: a band of the card, not a rounded card within a card. */
+.sub-standing .cs-standing { margin-bottom: 0 !important; border-radius: 0 !important; border-left: 0 !important; border-right: 0 !important; padding-left: 20px !important; padding-right: 20px !important; } /* aligns with the card's 20px gutter */
 
 /* ─── No Plan State ───────────────────────────────── */
 .sub-empty {
@@ -686,7 +687,7 @@
                                     @if ($userPlan->max_marketplace_listings== 0)
                                         <div class="sub-usage-row">
                                             <div class="sub-usage-row-head">
-                                                <span class="sub-usage-label">Markeplace Listings</span>
+                                                <span class="sub-usage-label">{{ __('Marketplace listings') }}</span>
                                                 <span class="sub-usage-count"> {{ $usedProds }} / ∞</span>
                                             </div>
                                             <div class="sub-progress"><div class="sub-progress-bar sub-progress-bar--unlim"></div></div>
@@ -727,12 +728,12 @@
                             {{-- Dates --}}
                             <div class="sub-dates">
                                 <div class="sub-date-item">
-                                    <p class="sub-date-label">Plan Started</p>
-                                    <span class="sub-date-value">{{ $userPlan->start_date }}</span>
+                                    <p class="sub-date-label">{{ __('Plan started') }}</p>
+                                    <span class="sub-date-value">{{ $userPlan->start_date ? \Carbon\Carbon::parse($userPlan->start_date)->format('j M Y') : '—' }}</span>
                                 </div>
                                 <div class="sub-date-item">
-                                    <p class="sub-date-label">Plan Expires</p>
-                                    <span class="sub-date-value">{{ $userPlan->end_date }}</span>
+                                    <p class="sub-date-label">{{ $planExpired ? __('Plan ended') : __('Plan expires') }}</p>
+                                    <span class="sub-date-value">{{ $userPlan->end_date ? \Carbon\Carbon::parse($userPlan->end_date)->format('j M Y') : '—' }}</span>
                                 </div>
                             </div>
 
@@ -834,9 +835,15 @@
                                 {{-- Subscription pricing: plan + subscription-billed module costs = monthly total. --}}
                                 <p style="font-size:12px;color:#6b7280;margin:6px 0 14px;">{{ __('What makes up your monthly total — your plan plus any smart modules deployed on your properties.') }}</p>
 
+                                @php
+                                    // A yearly plan's price is for 12 months: this card is a MONTHLY picture, so use the
+                                    // monthly equivalent (it used to add the whole year's price as one month).
+                                    $planYearly = $userPlan->duration_type != PACKAGE_DURATION_TYPE_MONTHLY;
+                                    $planMonthly = $planYearly ? round($packageAmount / 12, 2) : $packageAmount;
+                                @endphp
                                 <div style="display:flex;justify-content:space-between;font-size:13.5px;color:#374151;padding:8px 0;border-bottom:0.5px solid #f3f4f6;">
-                                    <span>{{ __('Subscription plan') }} <span style="color:#9ca3af;">· {{ $userPlan->name }}</span></span>
-                                    <b style="color:#111827;">KES {{ number_format($packageAmount, 2) }}</b>
+                                    <span>{{ __('Subscription plan') }} <span style="color:#9ca3af;">· {{ $userPlan->name }}@if ($planYearly) · {{ __('KES :y billed yearly', ['y' => number_format($packageAmount, 2)]) }}@endif</span></span>
+                                    <b style="color:#111827;">KES {{ number_format($planMonthly, 2) }}</b>
                                 </div>
 
                                 @if ($moduleCosts['has_modules'])
@@ -857,7 +864,7 @@
 
                                 <div style="display:flex;justify-content:space-between;align-items:baseline;font-weight:700;color:#111827;padding:14px 0 4px;">
                                     <span style="font-size:15px;">{{ __('Estimated monthly total') }}</span>
-                                    <span style="font-size:19px;">KES {{ number_format($packageAmount + (float) $moduleCosts['total'], 2) }}</span>
+                                    <span style="font-size:19px;">KES {{ number_format($planMonthly + (float) $moduleCosts['total'], 2) }}</span>
                                 </div>
                                 @if ($moduleCosts['has_modules'])
                                     <p style="font-size:11px;color:#9ca3af;margin:6px 0 0;">{{ __('A projection of your current setup’s monthly cost — it updates with the number of active devices. It is not a charge; your issued bills are shown below.') }}</p>
@@ -902,7 +909,11 @@
                             @endif
                         </div>
 
-                        {{-- ── Cancel Zone ── --}}
+                        {{-- ── Cancel Zone ── only while there's a live plan to cancel (cancel() only ends an
+                             unexpired plan; on an ended plan the button did nothing). Copy says what really
+                             happens — nothing is deleted. --}}
+                        @unless ($planExpired)
+                        @php $czCap = freeTierUnitCap(); @endphp
                         <div class="sub-cancel-zone">
                             <p class="sub-cancel-zone-head">
                                 <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
@@ -910,16 +921,24 @@
                                     <path d="M7 5.5V8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
                                     <circle cx="7" cy="10" r=".6" fill="currentColor"/>
                                 </svg>
-                                Cancel Subscription
+                                {{ __('Cancel subscription') }}
                             </p>
-                            <p>Cancelling will permanently remove access to all saved content and features tied to this plan. This cannot be undone.</p>
+                            <p>
+                                {{ __('Cancelling ends this plan today. Nothing is deleted — your properties, tenants, invoices and history stay.') }}
+                                @if ($czCap !== null && $czCap !== PHP_INT_MAX)
+                                    {{ __('Within the Free plan’s :c units you carry on under Free terms; above that you get :g days’ grace, then the account pauses until you choose a plan.', ['c' => $czCap, 'g' => app(\App\Services\OwnerStandingService::class)->graceDays()]) }}
+                                @else
+                                    {{ __('You carry on under Free terms.') }}
+                                @endif
+                            </p>
                             <form action="{{ route('owner.subscription.cancel') }}" method="post">
                                 @csrf
                                 <button type="button" class="sub-btn sub-btn--danger subscriptionCancel">
-                                    Cancel my subscription
+                                    {{ __('Cancel my subscription') }}
                                 </button>
                             </form>
                         </div>
+                        @endunless
 
                     @else
 
