@@ -160,6 +160,7 @@ function getDataEditRes(response) {
 
         var mpesaAccounts = response.data.mpesaAccounts;
         csMpesaProperties = response.data.mpesaProperties || [];
+        csMpesaLabelForTenants = response.data.mpesaLabelForTenants !== false;
         var mpesaHtml = csMpesaCoverageNote(response.data.mpesaCoverage);
         if (mpesaAccounts.length > 0) {
             mpesaHtml += ``;
@@ -407,6 +408,7 @@ $(document).on("click", ".remove-mpesa-account", function () {
 // Specific properties beat "All properties". The server refuses overlaps (MpesaAccountResolver).
 // The admin's platform accounts have no properties → only the label shows.
 var csMpesaProperties = [];
+var csMpesaLabelForTenants = true;
 
 function csEsc(v) {
     return String(v == null ? "" : v).replace(/[&<>"']/g, function (c) {
@@ -419,7 +421,7 @@ function csMpesaScopeHtml(acc) {
     var specific = acc ? (acc.applies_to_all === false || acc.applies_to_all === 0) : false;
     var ids = acc && acc.property_ids ? acc.property_ids.map(Number) : [];
     var html = `<div class="col-12 mb-20">
-                    <label class="label-text-title color-heading font-medium mb-2">Label <span class="text-muted fw-normal">(optional · tenants see this)</span></label>
+                    <label class="label-text-title color-heading font-medium mb-2">Label <span class="text-muted fw-normal">(optional · ${csMpesaLabelForTenants ? "tenants see this" : "for your reference"})</span></label>
                     <input type="text" name="mpesaAccount[label][]" class="form-control mpesa-label" maxlength="40" placeholder="e.g. Rent – Riverside" value="${csEsc(label)}">
                 </div>`;
     if (!csMpesaProperties.length) {

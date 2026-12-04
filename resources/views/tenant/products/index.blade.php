@@ -77,7 +77,35 @@
                             </div>
 
                             {{-- Products Grid --}}
-                            @if($products->count() > 0)
+                            @if(!empty($shopClosed))
+                                {{-- Closed shop (owner paused or suspended): a blurred shelf with one clear message,
+                                     instead of an empty page. Placeholder shapes only — no real products leak. --}}
+                                <div class="cs-shop-closed">
+                                    <div class="cs-shop-closed__grid" aria-hidden="true">
+                                        @for ($i = 0; $i < 8; $i++)
+                                            <div class="cs-shop-closed__card"><div class="cs-shop-closed__img"></div><div class="cs-shop-closed__line"></div><div class="cs-shop-closed__line cs-shop-closed__line--short"></div></div>
+                                        @endfor
+                                    </div>
+                                    <div class="cs-shop-closed__msg" role="status">
+                                        <h4>{{ __('The shop is unavailable right now') }}</h4>
+                                        <p>{{ __('New orders can\'t be placed at the moment. Any order you\'ve already paid for will still be delivered or refunded.') }}</p>
+                                        <a href="{{ route('tenant.order.index') }}" class="cs-shop-closed__btn">{{ __('View my orders') }}</a>
+                                    </div>
+                                </div>
+                                <style>
+                                    .cs-shop-closed{position:relative;min-height:420px;margin-top:8px;}
+                                    .cs-shop-closed__grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:18px;filter:blur(5px);opacity:.55;pointer-events:none;user-select:none;}
+                                    .cs-shop-closed__card{border:1px solid #e6e9ee;border-radius:14px;padding:12px;background:#fff;}
+                                    .cs-shop-closed__img{height:150px;border-radius:10px;background:linear-gradient(135deg,#dfe8f3,#f3e6d3);}
+                                    .cs-shop-closed__line{height:12px;border-radius:6px;background:#e3e7ec;margin-top:12px;}
+                                    .cs-shop-closed__line--short{width:55%;}
+                                    .cs-shop-closed__msg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(440px,92%);background:#fff;border:1px solid #e3e7ec;border-radius:16px;padding:24px 26px;text-align:center;box-shadow:0 12px 32px rgba(16,24,40,.12);}
+                                    .cs-shop-closed__msg h4{font-size:18px;font-weight:700;color:#14202b;margin:0 0 8px;}
+                                    .cs-shop-closed__msg p{font-size:14px;color:#5b6b79;margin:0 0 16px;}
+                                    .cs-shop-closed__btn{display:inline-block;padding:9px 16px;border-radius:9px;background:#185FA5;color:#fff;font-weight:600;font-size:13.5px;text-decoration:none;}
+                                    .cs-shop-closed__btn:hover,.cs-shop-closed__btn:focus{background:#134d86;color:#fff;}
+                                </style>
+                            @elseif($products->count() > 0)
                                 <div class="products-grid">
                                     @foreach ($products as $product)
                                         @php
@@ -258,13 +286,8 @@
                                             <path d="M21 15l-5-5L8 21h13v-6z" fill="currentColor" opacity="0.5"/>
                                         </svg>
                                     </div>
-                                    @if (!empty($shopClosed))
-                                        <h4 class="empty-state__title">{{ __('The shop is unavailable right now') }}</h4>
-                                        <p class="empty-state__text">{{ __('New orders can\'t be placed at the moment. Any order you\'ve already paid for will still be delivered or refunded.') }}</p>
-                                    @else
                                     <h4 class="empty-state__title">{{ __('No products found') }}</h4>
                                     <p class="empty-state__text">{{ __('Check back later for new products and services.') }}</p>
-                                    @endif
                                 </div>
                             @endif
 
