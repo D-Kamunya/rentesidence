@@ -348,7 +348,14 @@ class OwnerWalletController extends Controller
         $totalOwnerBalance= OwnerWallet::sum('balance');
         $totalWithdrawn   = WalletTransaction::where('type', 'debit')->sum('net_amount');
 
-        $wallets           = OwnerWallet::with('user')->get();
+        // Owner balances only. OwnerWallet::forUser() creates a wallet on demand, so an admin who
+        // once opened an owner wallet page got an empty one. Hide EMPTY non-owner wallets; any
+        // non-owner wallet holding money or history stays listed (never hide money), and the
+        // totals above are left unfiltered for the same reason.
+        $wallets           = OwnerWallet::with('user')->withCount('transactions')->get()
+            ->filter(fn ($w) => (int) optional($w->user)->role === USER_ROLE_OWNER
+                || (float) $w->balance != 0.0 || $w->transactions_count > 0)
+            ->values();
         $pendingWithdrawals= WithdrawalRequest::with('wallet.user')
             ->where('status', 'pending')
             ->latest()
