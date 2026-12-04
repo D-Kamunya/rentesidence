@@ -60,6 +60,11 @@ class GatewayService
             $data['banks'] = $this->banks();
         }elseif ($data['gateway']->slug == 'mpesa') {
             $data['mpesaAccounts'] = $this->mpesaAccounts();
+            // Owners scope accounts to properties ("Use for"); the admin's platform accounts have none,
+            // so an empty list hides that control.
+            $data['mpesaProperties'] = \App\Models\Property::where('owner_user_id', auth()->id())
+                ->orderBy('name')->get(['id', 'name']);
+            $data['mpesaCoverage'] = app(MpesaAccountResolver::class)->coverage((int) auth()->id());
             // Self-heal: guarantee the locked KES = 1.00 row exists so the shilling-only gateway
             // always carries its fixed rate (covers owners who activated M-Pesa before the lock).
             GatewayCurrency::firstOrCreate(
@@ -83,7 +88,57 @@ class GatewayService
 
     public function mpesaAccounts()
     {
-        return MpesaAccount::where('owner_user_id', auth()->id())->get();
+        return MpesaAccount::with('properties:id')->where('owner_user_id', auth()->id())->get()
+            ->map(function (MpesaAccount $a) {
+                $a->setAttribute('property_ids', $a->properties->pluck('id')->values());
+                return $a->makeHidden('properties');
+            });
+    }
+
+    /**
+     * Normalise the settings repeater (parallel arrays) into one row per account. Property IDs are
+     * kept only when they belong to this owner, so a tampered form can't link someone else's property.
+     *
+     * @return array<int, array{id:mixed, account_type:string, label:?string, applies_to_all:bool, property_ids:array<int,int>, status:mixed, paybill:?string, account_name:?string, till_number:?string, display:string}>
+     */
+    private function mpesaRowsFromRequest($request, int $ownerUserId): array
+    {
+        $in = $request->mpesaAccount ?? [];
+        if (! isset($in['account_type']) || ! is_array($in['account_type'])) {
+            return [];
+        }
+        $owned = \App\Models\Property::where('owner_user_id', $ownerUserId)->pluck('id')->map(fn ($id) => (int) $id)->all();
+
+        $rows = [];
+        foreach (array_values($in['account_type']) as $i => $accountType) {
+            $isPaybill = $accountType === 'PAYBILL';
+            $isTill    = $accountType === 'TILLNUMBER';
+            $label     = mb_substr(trim((string) ($in['label'][$i] ?? '')), 0, 40);
+            $specific  = ($in['use_for'][$i] ?? 'all') === 'specific';
+            $ids       = array_values(array_unique(array_intersect(
+                array_map('intval', array_filter(explode(',', (string) ($in['property_ids'][$i] ?? '')))),
+                $owned
+            )));
+
+            $row = [
+                'id'             => $in['id'][$i] ?? null,
+                'account_type'   => $accountType,
+                'label'          => $label !== '' ? $label : null,
+                'applies_to_all' => ! $specific,
+                'property_ids'   => $specific ? $ids : [],
+                'status'         => $in['status'][$i] ?? ACTIVE,
+                'paybill'        => $isPaybill ? ($in['paybill_number'][$i] ?? null) : null,
+                'account_name'   => $isPaybill ? ($in['account_name'][$i] ?? null) : null,
+                'till_number'    => $isTill ? ($in['till_number'][$i] ?? null) : null,
+            ];
+            $row['display'] = (new MpesaAccount($row))->payingToLabel();
+
+            if ($specific && empty($ids)) {
+                throw new Exception(__('Pick at least one property for :acc, or set it to All properties.', ['acc' => $row['display']]));
+            }
+            $rows[] = $row;
+        }
+        return $rows;
     }
 
     public function store($request)
@@ -118,46 +173,51 @@ class GatewayService
                 }
                 Bank::where('owner_user_id', $ownerUserId)->whereNotIn('id', $bankIds)->delete();
             }elseif ($gateway->slug == 'mpesa') {
-                $mpesaAccountIds = [];
-                if (isset($request->mpesaAccount['account_type']) && is_array($request->mpesaAccount['account_type'])) {
-                    for ($i = 0; $i < count($request->mpesaAccount['account_type']); $i++) {
-                        $accountType = $request->mpesaAccount['account_type'][$i];
-                        // Set default values for fields
-                        $paybill = null;
-                        $accountName = null;
-                        $tillNumber = null;
-                        // Check account type and set values accordingly
-                        if ($accountType === 'PAYBILL') {
-                            $paybill = $request->mpesaAccount['paybill_number'][$i];
-                            $accountName = $request->mpesaAccount['account_name'][$i];
-                        } else if ($accountType === 'TILLNUMBER') {
-                            $tillNumber = $request->mpesaAccount['till_number'][$i];
-                        }
-                        
-                        // Update or create MpesaAccount records
-                        $mpesaAccount = MpesaAccount::updateOrCreate(
-                            [
-                                'id' => $request->mpesaAccount['id'][$i],
-                                'owner_user_id' => $ownerUserId
-                            ],
-                            [
-                                'gateway_id' => $gateway->id,
-                                'owner_user_id' => $ownerUserId,
-                                'account_type' => $accountType,
-                                'status' => $request->mpesaAccount['status'][$i],
-                                'paybill' => $paybill,
-                                'account_name' => $accountName,
-                                'till_number' => $tillNumber,
-                            ]
-                        );
-                        
-                        // Store the IDs for later use
-                        array_push($mpesaAccountIds, $mpesaAccount->id);
-                    }
+                $rows = $this->mpesaRowsFromRequest($request, $ownerUserId);
+
+                // Keep checkout picker-free: no two ACTIVE accounts may serve the same property.
+                $ownedNames = \App\Models\Property::where('owner_user_id', $ownerUserId)->pluck('name', 'id')->all();
+                $activeRows = array_map(fn ($r) => [
+                    'all' => $r['applies_to_all'], 'property_ids' => $r['property_ids'], 'name' => $r['display'],
+                ], array_values(array_filter($rows, fn ($r) => (int) $r['status'] === ACTIVE)));
+                // Owners only: the admin's platform accounts (rent, marketplace, …) are picked by
+                // explicit settings keys, not by property, so several may be active at once.
+                $isOwner = (int) auth()->user()->role === USER_ROLE_OWNER;
+                if ($isOwner && $error = MpesaAccountResolver::overlapError($activeRows, $ownedNames)) {
+                    throw new Exception($error);
                 }
-                
-                // Delete removed MpesaAccount records
-                MpesaAccount::where('owner_user_id', $ownerUserId)->whereNotIn('id', $mpesaAccountIds)->delete();
+
+                $mpesaAccountIds = [];
+                foreach ($rows as $r) {
+                    $mpesaAccount = MpesaAccount::updateOrCreate(
+                        [
+                            'id' => $r['id'],
+                            'owner_user_id' => $ownerUserId
+                        ],
+                        [
+                            'gateway_id' => $gateway->id,
+                            'owner_user_id' => $ownerUserId,
+                            'account_type' => $r['account_type'],
+                            'label' => $r['label'],
+                            'applies_to_all' => $r['applies_to_all'],
+                            'status' => $r['status'],
+                            'paybill' => $r['paybill'],
+                            'account_name' => $r['account_name'],
+                            'till_number' => $r['till_number'],
+                        ]
+                    );
+                    $mpesaAccount->properties()->sync(
+                        $r['applies_to_all'] ? [] : array_fill_keys($r['property_ids'], ['owner_user_id' => $ownerUserId])
+                    );
+                    $mpesaAccountIds[] = $mpesaAccount->id;
+                }
+
+                // Delete removed MpesaAccount records (and their property links)
+                $removed = MpesaAccount::where('owner_user_id', $ownerUserId)->whereNotIn('id', $mpesaAccountIds)->pluck('id');
+                if ($removed->isNotEmpty()) {
+                    DB::table('mpesa_account_property')->whereIn('mpesa_account_id', $removed)->delete();
+                    MpesaAccount::whereIn('id', $removed)->delete();
+                }
             } else {
                 $gateway->url = $request->url;
                 $gateway->key = $request->key;
@@ -184,6 +244,13 @@ class GatewayService
 
                 DB::commit();
                 $message = $request->id ? __(UPDATED_SUCCESSFULLY) : __(CREATED_SUCCESSFULLY);
+                // Saved, but say so if a property is left with no account (tenants there can't pay by M-Pesa).
+                $uncovered = app(MpesaAccountResolver::class)->coverage($ownerUserId)['uncovered'];
+                if ($gateway->status == ACTIVE && $uncovered->isNotEmpty()) {
+                    $message .= ' ' . __('Note: no active M-Pesa account covers :list, so tenants there can\'t pay by M-Pesa.', [
+                        'list' => $uncovered->implode(', '),
+                    ]);
+                }
                 return $this->success([], $message);
             }
 
@@ -246,8 +313,24 @@ class GatewayService
             $accountName = $accountType === 'PAYBILL' ? ($data['account_name'] ?? null) : null;
             $tillNumber  = $accountType === 'TILLNUMBER' ? ($data['till_number'] ?? null) : null;
 
+            // The quick form makes an "All properties" account. If the owner ALREADY has a different
+            // active All-properties account, a second one would make checkout ambiguous — send them to
+            // Settings, where they can say which account serves which property.
+            $sameRowId = MpesaAccount::where('owner_user_id', $ownerUserId)->where('account_type', $accountType)->value('id');
+            $otherAll = MpesaAccount::where('owner_user_id', $ownerUserId)->where('status', ACTIVE)
+                ->where('applies_to_all', true)
+                ->when($sameRowId, fn ($q) => $q->where('id', '!=', $sameRowId))
+                ->first();
+            if ($otherAll) {
+                DB::rollBack();
+                return $this->error([], __('You already get paid to :acc for all properties. To add another account, open Settings → Gateway → M-Pesa and choose which properties it\'s for.', [
+                    'acc' => $otherAll->payingToLabel(),
+                ]));
+            }
+
             // Keyed on (owner, account_type) so re-running updates the same row instead of piling up
-            // duplicates; set ACTIVE so the checklist's "get paid" step ticks immediately.
+            // duplicates; set ACTIVE so the checklist's "get paid" step ticks immediately. A brand-new
+            // row is "All properties" (column default); an existing row keeps its scope.
             MpesaAccount::updateOrCreate(
                 ['owner_user_id' => $ownerUserId, 'account_type' => $accountType],
                 [

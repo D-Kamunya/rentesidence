@@ -43,7 +43,12 @@ class InvoiceController extends Controller
         $data['invoice'] = $this->invoiceService->getByIdCheckTenantAuthId($id);
         $data['gateways'] = $this->gatewayService->getActiveAllWithCurrencies(auth()->user()->owner_user_id);
         $data['banks'] = $this->gatewayService->getActiveBanks();
-        $data['mpesaAccounts'] = $this->gatewayService->getActiveMpesaAccounts();
+        // Only the account(s) serving this invoice's property; normally exactly one, which the app
+        // should use without asking (resolved_mpesa_account_id). Null = none, or legacy overlap.
+        $accounts = app(\App\Services\MpesaAccountResolver::class)->forInvoice($data['invoice']);
+        $data['mpesaAccounts'] = $accounts->map(fn ($a) => $a->setAttribute('paying_to', $a->payingToLabel())
+            ->makeHidden(['created_at', 'deleted_at', 'updated_at', 'owner_user_id', 'properties']))->values();
+        $data['resolved_mpesa_account_id'] = $accounts->count() === 1 ? $accounts->first()->id : null;
         return $this->success($data);
     }
 

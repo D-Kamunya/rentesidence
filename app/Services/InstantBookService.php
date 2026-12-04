@@ -100,7 +100,7 @@ class InstantBookService
      *
      * @return array{ok:bool, hint:string, platform:bool, account:?string}
      */
-    public function paymentRail(int $ownerId): array
+    public function paymentRail(int $ownerId, ?int $propertyId = null): array
     {
         try {
             // SAME source checkout uses to route the money (latest active package row — a lapsed plan
@@ -124,6 +124,19 @@ class InstantBookService
                 ->where('slug', 'mpesa')->where('status', ACTIVE)->exists();
             $active = $accounts->firstWhere('status', ACTIVE);
 
+            // Per property: the account checkout will actually use for it (MpesaAccountResolver —
+            // specific beats All properties). A property no active account covers can't take M-Pesa.
+            if ($gatewayOn && $active && $propertyId) {
+                $acc = app(MpesaAccountResolver::class)->resolve($ownerId, $propertyId);
+                if (! $acc) {
+                    $name = optional(Property::find($propertyId))->name ?: __('this property');
+                    return ['ok' => false, 'platform' => false, 'account' => null, 'saved' => true,
+                        'hint' => __('No active M-Pesa account covers :property. In Settings → Gateway → M-Pesa, set an account to All properties or add :property to one.', ['property' => $name])];
+                }
+                $label = $acc->payingToLabel();
+                return ['ok' => true, 'platform' => false, 'account' => $label,
+                    'hint' => __('Payments go straight to your M-Pesa: :acc.', ['acc' => $label])];
+            }
             if ($gatewayOn && $active) {
                 $label = self::accountLabel($active);
                 return ['ok' => true, 'platform' => false, 'account' => $label,
@@ -148,10 +161,7 @@ class InstantBookService
         if (! $a) {
             return '';
         }
-        if (strtoupper((string) $a->account_type) === 'PAYBILL') {
-            return trim(__('Paybill') . ' ' . $a->paybill . ($a->account_name ? ' · ' . __('Acc') . ' ' . $a->account_name : ''));
-        }
-        return trim(__('Till') . ' ' . $a->till_number);
+        return $a instanceof \App\Models\MpesaAccount ? $a->payingToLabel() : '';
     }
 
     /** @return array{template:bool, allowed:bool} */
@@ -176,6 +186,9 @@ class InstantBookService
         $property = Property::where('owner_user_id', $ownerId)->findOrFail($propertyId);
         if ($on && ! $this->readiness($ownerId)['ready']) {
             throw new \RuntimeException(__('Finish the required setup steps before turning on instant booking.'));
+        }
+        if ($on && ! ($rail = $this->paymentRail($ownerId, $propertyId))['ok']) {
+            throw new \RuntimeException($rail['hint']);
         }
         $property->instant_book = $on;
         $property->save();
@@ -210,6 +223,10 @@ class InstantBookService
             if (! $ready['ready']) {
                 $missing = collect($ready['checks'])->where('required', true)->where('ok', false)->pluck('label')->implode(', ');
                 return $this->manual(__('instant booking is paused — setup incomplete: :missing', ['missing' => $missing]));
+            }
+            $rail = $this->paymentRail($ownerId, (int) $property->id);
+            if (! $rail['ok']) {
+                return $this->manual($rail['hint']);
             }
             if ((float) $unit->general_rent <= 0) {
                 return $this->manual(__('this unit has no rent set'));

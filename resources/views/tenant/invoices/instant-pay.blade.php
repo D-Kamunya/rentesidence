@@ -270,6 +270,25 @@
 
                             <input type="hidden" name="invoice_id" value="{{ $invoice->id }}">
 
+                            {{-- Where the money goes: picked by the system from the invoice's property. A
+                                 choice only appears for an owner whose older settings overlap. --}}
+                            @if ($invoice->status != 1 && isset($mpesaAccounts) && $mpesaAccounts->count() === 1)
+                                <div class="mb-3">
+                                    <label class="form-label fw-bold">{{ __('Paying to') }}</label>
+                                    <div class="form-control form-control-lg bg-light">{{ $mpesaAccounts->first()->payingToLabel() }}</div>
+                                </div>
+                            @elseif ($invoice->status != 1 && isset($mpesaAccounts) && $mpesaAccounts->count() > 1)
+                                <div class="mb-3">
+                                    <label class="form-label fw-bold" for="mpesa_account_id">{{ __('Paying to') }}</label>
+                                    <select name="mpesa_account_id" id="mpesa_account_id" class="form-select form-select-lg" required>
+                                        <option value="">{{ __('Choose the account') }}</option>
+                                        @foreach ($mpesaAccounts as $acc)
+                                            <option value="{{ $acc->id }}">{{ $acc->payingToLabel() }}</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                            @endif
+
                             <div class="d-grid mt-4">
                                 @if ($invoice->status == 1)
                                     {{-- Paid: one-tap PDF download (easiest for everyone, works for a guest who paid
