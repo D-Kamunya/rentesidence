@@ -33,7 +33,11 @@
             $onFreeTerms = $freeTerms && $freeTerms['on'] && ! $freeTerms['over'];
             $freeCapText = $freeTerms && $freeTerms['cap'] ? __('up to :n units', ['n' => $freeTerms['cap']]) : __('no unit limit');
             $showSubscriptionAlert = isAddonInstalled('PROTYSAAS') && $state && $state !== 'active'
-                && ! ($state === 'none' && $onFreeTerms);
+                && ! ($state === 'none' && $onFreeTerms)
+                // On the dashboard a lapsed (grace/paused) owner already gets the full standing card —
+                // don't stack the same message twice. Every other page keeps the banner.
+                && ! (request()->routeIs('owner.dashboard')
+                    && in_array(optional((object) ($subscriptionState['standing'] ?? null))->state, ['grace', 'paused'], true));
         @endphp
 
         {{-- Mobile Alert Icon --}}

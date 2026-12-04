@@ -331,4 +331,15 @@ class OwnerStandingTest extends TestCase
         DB::table('tenants')->update(['general_rent' => 5000]);
         $this->assertSame('transaction', $this->svc()->valueGuide(self::OWNER)['cheaper']);
     }
+
+    public function test_the_advisor_stays_quiet_while_the_plan_is_lapsed(): void
+    {
+        $this->units(80);
+        $this->plan(now()->subDays(2)->toDateTimeString()); // grace
+        $this->assertSame([], app(\App\Services\OwnerAdvisor\OwnerAdvisorService::class)->suggestionsFor(self::OWNER));
+
+        $this->plan(now()->subDays(20)->toDateTimeString()); // a newer row, still lapsed → paused
+        DB::table('owner_packages')->where('end_date', '>', now()->subDays(3))->delete();
+        $this->assertSame([], app(\App\Services\OwnerAdvisor\OwnerAdvisorService::class)->suggestionsFor(self::OWNER));
+    }
 }
