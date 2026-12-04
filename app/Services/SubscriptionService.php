@@ -179,7 +179,8 @@ class SubscriptionService
             ->select('owner_packages.package_id', 'subscription_orders.duration_type', 'owner_packages.quantity')
             ->first();
 
-        if (! $p || ! $p->package_id) {
+        // A trial (or a plan no longer sold) has nothing to renew — the owner picks a plan instead.
+        if (! $p || ! $p->package_id || ! \App\Models\Package::isPurchasable(\App\Models\Package::find($p->package_id))) {
             return null;
         }
 

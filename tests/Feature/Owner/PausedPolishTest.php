@@ -98,4 +98,16 @@ class PausedPolishTest extends TestCase
         $this->assertSame('Billed for November 2026', InvoiceItem::descriptionOr(null, $manual));
         $this->assertSame('Billed charge', InvoiceItem::descriptionOr('', null));
     }
+
+    public function test_only_active_paid_subscription_tiers_can_be_bought(): void
+    {
+        $pkg = fn (array $a) => new \App\Models\Package($a + ['status' => ACTIVE, 'is_trail' => 0, 'pricing_model' => 'subscription', 'monthly_price' => 4000, 'yearly_price' => 40000]);
+
+        $this->assertTrue(\App\Models\Package::isPurchasable($pkg([])));
+        $this->assertFalse(\App\Models\Package::isPurchasable($pkg(['is_trail' => ACTIVE, 'monthly_price' => 0, 'yearly_price' => 0])), 'trial');
+        $this->assertFalse(\App\Models\Package::isPurchasable($pkg(['pricing_model' => 'free', 'monthly_price' => 0, 'yearly_price' => 0])), 'free');
+        $this->assertFalse(\App\Models\Package::isPurchasable($pkg(['pricing_model' => 'transaction'])), 'transaction');
+        $this->assertFalse(\App\Models\Package::isPurchasable($pkg(['status' => 0])), 'inactive');
+        $this->assertFalse(\App\Models\Package::isPurchasable(null));
+    }
 }

@@ -21,6 +21,9 @@
             // else the choose-plan modal; none → choose-plan.
             $renew = $subscriptionState['renew'] ?? null;
             $directRenewUrl = $renew ? route('owner.subscription.index', ['id' => $renew['package_id'], 'duration_type' => $renew['duration_type'], 'quantity' => $renew['quantity']]) : null;
+            // A free TRIAL that ended has nothing to renew ($renew is null for it) — say so, and offer plans.
+            $endedTrial = $state === 'expired'
+                && (int) (\App\Models\OwnerPackage::where('user_id', auth()->id())->latest('id')->value('is_trail') ?? 0) === ACTIVE;
             $bannerActionUrl = match (true) {
                 in_array($state, ['infra_due', 'restricted']) => route('owner.subscription.index'),
                 in_array($state, ['expired', 'expiring']) && $directRenewUrl => $directRenewUrl,
@@ -119,6 +122,8 @@
                                     @elseif($lapse && $lapse['state'] === 'grace')
                                         <span class="subscription-banner__title">{{ __('Plan ended — renew within :d day(s)', ['d' => $lapse['days_left']]) }}</span>
                                         <span class="subscription-banner__subtitle">{{ __('Everything runs until :date, then your account pauses until you renew or switch plan.', ['date' => optional($lapse['grace_ends_at'])->format('j M')]) }}</span>
+                                    @elseif($endedTrial)
+                                    <span class="subscription-banner__title">{{ __('Your free trial has ended') }}</span>
                                     @else
                                     <span class="subscription-banner__title">{{ __('Subscription Expired') }}</span>
                                     @endif
@@ -126,6 +131,8 @@
                                         {{-- copy above --}}
                                     @elseif($freeTerms && $freeTerms['over'])
                                         <span class="subscription-banner__subtitle">{{ __('Renew to keep adding units (you have :u; Free covers :c).', ['u' => $freeTerms['units'], 'c' => $freeTerms['cap']]) }}</span>
+                                    @elseif($onFreeTerms && $endedTrial)
+                                        <span class="subscription-banner__subtitle">{{ __('You’re on Free terms (:cap). Choose a plan when you need more.', ['cap' => $freeCapText]) }}</span>
                                     @elseif($onFreeTerms)
                                         <span class="subscription-banner__subtitle">{{ __('You’re on Free terms for now (:cap). Renew to restore your plan’s rates and limits.', ['cap' => $freeCapText]) }}</span>
                                     @else
@@ -149,8 +156,10 @@
                             <a href="{{ $bannerActionUrl }}" class="subscription-banner__action">
                                 @if($state === 'none')
                                     {{ __('Choose Plan') }}
-                                @elseif($state === 'expired')
+                                @elseif(in_array($state, ['expired', 'expiring']) && $directRenewUrl)
                                     {{ __('Renew Now') }}
+                                @elseif($state === 'expired')
+                                    {{ __('See plans') }}
                                 @elseif($state === 'infra_due' || $state === 'restricted')
                                     {{ __('Pay Now') }}
                                 @else
@@ -160,7 +169,7 @@
                                     <path d="M5 12h14M13 6l6 6-6 6"/>
                                 </svg>
                             </a>
-                            @if(in_array($state, ['expired', 'expiring']))
+                            @if(in_array($state, ['expired', 'expiring']) && $directRenewUrl)
                                 <a href="{{ route('owner.subscription.index', ['current_plan' => 'no']) }}" class="subscription-banner__alt">{{ __('choose another plan') }}</a>
                             @endif
                         </div>
