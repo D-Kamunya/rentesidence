@@ -152,9 +152,10 @@
                              'value' => $cp($mpExpected),
                              'sub' => $mpProjected ? __('Projected from active leases') : __(':n :inv due this month', ['n' => $mpInvoices, 'inv' => Str::plural(__('invoice'), $mpInvoices)]),
                              'spark' => $spark($mpTrend['expected'])],
-                            ['key' => 'col', 'icon' => 'ri-checkbox-circle-fill', 'label' => __('Collected this month'),
+                            ['key' => 'col', 'icon' => 'ri-checkbox-circle-fill', 'label' => __('This month\'s rent paid'),
                              'value' => $cp($mpCollected),
                              'sub' => $mpExpected > 0 ? __(':p% of expected', ['p' => $mpPct]) : __('Nothing due yet'),
+                             'note' => __(':r received in :m', ['r' => $cp($mpReceived), 'm' => now()->format('F')]),
                              'spark' => $spark($mpTrend['collected'])],
                             ['key' => 'occ', 'icon' => 'ri-group-fill', 'label' => __('Occupancy'),
                              'value' => $dhOcc . '%',
@@ -181,6 +182,7 @@
                                             <div class="kpi__label">{{ $k['label'] }}</div>
                                             <div class="kpi__value">{{ $k['value'] }}</div>
                                             <div class="kpi__sub {{ $k['key'] === 'out' && $mpArrears > 0 ? 'is-warn' : '' }}">{{ $k['sub'] }}</div>
+                                            @if (!empty($k['note']))<div class="kpi__note" title="{{ __('Payments that came in this month, for any month\'s invoice') }}">{{ $k['note'] }}</div>@endif
                                         </div>
                                     </div>
                                     @if ($k['spark'])
@@ -503,13 +505,14 @@
                                             </svg>
                                             <div class="cp-ring__txt">
                                                 <strong>{{ $mpExpected > 0 && ! $mpProjected ? $mpPct . '%' : '—' }}</strong>
-                                                <span>{{ __('collected') }}</span>
+                                                <span>{{ __('paid') }}</span>
                                             </div>
                                         </div>
                                         <div class="cp-legend flex-grow-1">
-                                            <div><i class="dot dot--col"></i>{{ __('Collected') }}<b>{{ $cp($mpCollected) }}</b></div>
+                                            <div><i class="dot dot--col"></i>{{ __('Paid') }}<b>{{ $cp($mpCollected) }}</b></div>
                                             <div><i class="dot dot--out"></i>{{ __('Outstanding') }}<b>{{ $cp($mpOutstanding) }}</b></div>
                                             <div class="cp-legend__total">{{ $mpProjected ? __('Projected') : __('Expected') }}<b>{{ $cp($mpExpected) }}</b></div>
+                                            <div class="cp-legend__cash" title="{{ __('Payments that came in this month, for any month\'s invoice') }}"><i class="ri-wallet-3-line"></i>{{ __('Received in :m', ['m' => now()->format('F')]) }}<b>{{ $cp($mpReceived) }}</b></div>
                                         </div>
                                     </div>
                                     <div class="cp-status cp-status--{{ $stTone }}">
@@ -524,7 +527,7 @@
                         <div class="col-lg-5">
                             <div class="dash-card h-100">
                                 <div class="dash-card__head d-flex align-items-center justify-content-between">
-                                    <span>{{ __('Collected vs expected') }}</span>
+                                    <span>{{ __('Paid vs expected') }}</span>
                                     <span class="dash-card__meta">{{ __('This year') }}: <b style="color:#10294D;">{{ $cp($yearlyTotalAmount) }}</b></span>
                                 </div>
                                 <div class="dash-card__body" style="padding:.5rem 1rem 0;">
@@ -1310,6 +1313,7 @@
     .kpi__value { font-size: 22px; font-weight: 800; color: #0B1E3A; letter-spacing: -.01em; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .kpi__sub { font-size: 12px; font-weight: 600; color: var(--c); margin-top: 2px; }
     .kpi__sub.is-warn { color: #B91C1C; }
+    .kpi__note { font-size: 11.5px; font-weight: 500; color: #64748B; margin-top: 2px; }
     .kpi__spark { display: block; width: 100%; height: 38px; margin-top: 8px; }
     .kpi__line { fill: none; stroke: var(--c); stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; }
     .kpi__area { fill: var(--c2); opacity: .9; }
@@ -1331,6 +1335,9 @@
     .cp-legend > div { display: flex; align-items: center; gap: 8px; padding: 5px 0; }
     .cp-legend b { margin-left: auto; color: #0B1E3A; font-weight: 700; white-space: nowrap; }
     .cp-legend__total { border-top: 1px dashed #e2e8f0; margin-top: 4px; padding-top: 8px !important; font-weight: 700; color: #10294D !important; }
+    .cp-legend__cash { font-size: 12px; color: #64748B; }
+    .cp-legend__cash i { font-size: 13px; color: #185FA5; }
+    .cp-legend__cash b { font-weight: 600 !important; color: #334155 !important; }
     .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
     .dot--col { background: #185FA5; } .dot--out { background: #FDBA74; }
     .cp-status { display: flex; align-items: center; gap: 8px; margin-top: 14px; padding: 9px 12px; border-radius: 10px; font-size: 12.5px; font-weight: 600; }
@@ -1456,13 +1463,13 @@
     <script src="{{ asset('assets/libs/apexcharts/apexcharts.min.js') }}"></script>
     <script>
     (function () {
-        // Collected vs expected — last 6 months (due-date months).
+        // Paid vs expected — last 6 months (due-date months).
         var el = document.getElementById('perfChart');
         if (el && window.ApexCharts) {
             new ApexCharts(el, {
                 chart: { type: 'bar', height: 250, toolbar: { show: false }, fontFamily: 'inherit' },
                 series: [
-                    { name: @json(__('Collected')), data: MP_TREND.collected },
+                    { name: @json(__('Paid')), data: MP_TREND.collected },
                     { name: @json(__('Expected')),  data: MP_TREND.expected }
                 ],
                 colors: ['#185FA5', '#9CC7F0'],
