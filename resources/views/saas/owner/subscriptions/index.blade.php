@@ -337,6 +337,48 @@
     background: #f5d5cc;
 }
 
+/* ─── Billing card (structured) ──────────────────────── */
+.sb { margin-top: 20px; padding: 0; }
+.sb-head { display:flex; justify-content:space-between; align-items:flex-start; gap:16px; padding:22px 24px 18px; border-bottom:1px solid var(--gray-100); }
+.sb-eyebrow { font-size:11px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--gray-400); margin:0 0 4px; }
+.sb-title { font-size:17px; font-weight:700; color:var(--gray-900); margin:0; letter-spacing:-.01em; }
+.sb-sub { font-size:12.5px; color:var(--gray-500); margin:6px 0 0; max-width:60ch; line-height:1.55; }
+.sb-pill { font-size:11px; font-weight:600; padding:4px 10px; border-radius:99px; background:var(--gray-100); color:var(--gray-500); white-space:nowrap; }
+.sb-hero { display:flex; justify-content:space-between; align-items:center; gap:16px 24px; flex-wrap:wrap; padding:22px 24px; background:linear-gradient(135deg, #F2F8FE 0%, #FFFFFF 75%); border-bottom:1px solid var(--gray-100); }
+.sb-hero-label { font-size:12px; font-weight:500; color:var(--gray-500); margin:0 0 6px; }
+.sb-amount { font-size:32px; font-weight:800; letter-spacing:-.02em; color:var(--gray-900); line-height:1.05; font-variant-numeric:tabular-nums; }
+.sb-cur { font-size:14px; font-weight:700; color:var(--gray-500); margin-right:5px; vertical-align:6px; letter-spacing:0; }
+.sb-cents { font-size:.55em; font-weight:700; color:var(--gray-500); }
+.sb-per { font-size:13px; font-weight:500; color:var(--gray-500); margin-left:6px; letter-spacing:0; }
+.sb-hero-meta { font-size:12.5px; color:var(--gray-500); margin-top:8px; }
+.sb-hero-cta { display:flex; gap:8px; flex-wrap:wrap; }
+.sb-lines { padding:4px 24px 6px; }
+.sb-group { font-size:10.5px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--gray-400); margin:14px 0 0; }
+.sb-line { display:flex; align-items:center; gap:12px; padding:13px 0; border-bottom:1px dashed var(--gray-200); }
+.sb-line:last-child { border-bottom:0; }
+.sb-ico { width:34px; height:34px; border-radius:9px; background:var(--blue-light); color:var(--blue); display:flex; align-items:center; justify-content:center; flex:0 0 auto; }
+.sb-ico--mod { background:var(--green-light); color:var(--green-dark); }
+.sb-line-text { flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; }
+.sb-line-text b { font-size:13.5px; font-weight:600; color:var(--gray-800); }
+.sb-line-text small { font-size:12px; color:var(--gray-500); }
+.sb-line-amt { font-size:14px; font-weight:600; color:var(--gray-900); font-variant-numeric:tabular-nums; white-space:nowrap; }
+.sb-line-amt .sb-cur { font-size:11px; vertical-align:1px; margin-right:3px; }
+.sb-total { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:14px 24px; background:var(--gray-50); border-top:1px solid var(--gray-100); }
+.sb-total span { font-size:13.5px; font-weight:600; color:var(--gray-700); }
+.sb-total b { font-size:17px; font-weight:800; color:var(--gray-900); font-variant-numeric:tabular-nums; }
+.sb-total b .sb-cur { font-size:11px; vertical-align:2px; }
+.sb-note { display:flex; gap:8px; align-items:flex-start; font-size:12px; color:var(--gray-500); line-height:1.55; margin:0; padding:12px 24px 18px; background:var(--gray-50); border-top:1px solid var(--gray-100); }
+.sb-total + .sb-note { border-top:0; padding-top:0; }
+.sb-note svg { flex:0 0 auto; margin-top:2px; color:var(--gray-400); }
+.sb-note a { color:var(--blue); font-weight:600; }
+.sb-infra { margin:16px 24px 20px; }
+@media (max-width: 576px) {
+    .sb-head, .sb-hero, .sb-lines, .sb-total, .sb-note { padding-left:16px; padding-right:16px; }
+    .sb-infra { margin-left:16px; margin-right:16px; }
+    .sb-amount { font-size:26px; }
+    .sb-hero-cta { width:100%; }
+}
+
 /* ─── What a lapsed plan falls back to ────────────── */
 .sub-freeterms {
     margin: 14px 0 0;
@@ -581,9 +623,11 @@
                                     @elseif ($userPlan->package_type == PACKAGE_TYPE_UNIT)
                                         @php
                                             $used = getExistingUnit(auth()->id()); $max = $userPlan->max_unit; $unitLabel = __('Units');
-                                            // Once the plan has ended the limit that applies is the Free cap — show that,
-                                            // so a paused owner sees WHY (e.g. 31 / 20).
-                                            if ($ftCard && $ftCard['on'] && $ftCard['cap'] && $ftCard['cap'] !== PHP_INT_MAX) { $max = $ftCard['cap']; $unitLabel = __('Units (Free limit)'); }
+                                            // Which limit applies after the plan ended: during GRACE the lapsed plan still runs
+                                            // (its own limit, e.g. 100); once PAUSED or on Free terms it's the Free cap — so a
+                                            // paused owner sees why (e.g. 31 / 30).
+                                            $inGrace = app(\App\Services\OwnerStandingService::class)->state((int) auth()->id()) === \App\Services\OwnerStandingService::GRACE;
+                                            if (! $inGrace && $ftCard && $ftCard['on'] && $ftCard['cap'] && $ftCard['cap'] !== PHP_INT_MAX) { $max = $ftCard['cap']; $unitLabel = __('Units (Free limit)'); }
                                             $pct = (! $unlim($max) && $max > 0) ? min(100, round($used/$max*100)) : 0;
                                         @endphp
                                         @if ($unlim($max))
@@ -826,88 +870,133 @@
                         @endphp
                         @php $billingIdle = ! $isTx && $planExpired; @endphp
                         @unless (! $isTx && $planIsTrial)
-                        <div class="sub-card" style="margin-top:20px;padding:20px;">
-                            <div style="display:flex;justify-content:space-between;align-items:center;">
-                                <h3 style="font-size:15px;font-weight:600;color:#111827;margin:0;">{{ $isTx ? __('Billing') : ($billingIdle ? __('If you renew') : __('Monthly billing')) }}</h3>
+                        @php
+                            // Shared numbers for the billing card.
+                            $planYearly  = $userPlan->duration_type != PACKAGE_DURATION_TYPE_MONTHLY;
+                            // A yearly plan's price is for 12 months; this card is a MONTHLY picture.
+                            $planMonthly = $planYearly ? round($packageAmount / 12, 2) : $packageAmount;
+                            $sbTotal     = $planMonthly + (float) $moduleCosts['total'];
+                            $sbRenewUrl  = ($billingIdle && $canOfferRenew)
+                                ? route('owner.subscription.index', ['id' => $userPlan->package_id, 'duration_type' => $userPlan->duration_type ?? 1, 'quantity' => $userPlan->quantity ?? 1])
+                                : null;
+                            // Icon by module type (water / gas / lock; a chip for anything else).
+                            $sbModIcon = function ($name) {
+                                $n = strtolower((string) $name);
+                                $path = str_contains($n, 'gas') ? '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.07-2.14-.22-4.05 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.15.43-2.29 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>'
+                                    : (str_contains($n, 'lock') ? '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'
+                                    : (str_contains($n, 'water') ? '<path d="M12 2.7c3.5 4 6 7.4 6 10.3a6 6 0 0 1-12 0c0-2.9 2.5-6.3 6-10.3z"/>'
+                                    : '<rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 1v4M15 1v4M9 19v4M15 19v4M1 9h4M1 15h4M19 9h4M19 15h4"/>'));
+                                return '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' . $path . '</svg>';
+                            };
+                            $sbMoney = function ($n) {
+                                [$w, $c] = explode('.', number_format((float) $n, 2));
+                                return '<span class="sb-cur">KES</span>' . e($w) . '<span class="sb-cents">.' . e($c) . '</span>';
+                            };
+                        @endphp
+                        <div class="sub-card sb">
+                            {{-- Head --}}
+                            <div class="sb-head">
+                                <div>
+                                    <p class="sb-eyebrow">{{ $isTx ? __('Transaction pricing') : ($billingIdle ? __('Renewal') : __('Billing')) }}</p>
+                                    <h3 class="sb-title">{{ $isTx ? __('How you’re billed') : ($billingIdle ? __('If you renew') : __('Monthly billing')) }}</h3>
+                                    <p class="sb-sub">
+                                        @if ($isTx)
+                                            {{ __('No fixed subscription — Centresidence takes a small fee from each rent payment you collect.') }}
+                                        @elseif ($billingIdle)
+                                            {{ __('Your plan has ended, so nothing is being billed. This is what renewing it costs each month.') }}
+                                        @else
+                                            {{ __('Your plan plus any smart modules deployed on your properties.') }}
+                                        @endif
+                                    </p>
+                                </div>
                                 @if ($st && isset($stMap[$st]))
-                                    <span style="font-size:11px;font-weight:600;padding:3px 10px;border-radius:99px;background:{{ $stMap[$st][1] }};color:{{ $stMap[$st][2] }};">{{ __($stMap[$st][0]) }}</span>
+                                    <span class="sb-pill" style="background:{{ $stMap[$st][1] }};color:{{ $stMap[$st][2] }};">{{ __($stMap[$st][0]) }}</span>
                                 @else
-                                    <span style="font-size:11px;color:#6b7280;">{{ now()->format('F Y') }}</span>
+                                    <span class="sb-pill">{{ now()->translatedFormat('F Y') }}</span>
                                 @endif
                             </div>
 
                             @if ($isTx)
-                                {{-- Transaction pricing: no monthly subscription; fee per rent payment; infra recovered from rent. --}}
-                                <p style="font-size:12px;color:#6b7280;margin:6px 0 14px;">{{ __('You\'re on transaction pricing — Centresidence takes a small fee from each rent payment, with no fixed monthly subscription.') }}</p>
-
-                                <div style="display:flex;justify-content:space-between;font-size:13.5px;color:#374151;padding:8px 0;border-bottom:0.5px solid #f3f4f6;">
-                                    <span>{{ __('Transaction fee') }} <span style="color:#9ca3af;">· {{ __('per rent payment') }}</span></span>
-                                    <b style="color:#111827;">{{ $rate }}%</b>
+                                {{-- Summary --}}
+                                <div class="sb-hero">
+                                    <div>
+                                        <p class="sb-hero-label">{{ __('Platform fee') }}</p>
+                                        <div class="sb-amount">{{ $rate }}%<span class="sb-per">{{ __('of each rent payment') }}</span></div>
+                                        <div class="sb-hero-meta">{{ __('Rent is collected into your Centresidence wallet; you withdraw it.') }}</div>
+                                    </div>
                                 </div>
-
-                                @if ($moduleCosts['has_modules'])
-                                    <div style="padding:10px 0;border-bottom:0.5px solid #f3f4f6;">
-                                        <div style="font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:#9ca3af;margin-bottom:8px;">{{ __('Infrastructure costs · recovered from rent') }}</div>
+                                {{-- Breakdown --}}
+                                <div class="sb-lines">
+                                    <div class="sb-line">
+                                        <span class="sb-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="5" x2="5" y2="19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/></svg></span>
+                                        <div class="sb-line-text"><b>{{ __('Transaction fee') }}</b><small>{{ __('Per rent payment collected') }}</small></div>
+                                        <span class="sb-line-amt">{{ $rate }}%</span>
+                                    </div>
+                                    @if ($moduleCosts['has_modules'])
+                                        <p class="sb-group">{{ __('Infrastructure · recovered from rent') }}</p>
                                         @foreach ($moduleCosts['lines'] as $line)
-                                            <div style="display:flex;justify-content:space-between;font-size:12.5px;color:#6b7280;padding:4px 0;">
-                                                <span>{{ $line['module_name'] }} · {{ ucwords(str_replace('_', ' ', $line['component_name'])) }} <span style="color:#cbd5e1;">(× {{ $line['device_count'] }})</span></span>
-                                                <span>KES {{ number_format((float) $line['subtotal'], 2) }}</span>
+                                            <div class="sb-line">
+                                                <span class="sb-ico sb-ico--mod">{!! $sbModIcon($line['module_name']) !!}</span>
+                                                <div class="sb-line-text"><b>{{ $line['module_name'] }}</b><small>{{ ucwords(str_replace('_', ' ', $line['component_name'])) }} · × {{ $line['device_count'] }}</small></div>
+                                                <span class="sb-line-amt">{!! $sbMoney($line['subtotal']) !!}</span>
                                             </div>
                                         @endforeach
-                                        <div style="display:flex;justify-content:space-between;font-size:13px;color:#374151;padding-top:8px;font-weight:500;">
-                                            <span>{{ __('Recovered from rent / month') }}</span>
-                                            <b style="color:#111827;">KES {{ number_format((float) $moduleCosts['total'], 2) }}</b>
-                                        </div>
-                                    </div>
-                                    <p style="font-size:11px;color:#9ca3af;margin:8px 0 0;">{{ __('These infrastructure costs are deducted from your rent within your deduction cap — not billed as a monthly fee.') }} <a href="{{ route('owner.financing.deductions') }}" style="color:#1d4ed8;font-weight:500;">{{ __('See Rent & deductions') }}</a></p>
+                                    @endif
+                                </div>
+                                @if ($moduleCosts['has_modules'])
+                                    <div class="sb-total"><span>{{ __('Recovered from rent / month') }}</span><b>{!! $sbMoney($moduleCosts['total']) !!}</b></div>
+                                    <p class="sb-note"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg><span>{{ __('Deducted from your rent within your deduction cap — never billed as a separate monthly fee.') }} <a href="{{ route('owner.financing.deductions') }}">{{ __('See Rent & deductions') }}</a></span></p>
                                 @else
-                                    <p style="font-size:11px;color:#9ca3af;margin:10px 0 0;">{{ __('No smart modules deployed yet. When you add them, their infrastructure cost is recovered from rent — shown here and on Rent & deductions.') }}</p>
+                                    <p class="sb-note"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg><span>{{ __('No smart modules deployed yet. When you add them, their infrastructure cost is recovered from rent — shown here and on Rent & deductions.') }}</span></p>
                                 @endif
                             @else
-                                {{-- Subscription pricing: plan + subscription-billed module costs = monthly total. --}}
-                                <p style="font-size:12px;color:#6b7280;margin:6px 0 14px;">{{ $billingIdle ? __('Your plan has ended, so nothing is being billed. This is what renewing it would cost each month — your plan plus any smart modules deployed on your properties.') : __('What makes up your monthly total — your plan plus any smart modules deployed on your properties.') }}</p>
-
-                                @php
-                                    // A yearly plan's price is for 12 months: this card is a MONTHLY picture, so use the
-                                    // monthly equivalent (it used to add the whole year's price as one month).
-                                    $planYearly = $userPlan->duration_type != PACKAGE_DURATION_TYPE_MONTHLY;
-                                    $planMonthly = $planYearly ? round($packageAmount / 12, 2) : $packageAmount;
-                                @endphp
-                                <div style="display:flex;justify-content:space-between;font-size:13.5px;color:#374151;padding:8px 0;border-bottom:0.5px solid #f3f4f6;">
-                                    <span>{{ __('Subscription plan') }} <span style="color:#9ca3af;">· {{ $userPlan->name }}@if ($planYearly) · {{ __('KES :y billed yearly', ['y' => number_format($packageAmount, 2)]) }}@endif</span></span>
-                                    <b style="color:#111827;">KES {{ number_format($planMonthly, 2) }}</b>
-                                </div>
-
-                                @if ($moduleCosts['has_modules'])
-                                    <div style="padding:10px 0;border-bottom:0.5px solid #f3f4f6;">
-                                        <div style="font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:#9ca3af;margin-bottom:8px;">{{ __('Smart module costs') }}</div>
-                                        @foreach ($moduleCosts['lines'] as $line)
-                                            <div style="display:flex;justify-content:space-between;font-size:12.5px;color:#6b7280;padding:4px 0;">
-                                                <span>{{ $line['module_name'] }} · {{ ucwords(str_replace('_', ' ', $line['component_name'])) }} <span style="color:#cbd5e1;">(× {{ $line['device_count'] }})</span></span>
-                                                <span>KES {{ number_format((float) $line['subtotal'], 2) }}</span>
-                                            </div>
-                                        @endforeach
-                                        <div style="display:flex;justify-content:space-between;font-size:13px;color:#374151;padding-top:8px;font-weight:500;">
-                                            <span>{{ __('Modules subtotal') }}</span>
-                                            <b style="color:#111827;">KES {{ number_format((float) $moduleCosts['total'], 2) }}</b>
+                                {{-- Summary: the monthly figure, with the way back when the plan has ended --}}
+                                <div class="sb-hero">
+                                    <div>
+                                        <p class="sb-hero-label">{{ $billingIdle ? __('Monthly total if you renew') : __('Estimated monthly total') }}</p>
+                                        <div class="sb-amount">{!! $sbMoney($sbTotal) !!}<span class="sb-per">/ {{ __('month') }}</span></div>
+                                        <div class="sb-hero-meta">
+                                            {{ $userPlan->name }} ·
+                                            {{ $planYearly ? __('KES :y billed yearly', ['y' => number_format($packageAmount, 2)]) : __('billed monthly') }}
                                         </div>
                                     </div>
-                                @endif
-
-                                <div style="display:flex;justify-content:space-between;align-items:baseline;font-weight:700;color:#111827;padding:14px 0 4px;">
-                                    <span style="font-size:15px;">{{ $billingIdle ? __('Monthly total if you renew') : __('Estimated monthly total') }}</span>
-                                    <span style="font-size:19px;">KES {{ number_format($planMonthly + (float) $moduleCosts['total'], 2) }}</span>
+                                    @if ($sbRenewUrl)
+                                        <div class="sb-hero-cta">
+                                            <a href="{{ $sbRenewUrl }}" class="sub-btn sub-btn--primary" style="text-decoration:none;">{{ __('Renew this plan') }}</a>
+                                            <a href="{{ route('owner.subscription.index', ['current_plan' => 'no']) }}" class="sub-btn sub-btn--ghost" style="text-decoration:none;">{{ __('Compare plans') }}</a>
+                                        </div>
+                                    @endif
                                 </div>
-                                @if ($moduleCosts['has_modules'])
-                                    <p style="font-size:11px;color:#9ca3af;margin:6px 0 0;">{{ __('A projection of your current setup’s monthly cost — it updates with the number of active devices. It is not a charge; your issued bills are shown below.') }}</p>
-                                @else
-                                    <p style="font-size:11px;color:#9ca3af;margin:6px 0 0;">{{ __('Deploy smart modules (water, gas, locks) to earn more from your units — any subscription-billed module costs will appear here.') }}</p>
-                                @endif
+                                {{-- Breakdown --}}
+                                <div class="sb-lines">
+                                    <div class="sb-line">
+                                        <span class="sb-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18M5 21V8l7-5 7 5v13"/><path d="M9 21v-6h6v6"/></svg></span>
+                                        <div class="sb-line-text"><b>{{ __('Subscription plan') }}</b><small>{{ $userPlan->name }} · {{ $planYearly ? __('yearly, shown per month') : __('monthly') }}</small></div>
+                                        <span class="sb-line-amt">{!! $sbMoney($planMonthly) !!}</span>
+                                    </div>
+                                    @if ($moduleCosts['has_modules'])
+                                        <p class="sb-group">{{ __('Smart modules') }}</p>
+                                        @foreach ($moduleCosts['lines'] as $line)
+                                            <div class="sb-line">
+                                                <span class="sb-ico sb-ico--mod">{!! $sbModIcon($line['module_name']) !!}</span>
+                                                <div class="sb-line-text"><b>{{ $line['module_name'] }}</b><small>{{ ucwords(str_replace('_', ' ', $line['component_name'])) }} · × {{ $line['device_count'] }}</small></div>
+                                                <span class="sb-line-amt">{!! $sbMoney($line['subtotal']) !!}</span>
+                                            </div>
+                                        @endforeach
+                                    @endif
+                                </div>
+                                <p class="sb-note"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg><span>
+                                    @if ($moduleCosts['has_modules'])
+                                        {{ __('A projection of your current setup’s monthly cost — it moves with the number of active devices. It isn’t a charge; issued bills appear below.') }}
+                                    @else
+                                        {{ __('Deploy smart modules (water, gas, locks) to earn more from your units — any subscription-billed module costs will appear here.') }}
+                                    @endif
+                                </span></p>
 
                                 {{-- Outstanding module-infrastructure bill — payable now via M-Pesa. --}}
                                 @if (($infraOutstanding ?? 0) > 0)
                                     @php $ovd = ($moduleInvoiceStatus ?? null) === 'overdue'; $cnt = (int) ($infraOutstandingCount ?? 0); @endphp
-                                    <div style="margin-top:16px;padding:14px;border:0.5px solid {{ $ovd ? '#F5C4B3' : '#FAD9A0' }};background:{{ $ovd ? '#FCEBEB' : '#FEF9EE' }};border-radius:10px;">
+                                    <div class="sb-infra" style="padding:14px;border:0.5px solid {{ $ovd ? '#F5C4B3' : '#FAD9A0' }};background:{{ $ovd ? '#FCEBEB' : '#FEF9EE' }};border-radius:10px;">
                                         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
                                             <div style="min-width:0;">
                                                 <div style="font-size:13px;font-weight:600;color:{{ $ovd ? '#A32D2D' : '#854F0B' }};">
