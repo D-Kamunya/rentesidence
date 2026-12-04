@@ -77,6 +77,9 @@ class ProductController extends Controller
 
     public function create(SubscriptionService $subscriptionService)
     {
+        if ($blocked = $this->sellingBlockedMessage()) {
+            return redirect()->route('owner.products.index')->with('error', $blocked);
+        }
         $currentPlan     = $subscriptionService->getCurrentPlan();
         $packageMarkup   = $currentPlan?->commission_markup   ?? (defaultFreePackage()?->commission_markup ?? 3.0); // lapsed → Free rate, as CommissionService charges
         $packageDiscount = $currentPlan?->commission_discount ?? 0.0;
@@ -127,6 +130,9 @@ class ProductController extends Controller
     public function edit(Product $product, SubscriptionService $subscriptionService)
     {
         $this->authorizeOwner($product);
+        if ($blocked = $this->sellingBlockedMessage()) {
+            return redirect()->route('owner.products.index')->with('error', $blocked);
+        }
 
         $currentPlan     = $subscriptionService->getCurrentPlan();
         $packageMarkup   = $currentPlan?->commission_markup   ?? (defaultFreePackage()?->commission_markup ?? 3.0); // lapsed → Free rate, as CommissionService charges
@@ -265,12 +271,13 @@ class ProductController extends Controller
         return view('tenant.products.order.receipt', compact('order'));
     }
 
-    /** Why this owner can't list or edit products right now (admin suspension), or null. */
+    /** Why this owner can't list or edit products right now (suspended or paused), or null. */
     private function sellingBlockedMessage(): ?string
     {
-        if (app(\App\Services\OwnerStandingService::class)->marketplaceBlock((int) Auth::id()) === 'suspended') {
-            return __('Your marketplace is suspended, so products can\'t be added or changed. See the reason on your Marketplace page; to appeal, open a support ticket.');
-        }
-        return null;
+        return match (app(\App\Services\OwnerStandingService::class)->marketplaceBlock((int) Auth::id())) {
+            'suspended' => __('Your marketplace is suspended, so products can\'t be added or changed. See the reason on your Marketplace page; to appeal, open a support ticket.'),
+            'paused'    => __('Your marketplace is paused because your plan wasn\'t renewed. Renew or switch plan to add or change products.'),
+            default     => null,
+        };
     }
 }

@@ -65,6 +65,9 @@ class GatewayService
             $data['mpesaProperties'] = \App\Models\Property::where('owner_user_id', auth()->id())
                 ->orderBy('name')->get(['id', 'name']);
             $data['mpesaCoverage'] = app(MpesaAccountResolver::class)->coverage((int) auth()->id());
+            // Owners' labels are shown to tenants on "Paying to"; the admin's platform accounts are
+            // picked by the separate rent / marketplace / SMS account settings, so the label is internal.
+            $data['mpesaLabelForTenants'] = (int) auth()->user()->role === USER_ROLE_OWNER;
             // Self-heal: guarantee the locked KES = 1.00 row exists so the shilling-only gateway
             // always carries its fixed rate (covers owners who activated M-Pesa before the lock).
             GatewayCurrency::firstOrCreate(
