@@ -219,8 +219,12 @@ $("#payBtn").on("click", function () {
 
     if (gateway === "mpesa") {
         var mpesaAccount = $("#mpesa_account_id").val();
-        if (mpesaAccount === "") {
-            toastr.error("Select Mpesa Account");
+        if (!$("#mpesa_account_id option").filter(function () { return this.value !== ""; }).length) {
+            toastr.error("M-Pesa isn't set up for this property yet. Please contact your landlord.");
+            return;
+        }
+        if (!mpesaAccount) {
+            toastr.error("Choose the account you're paying to");
             return;
         }
         showMpesaPreloader();

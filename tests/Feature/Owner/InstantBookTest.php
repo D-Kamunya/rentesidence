@@ -89,6 +89,8 @@ class InstantBookTest extends TestCase
             ['key' => 'payment', 'label' => 'A way to receive the move-in payment', 'ok' => $ready, 'required' => true],
         ]]);
         $m->shouldReceive('agreementsCanSend')->andReturn($agreements);
+        // Per-property M-Pesa coverage (MpesaAccountUseForTest covers the real lookup).
+        $m->shouldReceive('paymentRail')->andReturn(['ok' => true, 'platform' => false, 'account' => 'Till 5203988', 'hint' => '']);
         return $m;
     }
 

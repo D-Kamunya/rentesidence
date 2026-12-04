@@ -220,7 +220,9 @@ class InvoiceController extends Controller
         $data['invoice']                = $this->invoiceService->getByIdCheckTenantAuthId($id);
         $data['gateways']               = $this->gatewayService->getActiveAll(auth()->user()->owner_user_id);
         $data['banks']                  = $this->gatewayService->getActiveBanks();
-        $data['mpesaAccounts']          = $this->gatewayService->getActiveMpesaAccounts();
+        // Only the account(s) that serve THIS invoice's property (MpesaAccountResolver) — normally
+        // exactly one, so the tenant sees "Paying to" and never chooses.
+        $data['mpesaAccounts']          = app(\App\Services\MpesaAccountResolver::class)->forInvoice($data['invoice']);
     
         // ── Transaction model check ──────────────────────────────────────────────
         // Determines whether the owner is on transaction pricing.
@@ -311,6 +313,12 @@ class InvoiceController extends Controller
         // A closed/released tenancy has no active landlord to receive payment — kill the link.
         abort_if(optional($invoice->tenant)->status == TENANT_STATUS_CLOSE, 410, __('This payment link is no longer active — the tenancy has ended.'));
 
-        return view('tenant.invoices.instant-pay', compact('invoice'));
+        // "Paying to": the owner's account that serves this property. Transaction-plan rent goes to the
+        // platform account, so nothing is shown there. More than one only for legacy overlap → picker.
+        $mpesaAccounts = app(\App\Centresidence\Services\PaymentModeService::class)->currentMode((int) $invoice->owner_user_id) === 'transaction'
+            ? collect()
+            : app(\App\Services\MpesaAccountResolver::class)->forInvoice($invoice);
+
+        return view('tenant.invoices.instant-pay', compact('invoice', 'mpesaAccounts'));
     }
 }

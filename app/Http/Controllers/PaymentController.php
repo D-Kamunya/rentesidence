@@ -183,18 +183,20 @@ class PaymentController extends Controller
                     ->with('success', __('Mpesa Transaction Code Submitted Successfully! Wait for approval'));
             }
 
-            // STK push to owner's own M-Pesa account
+            // STK push to owner's own M-Pesa account — the one that serves THIS invoice's property
+            // (MpesaAccountResolver). A posted mpesa_account_id only counts when it's a valid candidate,
+            // so a tampered form can't push to an inactive account or another property's account.
+            $mpesaAccount = app(\App\Services\MpesaAccountResolver::class)
+                ->resolveForInvoice($invoice, $request->filled('mpesa_account_id') ? (int) $request->mpesa_account_id : null);
+            if (is_null($mpesaAccount) || (int) $mpesaAccount->gateway_id !== (int) $gateway->id) {
+                return response()->json([
+                    'success' => false,
+                    'error'   => __('M-Pesa isn\'t set up for this property yet. Please contact your landlord.'),
+                ]);
+            }
+
             DB::beginTransaction();
             try {
-                $mpesaAccount = MpesaAccount::where([
-                    'gateway_id' => $gateway->id,
-                    'id'         => $request->mpesa_account_id,
-                ])->first();
-
-                if (is_null($mpesaAccount)) {
-                    throw new Exception('Mpesa Account not found');
-                }
-
                 $paymentData['mpesaAccount'] = $mpesaAccount;
                 $order                       = $this->placeOrder($invoice, $gateway, $gatewayCurrency);
                 
@@ -344,11 +346,14 @@ class PaymentController extends Controller
                 ], 422);
             }
 
-            $mpesaAccount = MpesaAccount::where(['gateway_id' => $gateway->id])->first();
-            if (is_null($mpesaAccount)) {
+            // Was `first()` on the gateway with no status check — it could push to a switched-off
+            // account. Now: the ACTIVE account that serves this invoice's property.
+            $mpesaAccount = app(\App\Services\MpesaAccountResolver::class)
+                ->resolveForInvoice($invoice, $request->filled('mpesa_account_id') ? (int) $request->mpesa_account_id : null);
+            if (is_null($mpesaAccount) || (int) $mpesaAccount->gateway_id !== (int) $gateway->id) {
                 return response()->json([
                     'success' => false,
-                    'error'   => 'Mpesa Account not found',
+                    'error'   => __('M-Pesa payment is currently unavailable. Please contact your landlord.'),
                 ], 422);
             }
             $paymentData['mpesaAccount'] = $mpesaAccount;

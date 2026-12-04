@@ -37,6 +37,27 @@ class BlogContentSeeder extends Seeder
         $this->seedBatch('blog_content_batch_v3', $this->batch3($catId), $authorId);
         $this->seedBatch('blog_content_batch_v4', $this->batch4($catId), $authorId);
         $this->seedBatch('blog_content_batch_v5', $this->batch5($catId), $authorId);
+        $this->seedBatch('blog_content_batch_v6', $this->batch6($catId), $authorId);
+    }
+
+    /** Release post — one M-Pesa account per property, picked automatically (2026-12-05). */
+    private function batch6(array $catId): array
+    {
+        return [
+            [
+                'category_id'      => $catId['rent-and-payments'],
+                'title'            => 'Different M-Pesa accounts for different properties — without confusing your tenants',
+                'excerpt'          => 'Many landlords keep a separate Paybill or Till for each building. Here is how rent can land in the right one every time, with the tenant never having to choose.',
+                'meta_description' => 'How Kenyan landlords with several properties can route rent to a different M-Pesa Paybill or Till per property, automatically — so tenants never pick the wrong account and every building\'s books stay clean.',
+                'meta_keywords'    => 'separate paybill per property, M-Pesa rent collection Kenya, landlord multiple paybills, till number rent, rent accounts per building, property bookkeeping Kenya',
+                'body'             =>
+                    "<p>Plenty of landlords run each building like its own small business: its own Paybill, its own books, sometimes its own partners. That works well until a tenant has to pick which number to pay into. One wrong choice and a month's rent sits in the wrong account, and someone spends an afternoon untangling it.</p>"
+                    . "<h3>The account follows the property</h3><p>Give each M-Pesa account a short label and say what it is for: all your properties, or specific ones. When a tenant opens an invoice, the system looks at which property the invoice belongs to and uses that property's account. The tenant simply sees where the money is going — \"Paying to: Paybill 400200 · Acc 77 (Riverside)\" — and confirms on their phone.</p>"
+                    . "<h3>A main account, with exceptions</h3><p>You do not have to set up every building. Keep one account for all properties, and give a separate account only to the buildings that need one. A property with its own account uses it; everything else falls back to your main account. If you switch a building's account off, its rent quietly goes back to the main one rather than stopping.</p>"
+                    . "<h3>No guessing, by design</h3><p>Each property can be served by only one active account, so there is never a choice for the tenant to get wrong. If a building ends up with no account at all, you are told straight away when you save, not when a tenant tries to pay.</p>"
+                    . "<h3>Why it matters</h3><p>Money landing in the right place is the foundation of everything that comes after it: clean per-property income, honest reports, and a payment record your tenants and partners can trust. <a href=\"/\">See how Centresidence handles rent</a>.</p>",
+            ],
+        ];
     }
 
     /** Release post — the monthly rental income (MRI) report (2026-12-03). Qualitative: no hardcoded rates. */
