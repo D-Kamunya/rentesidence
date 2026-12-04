@@ -26,6 +26,13 @@ class OwnerAdvisorService
     /** All currently-visible suggestions for an owner, highest priority first. */
     public function suggestionsFor(int $userId): array
     {
+        // A lapsed plan in grace or paused has ONE job: renew or switch plan (the standing card +
+        // banner say so). Any other nudge would be noise, and getCurrentPlan() returns nothing for
+        // a lapsed plan, so the rules would wrongly treat a paying owner as a Free one.
+        if (app(\App\Services\OwnerStandingService::class)->state($userId) !== \App\Services\OwnerStandingService::ACTIVE) {
+            return [];
+        }
+
         $candidates = $this->rules($this->state($userId));
 
         // Drop anything the owner has dismissed and not yet un-snoozed.
@@ -297,10 +304,10 @@ class OwnerAdvisorService
             key: 'upgrade_for_usage',
             category: 'upgrade',
             priority: $hardHit ? 'high' : 'medium',
-            title: $hardHit ? __('You\'ve hit a free-plan limit') : __('You\'re paying more than you need to'),
+            title: $hardHit ? __('You\'ve hit a free-plan limit') : __('Your usage would cost less on a paid plan'),
             body: $hardHit
                 ? __('You\'re making real use of the platform. A paid plan unlocks :list — no monthly caps, no per-use fees.', ['list' => $list])
-                : __('On a paid plan you get :list. Upgrade and your usage is covered.', ['list' => $list]),
+                : __('On the Free plan you pay as you go. A paid plan includes :list, so the more you use, the more you save.', ['list' => $list]),
             ctaLabel: __('See plans'),
             ctaUrl: $this->url('owner.subscription.index', ['current_plan' => 'no']),
             meta: ['hits' => $hits]
