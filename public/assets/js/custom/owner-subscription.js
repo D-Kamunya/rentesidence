@@ -54,10 +54,14 @@ $(document).on("change", ".quantity", function () {
     }
 });
 
-var requestCurrentPlan = $("#requestCurrentPlan").val();
-if (requestCurrentPlan == "no") {
-    $("#chooseAPlan").trigger("click");
-}
+// ?current_plan=no (every "Renew or switch plan" / "choose another plan" link) opens the plans modal.
+// Wait for load: Bootstrap attaches $.fn.modal on DOMContentLoaded, and this script is parsed before
+// that — triggering immediately threw "selector.modal is not a function" and the page just reloaded.
+window.addEventListener("load", function () {
+    if ($("#requestCurrentPlan").val() == "no") {
+        $("#chooseAPlan").first().trigger("click");
+    }
+});
 
 $(document).on("change", "#monthly-yearly-button", function () {
     if ($(this).is(":checked") == true) {
