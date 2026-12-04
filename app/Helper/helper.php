@@ -1094,6 +1094,80 @@ if (!function_exists('effectiveOwnerPrintDetails')) {
     }
 }
 
+if (!function_exists('ownerInvoicePrefixClean')) {
+    /** A prefix as stored/used: letters and digits only, upper-case, at most 12. */
+    function ownerInvoicePrefixClean(string $prefix): string
+    {
+        return substr(preg_replace('/[^A-Z0-9]/', '', strtoupper(\Illuminate\Support\Str::ascii($prefix))), 0, 12);
+    }
+}
+
+if (!function_exists('ownerInvoicePrefixFromName')) {
+    /**
+     * A default prefix made from a business name: "Selman Heights" → SH, "ZM Apartments" → ZMA,
+     * "Sentar Properties Ltd" → SP, "Zack" → ZAC. Company suffixes and little words are skipped; a
+     * short all-caps word is kept whole (it's already an acronym). Falls back to INV.
+     */
+    function ownerInvoicePrefixFromName(?string $name): string
+    {
+        $skip = ['LTD', 'LIMITED', 'CO', 'COMPANY', 'INC', 'LLC', 'PLC', 'THE', 'AND', 'OF', 'GROUP'];
+        $words = array_values(array_filter(
+            preg_split('/[^A-Za-z0-9]+/', \Illuminate\Support\Str::ascii((string) $name)) ?: [],
+            fn ($w) => $w !== '' && ! in_array(strtoupper($w), $skip, true)
+        ));
+        if (! $words) {
+            return 'INV';
+        }
+        if (count($words) === 1) {
+            return ownerInvoicePrefixClean(substr($words[0], 0, 3)) ?: 'INV';
+        }
+        $out = '';
+        foreach (array_slice($words, 0, 4) as $w) {
+            $out .= (strlen($w) <= 4 && strtoupper($w) === $w && ! ctype_digit($w)) ? $w : $w[0];
+        }
+        $out = ownerInvoicePrefixClean($out);
+
+        return strlen($out) >= 2 ? substr($out, 0, 6) : 'INV';
+    }
+}
+
+if (!function_exists('ownerInvoicePrefix')) {
+    /**
+     * The prefix every NEW invoice of this owner is numbered with (PREFIX-00000123). The owner sets it
+     * once in Settings → Invoice Type; until they do, it's made from the business name on their
+     * invoices (Profile → Print Details), else their signed-up company, else their own name. Existing invoice numbers never change.
+     */
+    function ownerInvoicePrefix(int $ownerUserId): string
+    {
+        try {
+            $row = \Illuminate\Support\Facades\DB::table('owners')
+                ->join('users', 'users.id', '=', 'owners.user_id')
+                ->where('owners.user_id', $ownerUserId)
+                ->first(['owners.*', 'users.first_name', 'users.last_name']);
+        } catch (\Throwable $e) {
+            return 'INV'; // schema without these tables/columns (isolated tests)
+        }
+        if (! $row) {
+            return 'INV';
+        }
+        $own = ownerInvoicePrefixClean((string) ($row->invoice_prefix ?? ''));
+        if ($own !== '') {
+            return $own;
+        }
+        $company = '';
+        try { // the company they signed up under (affiliate lead → company), when there is one
+            $company = (string) \Illuminate\Support\Facades\DB::table('leads')
+                ->join('companies', 'companies.id', '=', 'leads.company_id')
+                ->where('leads.owner_id', $row->id)->orderByDesc('leads.id')->value('companies.company_name');
+        } catch (\Throwable $e) {
+        }
+        $name = trim((string) ($row->print_name ?? '')) ?: trim($company)
+            ?: trim(($row->first_name ?? '') . ' ' . ($row->last_name ?? ''));
+
+        return ownerInvoicePrefixFromName($name);
+    }
+}
+
 if (!function_exists('handleSubscriptionPaymentConfirmation')) {
     function handleSubscriptionPaymentConfirmation($order, $payerId, $gateway_slug, $paymentCheck = null)
     {
@@ -1875,17 +1949,12 @@ if (!function_exists('getExistingMaintainer')) {
     function getExistingMaintainers($userId = null)
     {
         $userId = is_null($userId) ? auth()->id() : $userId;
-        $ownerPackage = effectiveOwnerPackage($userId);
-
-        if (is_null($ownerPackage)) {
-            return 0;
-        } else {
-            $totalCount = User::query()
-                ->where('owner_user_id', $userId)
-                ->where('role', USER_ROLE_MAINTAINER)
-                ->count();
-            return $totalCount;
-        }
+        // What the owner HAS, plan or not — a lapsed plan's usage must still read true (was 0).
+        $totalCount = User::query()
+            ->where('owner_user_id', $userId)
+            ->where('role', USER_ROLE_MAINTAINER)
+            ->count();
+        return $totalCount;
     }
 }
 
@@ -1893,16 +1962,11 @@ if (!function_exists('getExistingProperty')) {
     function getExistingProperty($userId = null)
     {
         $userId = is_null($userId) ? auth()->id() : $userId;
-        $ownerPackage = effectiveOwnerPackage($userId);
-
-        if (is_null($ownerPackage)) {
-            return 0;
-        } else {
-            $totalCount = Property::query()
-                ->where('owner_user_id', $userId)
-                ->count();
-            return $totalCount;
-        }
+        // What the owner HAS, plan or not — a lapsed plan's usage must still read true (was 0).
+        $totalCount = Property::query()
+            ->where('owner_user_id', $userId)
+            ->count();
+        return $totalCount;
     }
 }
 
@@ -1910,22 +1974,17 @@ if (!function_exists('getExistingUnit')) {
     function getExistingUnit($userId = null)
     {
         $userId = is_null($userId) ? auth()->id() : $userId;
-        $ownerPackage = effectiveOwnerPackage($userId);
+        // What the owner HAS, plan or not — a lapsed plan's usage must still read true (was 0).
+        $propertyIds = Property::query()
+            ->where('owner_user_id', $userId)
+            ->select('id')
+            ->pluck('id')
+            ->toArray();
 
-        if (is_null($ownerPackage)) {
-            return 0;
-        } else {
-            $propertyIds = Property::query()
-                ->where('owner_user_id', $userId)
-                ->select('id')
-                ->pluck('id')
-                ->toArray();
-
-            $totalCount = PropertyUnit::query()
-                ->whereIn('property_id', $propertyIds)
-                ->count();
-            return $totalCount;
-        }
+        $totalCount = PropertyUnit::query()
+            ->whereIn('property_id', $propertyIds)
+            ->count();
+        return $totalCount;
     }
 }
 
@@ -1933,17 +1992,12 @@ if (!function_exists('getExistingTenant')) {
     function getExistingTenant($userId = null)
     {
         $userId = is_null($userId) ? auth()->id() : $userId;
-        $ownerPackage = effectiveOwnerPackage($userId);
-
-        if (is_null($ownerPackage)) {
-            return 0;
-        } else {
-            $totalCount = User::query()
-                ->where('owner_user_id', $userId)
-                ->where('role', USER_ROLE_TENANT)
-                ->count();
-            return $totalCount;
-        }
+        // What the owner HAS, plan or not — a lapsed plan's usage must still read true (was 0).
+        $totalCount = User::query()
+            ->where('owner_user_id', $userId)
+            ->where('role', USER_ROLE_TENANT)
+            ->count();
+        return $totalCount;
     }
 }
 
@@ -1951,16 +2005,11 @@ if (!function_exists('getExistingInvoice')) {
     function getExistingInvoice($userId = null)
     {
         $userId = is_null($userId) ? auth()->id() : $userId;
-        $ownerPackage = effectiveOwnerPackage($userId);
-
-        if (is_null($ownerPackage)) {
-            return 0;
-        } else {
-            $totalCount = Invoice::query()
-                ->where('owner_user_id', $userId)
-                ->count();
-            return $totalCount;
-        }
+        // What the owner HAS, plan or not — a lapsed plan's usage must still read true (was 0).
+        $totalCount = Invoice::query()
+            ->where('owner_user_id', $userId)
+            ->count();
+        return $totalCount;
     }
 }
 
@@ -1968,16 +2017,11 @@ if (!function_exists('getExistingAutoInvoice')) {
     function getExistingAutoInvoice($userId = null)
     {
         $userId = is_null($userId) ? auth()->id() : $userId;
-        $ownerPackage = effectiveOwnerPackage($userId);
-
-        if (is_null($ownerPackage)) {
-            return 0;
-        } else {
-            $totalCount = InvoiceRecurringSetting::query()
-                ->where('owner_user_id', $userId)
-                ->count();
-            return $totalCount;
-        }
+        // What the owner HAS, plan or not — a lapsed plan's usage must still read true (was 0).
+        $totalCount = InvoiceRecurringSetting::query()
+            ->where('owner_user_id', $userId)
+            ->count();
+        return $totalCount;
     }
 }
 

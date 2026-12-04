@@ -668,7 +668,7 @@ select.ta-form-control {
                                              If they paid cash, marking the move-in invoice PAID activates it AND records the
                                              deposit as held — so that's the better route; this is for "trust them, bill later". --}}
                                         <button type="button" class="ta-btn ta-btn-ghost"
-                                                onclick="taAction(@js(route('owner.tenant.applications.activate', $app->id)), {
+                                                data-paused-lock onclick="taAction(@js(route('owner.tenant.applications.activate', $app->id)), {
                                                     title: @js(__('Move them in before they pay?')),
                                                     message: @js(__('The tenancy starts now and the move-in invoice stays open for them to pay. If they already paid you in cash, mark the move-in invoice as paid instead — that activates the tenancy and records the deposit as held.')),
                                                     confirmText: @js(__('Move in without payment'))
@@ -677,7 +677,7 @@ select.ta-form-control {
                                         </button>
                                         @if(! $app->holdIsLive())
                                         <button type="button" class="ta-btn ta-btn-ghost"
-                                                onclick="taAction(@js(route('owner.tenant.applications.extend-hold', $app->id)), null)">
+                                                data-paused-lock onclick="taAction(@js(route('owner.tenant.applications.extend-hold', $app->id)), null)">
                                             {{ __('Re-reserve unit') }}
                                         </button>
                                         @endif
@@ -687,7 +687,7 @@ select.ta-form-control {
                                              open (they're still asked to sign) and the audit trail records the override. --}}
                                         @if($app->require_payment)
                                         <button type="button" class="ta-btn ta-btn-ghost"
-                                                onclick="taAction(@js(route('owner.tenant.applications.activate', $app->id)), {
+                                                data-paused-lock onclick="taAction(@js(route('owner.tenant.applications.activate', $app->id)), {
                                                     title: @js(__('Signed on paper?')),
                                                     message: @js(__('Only do this if you hold a signed copy another way (e.g. on paper). We send them the move-in invoice now, and the tenancy activates once it is paid. The e-agreement stays open for them to sign, and this override is written to its audit trail.')),
                                                     confirmText: @js(__('Skip e-signature'))
@@ -696,7 +696,7 @@ select.ta-form-control {
                                         </button>
                                         @else
                                         <button type="button" class="ta-btn ta-btn-ghost"
-                                                onclick="taAction(@js(route('owner.tenant.applications.activate', $app->id)), {
+                                                data-paused-lock onclick="taAction(@js(route('owner.tenant.applications.activate', $app->id)), {
                                                     title: @js(__('Move them in without the e-signature?')),
                                                     message: @js(__('Only do this if you hold a signed copy another way (e.g. on paper). The tenancy starts and rent is billed WITHOUT an e-signed agreement on record. The e-agreement stays open for them to sign, and this override is written to its audit trail.')),
                                                     confirmText: @js(__('Activate without e-signature'))
@@ -706,7 +706,7 @@ select.ta-form-control {
                                         @endif
                                         <div style="display:flex;gap:8px">
                                             <button type="button" class="ta-btn ta-btn-ghost"
-                                                    onclick="taAction(@js(route('owner.tenant.applications.resend', $app->id)), {
+                                                    data-paused-lock onclick="taAction(@js(route('owner.tenant.applications.resend', $app->id)), {
                                                         title: @js(__('Send a fresh agreement?')),
                                                         message: @js(__('A new agreement is sent (it counts toward your agreement allowance) and the unit hold is renewed.')),
                                                         confirmText: @js(__('Resend'))
@@ -715,7 +715,7 @@ select.ta-form-control {
                                             </button>
                                             @if(! $app->holdIsLive())
                                             <button type="button" class="ta-btn ta-btn-ghost"
-                                                    onclick="taAction(@js(route('owner.tenant.applications.extend-hold', $app->id)), null)">
+                                                    data-paused-lock onclick="taAction(@js(route('owner.tenant.applications.extend-hold', $app->id)), null)">
                                                 {{ __('Re-reserve unit') }}
                                             </button>
                                             @endif
@@ -725,7 +725,7 @@ select.ta-form-control {
                                     <button type="button"
                                             class="ta-btn ta-btn-primary"
                                             data-bs-toggle="modal"
-                                            data-bs-target="#assignModal{{ $app->id }}">
+                                            data-paused-lock data-bs-target="#assignModal{{ $app->id }}">
                                         <svg width="13" height="13" viewBox="0 0 13 13" fill="none" aria-hidden="true">
                                             <path d="M2 6.5L5.5 10L11 3" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
                                         </svg>

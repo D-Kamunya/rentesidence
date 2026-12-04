@@ -3,107 +3,21 @@
 namespace App\Http\Controllers\Owner;
 
 use App\Http\Controllers\Controller;
-use App\Models\Currency;
-use App\Models\Language;
-use App\Models\Setting;
+use App\Models\Owner;
 use App\Models\TaxSetting;
-use Carbon\Carbon;
-use Exception;
 use Illuminate\Http\Request;
-use Illuminate\Support\Arr;
-use Illuminate\Support\Facades\App;
-use Illuminate\Support\Facades\Artisan;
-use Illuminate\Support\Facades\DB;
 
+/**
+ * Owner settings that belong to THIS owner only.
+ *
+ * SECURITY (2026-12-04): this controller used to carry the install template's global settings
+ * screens — general/colour/font/SMTP — whose update actions wrote ANY platform-wide `settings` key
+ * (including the platform's own rent and marketplace M-Pesa account ids) and ANY `.env` value, for
+ * any logged-in owner. Those routes, actions and views are gone; platform settings live in the admin
+ * panel only. Never reintroduce a write here that isn't keyed to auth()->id().
+ */
 class SettingController extends Controller
 {
-    public function generalSetting()
-    {
-        $data['pageTitle'] = __("General Setting");
-        $data['subGeneralSettingActiveClass']  = 'active';
-        $data['currencies'] = Currency::all();
-        $data['current_currency'] = Currency::where('current_currency', 'on')->first();
-        $data['languages'] = Language::all();
-        $data['default_language'] = Language::where('default', 1)->first();
-        return view('owner.setting.general-setting')->with($data);
-    }
-
-    public function generalSettingUpdate(Request $request)
-    {
-        DB::beginTransaction();
-        try {
-            $inputs = Arr::except($request->all(), ['_token']);
-            $keys = [];
-
-            foreach ($inputs as $k => $v) {
-                $keys[$k] = $k;
-            }
-
-            foreach ($inputs as $key => $value) {
-                $option = Setting::firstOrCreate(['option_key' => $key]);
-
-                if ($request->hasFile('app_preloader') && $key == 'app_preloader') {
-                    $upload = settingImageStoreUpdate($option->id, $request->app_preloader, 'preloader');
-                    $option->option_value = $upload;
-                    $option->save();
-                } elseif ($request->hasFile('app_logo') && $key == 'app_logo') {
-                    $upload = settingImageStoreUpdate($option->id, $request->app_logo, 'logo');
-                    $option->option_value = $upload;
-                    $option->save();
-                } elseif ($request->hasFile('app_fav_icon') && $key == 'app_fav_icon') {
-                    $upload = settingImageStoreUpdate($option->id, $request->app_fav_icon, 'favicon');
-                    $option->option_value = $upload;
-                    $option->save();
-                } elseif ($request->hasFile('sign_in_image') && $key == 'sign_in_image') {
-                    $upload = settingImageStoreUpdate($option->id, $request->sign_in_image, 'login');
-                    $option->option_value = $upload;
-                    $option->save();
-                } else {
-                    $option->option_value = $value;
-                    $option->save();
-                }
-            }
-
-            /**  ====== Set Currency ====== */
-            if ($request->currency_id) {
-                Currency::where('id', $request->currency_id)->update(['current_currency' => 'on']);
-                Currency::where('id', '!=', $request->currency_id)->update(['current_currency' => 'off']);
-            }
-
-            /**  ====== Set Language ====== */
-            if ($request->language_id) {
-                Language::where('id', $request->language_id)->update(['default' => 1]);
-                Language::where('id', '!=', $request->language_id)->update(['default' => 0]);
-                $language = Language::where('default', 1)->first();
-                if ($language) {
-                    $ln = $language->iso_code;
-                    session(['local' => $ln]);
-                    Carbon::setLocale($ln);
-                    App::setLocale(session()->get('local'));
-                }
-            }
-            DB::commit();
-            return redirect()->back()->with('success', __(UPDATED_SUCCESSFULLY));
-        } catch (Exception $e) {
-            DB::rollBack();
-            return redirect()->back()->with('error', __(SOMETHING_WENT_WRONG));
-        }
-    }
-
-    public function colorSetting()
-    {
-        $data['pageTitle'] = __("Color Setting");
-        $data['subColorSettingActiveClass']  = 'active';
-        return view('owner.setting.color-setting')->with($data);
-    }
-
-    public function fontSetting()
-    {
-        $data['pageTitle'] = __('Font Setting');
-        $data['subFontSettingActiveClass'] = 'active';
-        return view('owner.setting.font-setting', $data);
-    }
-
     public function taxSetting()
     {
         $data['pageTitle'] = __("Tax Setting");
@@ -122,45 +36,17 @@ class SettingController extends Controller
         return back()->with('success', __(UPDATED_SUCCESSFULLY));
     }
 
-    public function smtpSetting()
+    /** The owner's invoice-number prefix — the ONE place it's set; every new invoice reads it. */
+    public function invoicePrefixUpdate(Request $request)
     {
-        $data['pageTitle'] = __("SMTP Setting");
-        $data['subSmtpSettingActiveClass']  = 'active';
-        return view('owner.setting.smtp-setting')->with($data);
-    }
+        $request->validate(['invoice_prefix' => ['nullable', 'string', 'max:12']]);
 
-    public function generalSettingEnvUpdate(Request $request)
-    {
-        $inputs = Arr::except($request->all(), ['_token']);
-        $keys = [];
+        $clean = ownerInvoicePrefixClean((string) $request->input('invoice_prefix', ''));
+        // Blank = go back to the default made from the company name.
+        Owner::where('user_id', auth()->id())->update(['invoice_prefix' => $clean !== '' ? $clean : null]);
 
-        foreach ($inputs as $k => $v) {
-            $keys[$k] = $k;
-        }
-
-        foreach ($inputs as $key => $value) {
-            if ($key == 'app_mail_status') {
-                $option = Setting::firstOrCreate(['option_key' => $key]);
-                $option->option_value = $value;
-                $option->type = 1;
-                $option->save();
-            }
-            setEnvironmentValue($key, $value);
-        }
-
-        return redirect()->back()->with('success', __(UPDATED_SUCCESSFULLY));
-    }
-
-    public function storageLink()
-    {
-        Artisan::call('storage:link');
-        return redirect()->back()->with('success', 'Created Storage Link Updated Successfully');
-    }
-
-    public function migrateSeed()
-    {
-        Artisan::call('migrate:fresh');
-        Artisan::call('db:seed');
-        return redirect()->back()->with('success', 'Migrate and Seed Updated Successfully');
+        return back()->with('success', __('Invoice prefix saved. New invoices will be numbered :p-…', [
+            'p' => ownerInvoicePrefix((int) auth()->id()),
+        ]));
     }
 }

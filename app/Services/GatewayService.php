@@ -316,34 +316,33 @@ class GatewayService
             $accountName = $accountType === 'PAYBILL' ? ($data['account_name'] ?? null) : null;
             $tillNumber  = $accountType === 'TILLNUMBER' ? ($data['till_number'] ?? null) : null;
 
-            // The quick form makes an "All properties" account. If the owner ALREADY has a different
-            // active All-properties account, a second one would make checkout ambiguous — send them to
-            // Settings, where they can say which account serves which property.
-            $sameRowId = MpesaAccount::where('owner_user_id', $ownerUserId)->where('account_type', $accountType)->value('id');
-            $otherAll = MpesaAccount::where('owner_user_id', $ownerUserId)->where('status', ACTIVE)
-                ->where('applies_to_all', true)
-                ->when($sameRowId, fn ($q) => $q->where('id', '!=', $sameRowId))
-                ->first();
-            if ($otherAll) {
+            // The quick form makes an "All properties" account. If the owner ALREADY has an active one,
+            // refuse and send them to Settings — a quick form must never silently change where rent is
+            // paid (it used to overwrite the existing same-type row's number, live payout included).
+            $activeAll = MpesaAccount::where('owner_user_id', $ownerUserId)->where('status', ACTIVE)
+                ->where('applies_to_all', true)->first();
+            if ($activeAll) {
                 DB::rollBack();
-                return $this->error([], __('You already get paid to :acc for all properties. To add another account, open Settings → Gateway → M-Pesa and choose which properties it\'s for.', [
-                    'acc' => $otherAll->payingToLabel(),
+                return $this->error([], __('You already get paid to :acc for all properties. To change it or add another account, open Settings → Gateway → M-Pesa.', [
+                    'acc' => $activeAll->payingToLabel(),
                 ]));
             }
 
-            // Keyed on (owner, account_type) so re-running updates the same row instead of piling up
-            // duplicates; set ACTIVE so the checklist's "get paid" step ticks immediately. A brand-new
-            // row is "All properties" (column default); an existing row keeps its scope.
-            MpesaAccount::updateOrCreate(
-                ['owner_user_id' => $ownerUserId, 'account_type' => $accountType],
-                [
-                    'gateway_id'   => $gateway->id,
-                    'status'       => ACTIVE,
-                    'paybill'      => $paybill,
-                    'account_name' => $accountName,
-                    'till_number'  => $tillNumber,
-                ]
-            );
+            // Re-running after a half-finished setup re-uses an INACTIVE All-properties row of the same
+            // type (no duplicates); an account scoped to specific properties is never touched. Saved
+            // ACTIVE so the checklist's "get paid" step ticks immediately.
+            $row = MpesaAccount::where('owner_user_id', $ownerUserId)->where('account_type', $accountType)
+                ->where('applies_to_all', true)->first() ?? new MpesaAccount(['owner_user_id' => $ownerUserId, 'account_type' => $accountType]);
+            $row->forceFill([
+                'owner_user_id'  => $ownerUserId,
+                'account_type'   => $accountType,
+                'applies_to_all' => true,
+                'gateway_id'     => $gateway->id,
+                'status'         => ACTIVE,
+                'paybill'        => $paybill,
+                'account_name'   => $accountName,
+                'till_number'    => $tillNumber,
+            ])->save();
 
             // M-Pesa moves Kenyan Shillings only — lock the conversion at 1:1, never owner-set.
             GatewayCurrency::updateOrCreate(

@@ -53,6 +53,10 @@
     </div>
     @include('owner.layouts.modal')
     @include('common.layouts.script')
+    @if (auth()->check() && (int) auth()->user()->role === (int) USER_ROLE_OWNER
+        && app(\App\Services\OwnerStandingService::class)->isPaused((int) auth()->id()))
+        @include('owner.partials.paused-lock')
+    @endif
     {{-- CS toast styling now lives in common.partials.toast-style (loaded via common.layouts.style
          for every account type), so owner no longer needs its own inline copy. --}}
     @stack('script')

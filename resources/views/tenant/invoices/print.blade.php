@@ -391,7 +391,7 @@
                     @foreach ($items as $item)
                         <tr>
                             <td style="font-weight:500;color:#111827;">{{ $item->invoiceType?->name }}</td>
-                            <td style="color:#6b7280;">{{ $item->description }}</td>
+                            <td style="color:#6b7280;">{{ \App\Models\InvoiceItem::descriptionOr($item->description, $invoice ?? $item->invoice) }}</td>
                             <td style="color:#6b7280;white-space:nowrap;">{{ $item->created_at->format('d M Y') }}</td>
                             <td class="right">{{ currencyPrice($item->amount) }}</td>
                             <td class="right" style="color:#9ca3af;">{{ currencyPrice($item->tax_amount) }}</td>

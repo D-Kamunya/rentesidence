@@ -39,7 +39,7 @@
                         </div>
                         <div class="col-md-12">
                             <label class="ow-label">Description</label>
-                            <textarea class="form-control ow-input invoiceItem-description" name="invoiceItem[description][]" placeholder="Optional notes…" rows="2"></textarea>
+                            <textarea class="form-control ow-input invoiceItem-description" name="invoiceItem[description][]" placeholder="Optional — left blank it reads “Billed for &lt;month&gt;”" rows="2"></textarea>
                         </div>
                     </div>
                 </div>

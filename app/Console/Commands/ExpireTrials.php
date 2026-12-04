@@ -101,7 +101,15 @@ class ExpireTrials extends Command
                     ->orderByDesc('is_default')
                     ->first();
 
-                if ($freePackage) {
+                // Only demote an owner who is still ON the trial. One who already moved on (e.g. onto
+                // Transaction to take a financing facility) keeps their plan — demoting them would
+                // drop them off Transaction and stop facility repayments at source.
+                $stillOnTrial = (int) (DB::table('owner_packages')->where('user_id', $owner->user_id)
+                    ->where('status', ACTIVE)->orderByDesc('id')->value('package_id') ?? 0) === (int) $trialPackage->package_id;
+
+                if (! $stillOnTrial) {
+                    $this->line("  Lead #{$lead->id}: owner already moved off the trial plan — plan left as is.");
+                } elseif ($freePackage) {
                     // 50-year duration → effectively never expires (mirrors activateFree).
                     setUserPackage($owner->user_id, $freePackage, 365 * 50, 1, null);
                 } else {

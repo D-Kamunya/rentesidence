@@ -349,8 +349,8 @@
     line-height: 1.55;
 }
 .sub-freeterms strong { color: var(--blue); }
-.sub-freeterms--over { background: var(--amber-light); border-color: var(--amber-border); }
-.sub-freeterms--over strong { color: var(--amber); }
+.sub-standing { margin: 16px 0 0; }
+.sub-standing .cs-standing { margin-bottom: 0 !important; }
 
 /* ─── No Plan State ───────────────────────────────── */
 .sub-empty {
@@ -535,15 +535,14 @@
 
                             @if ($planExpired)
                                 @php $ft = app(\App\Services\SubscriptionService::class)->freeTerms(); @endphp
-                                @if ($ft['on'])
-                                    <div class="sub-freeterms {{ $ft['over'] ? 'sub-freeterms--over' : '' }}">
-                                        @if ($ft['over'])
-                                            {{-- Over the Free cap: grace, then paused (OwnerStandingService). --}}
-                                            @include('owner.partials.standing-card')
-                                        @else
-                                            <strong>{{ __('Since it ended, you’re on Free terms.') }}</strong>
-                                            {{ $ft['cap'] ? __('Up to :c units (you have :u). Rent keeps coming straight to your own account. Renew to get this plan’s rates and limits back.', ['c' => $ft['cap'], 'u' => $ft['units']]) : __('Rent keeps coming straight to your own account. Renew to get this plan’s rates and limits back.') }}
-                                        @endif
+                                @if ($ft['on'] && $ft['over'])
+                                    {{-- Over the Free cap: grace, then paused (OwnerStandingService). The card is its
+                                         own box — not wrapped in the Free-terms note, which made a box inside a box. --}}
+                                    <div class="sub-standing">@include('owner.partials.standing-card')</div>
+                                @elseif ($ft['on'])
+                                    <div class="sub-freeterms">
+                                        <strong>{{ __('Since it ended, you’re on Free terms.') }}</strong>
+                                        {{ $ft['cap'] ? __('Up to :c units (you have :u). Rent keeps coming straight to your own account. Renew to get this plan’s rates and limits back.', ['c' => $ft['cap'], 'u' => $ft['units']]) : __('Rent keeps coming straight to your own account. Renew to get this plan’s rates and limits back.') }}
                                     </div>
                                 @endif
                             @endif

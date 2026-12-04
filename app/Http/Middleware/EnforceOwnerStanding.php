@@ -43,6 +43,15 @@ class EnforceOwnerStanding
         'owner.tenant.final-invoice.store', 'owner.tenant.deposit-settlement.',
         // in-flight marketplace orders finish or refund
         'owner.productOrder.markComplete', 'owner.productOrder.cancel', 'owner.productOrder.confirmRefund',
+        // remind a tenant about an invoice already issued (helps money already owed come in)
+        'owner.invoice.send.notification',
+        // past tax reports: marking one filed/unfiled is compliance record-keeping, not new activity
+        'owner.tax.mri.filed', 'owner.tax.mri.unfiled',
+        // taking things AWAY is never new activity — and removing units is one way back under the
+        // Free cap (Free terms reopen the account straight away)
+        'owner.property.destroy', 'owner.property.unit.delete', 'owner.unit.image.delete',
+        'owner.tenant.delete', 'owner.tenant.draft.discard', 'owner.tenant.applications.destroy',
+        'owner.products.destroy',
     ];
 
     public function handle(Request $request, Closure $next)
