@@ -30,6 +30,12 @@ class PaymentSubscriptionController extends Controller
                 : PACKAGE_DURATION_TYPE_YEARLY;
             $quantity = (int) $request->quantity > 0 ? $request->quantity : 1;
             $package  = Package::findOrFail($request->package_id);
+            // Only an active, paid subscription tier is bought at checkout. The trial, Free and
+            // Transaction plans have their own switch flows — a "renewal" of the trial must never
+            // create an order (it would re-grant a free trial once approved).
+            if (! Package::isPurchasable($package)) {
+                throw new Exception(__('This plan can’t be bought here. Choose a plan from the plans page.'));
+            }
             $gateway  = Gateway::where([
                 'owner_user_id' => $user->id,
                 'slug'          => $request->gateway,

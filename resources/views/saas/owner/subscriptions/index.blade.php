@@ -508,14 +508,21 @@
                                     @php
                                         $planExpired = !empty($userPlan->end_date)
                                             && \Carbon\Carbon::parse($userPlan->end_date)->endOfDay()->isPast();
+                                        $planIsTrial = (int) ($userPlan->is_trail ?? 0) === ACTIVE;
+                                        $pmFlag      = $userPlan->pricing_model ?? 'subscription';
+                                        // Free & Transaction plans are open-ended (stored with a far-off end date).
+                                        $planOpenEnded = in_array($pmFlag, ['free', 'transaction'], true) && ! $planIsTrial;
+                                        // "Unlimited" is stored as -1 or a huge sentinel (Transaction: 1,000,000).
+                                        $unlim = fn ($n) => (int) $n < 0 || (int) $n >= 100000;
+                                        $ftCard = $planExpired ? app(\App\Services\SubscriptionService::class)->freeTerms() : null;
                                     @endphp
-                                    <p class="sub-plan-eyebrow">{{ $planExpired ? __('Expired Plan') : __('Current Plan') }}</p>
+                                    <p class="sub-plan-eyebrow">{{ $planExpired ? ($planIsTrial ? __('Trial ended') : __('Expired Plan')) : ($planIsTrial ? __('Free trial') : __('Current Plan')) }}</p>
                                     @php $pm = $userPlan->pricing_model ?? 'subscription'; @endphp
                                     <h2 class="sub-plan-name">
                                         {{ $userPlan->name }}
                                         {{-- Cadence only applies to a subscription tier; free & transaction plans
                                              are open-ended, so no misleading "/ Monthly". --}}
-                                        @if ($pm === 'subscription')
+                                        @if ($pm === 'subscription' && ! $planIsTrial)
                                             <span class="sub-plan-cadence">
                                                 / {{ $userPlan->duration_type == PACKAGE_DURATION_TYPE_MONTHLY ? 'Monthly' : 'Yearly' }}
                                             </span>
@@ -543,7 +550,11 @@
                                 @elseif ($ft['on'])
                                     <div class="sub-freeterms">
                                         <strong>{{ __('Since it ended, you’re on Free terms.') }}</strong>
-                                        {{ $ft['cap'] ? __('Up to :c units (you have :u). Rent keeps coming straight to your own account. Renew to get this plan’s rates and limits back.', ['c' => $ft['cap'], 'u' => $ft['units']]) : __('Rent keeps coming straight to your own account. Renew to get this plan’s rates and limits back.') }}
+                                        @if ($planIsTrial)
+                                            {{ $ft['cap'] ? __('Up to :c units (you have :u). Rent keeps coming straight to your own account. Choose a plan when you need more.', ['c' => $ft['cap'], 'u' => $ft['units']]) : __('Rent keeps coming straight to your own account. Choose a plan when you need more.') }}
+                                        @else
+                                            {{ $ft['cap'] ? __('Up to :c units (you have :u). Rent keeps coming straight to your own account. Renew to get this plan’s rates and limits back.', ['c' => $ft['cap'], 'u' => $ft['units']]) : __('Rent keeps coming straight to your own account. Renew to get this plan’s rates and limits back.') }}
+                                        @endif
                                     </div>
                                 @endif
                             @endif
@@ -552,7 +563,7 @@
 
                             {{-- Usage --}}
                             <div class="sub-usage">
-                                <p class="sub-usage-title">Usage</p>
+                                <p class="sub-usage-title">{{ __('Usage') }}</p>
                                 <div class="sub-usage-list">
 
                                     @if ($userPlan->package_type == PACKAGE_TYPE_PROPERTY)
@@ -560,7 +571,7 @@
                                         <div class="sub-usage-row">
                                             <div class="sub-usage-row-head">
                                                 <span class="sub-usage-label">Properties</span>
-                                                <span class="sub-usage-count">{{ $used }} / {{ $max }}</span>
+                                                <span class="sub-usage-count">{{ $used }} / {{ $unlim($max) ? '∞' : $max }}</span>
                                             </div>
                                             <div class="sub-progress">
                                                 <div class="sub-progress-bar {{ $pct >= 100 ? 'sub-progress-bar--full' : ($pct >= 80 ? 'sub-progress-bar--warn' : '') }}" style="width:{{ $pct }}%"></div>
@@ -568,23 +579,39 @@
                                         </div>
 
                                     @elseif ($userPlan->package_type == PACKAGE_TYPE_UNIT)
-                                        @php $used = getExistingUnit(auth()->id()); $max = $userPlan->max_unit; $pct = $max > 0 ? min(100, round($used/$max*100)) : 0; @endphp
+                                        @php
+                                            $used = getExistingUnit(auth()->id()); $max = $userPlan->max_unit; $unitLabel = __('Units');
+                                            // Once the plan has ended the limit that applies is the Free cap — show that,
+                                            // so a paused owner sees WHY (e.g. 31 / 20).
+                                            if ($ftCard && $ftCard['on'] && $ftCard['cap'] && $ftCard['cap'] !== PHP_INT_MAX) { $max = $ftCard['cap']; $unitLabel = __('Units (Free limit)'); }
+                                            $pct = (! $unlim($max) && $max > 0) ? min(100, round($used/$max*100)) : 0;
+                                        @endphp
+                                        @if ($unlim($max))
+                                            <div class="sub-usage-row">
+                                                <div class="sub-usage-row-head">
+                                                    <span class="sub-usage-label">{{ $unitLabel }}</span>
+                                                    <span class="sub-usage-count">{{ $used }} / ∞</span>
+                                                </div>
+                                                <div class="sub-progress"><div class="sub-progress-bar sub-progress-bar--unlim"></div></div>
+                                            </div>
+                                        @else
                                         <div class="sub-usage-row">
                                             <div class="sub-usage-row-head">
-                                                <span class="sub-usage-label">Units</span>
-                                                <span class="sub-usage-count">{{ $used }} / {{ $max }}</span>
+                                                <span class="sub-usage-label">{{ $unitLabel }}</span>
+                                                <span class="sub-usage-count">{{ $used }} / {{ $unlim($max) ? '∞' : $max }}</span>
                                             </div>
                                             <div class="sub-progress">
                                                 <div class="sub-progress-bar {{ $pct >= 100 ? 'sub-progress-bar--full' : ($pct >= 80 ? 'sub-progress-bar--warn' : '') }}" style="width:{{ $pct }}%"></div>
                                             </div>
                                         </div>
+                                        @endif
 
                                     @elseif ($userPlan->package_type == PACKAGE_TYPE_TENANT)
                                         @php $used = getExistingTenant(auth()->id()); $max = $userPlan->quantity; $pct = $max > 0 ? min(100, round($used/$max*100)) : 0; @endphp
                                         <div class="sub-usage-row">
                                             <div class="sub-usage-row-head">
                                                 <span class="sub-usage-label">Tenants</span>
-                                                <span class="sub-usage-count">{{ $used }} / {{ $max }}</span>
+                                                <span class="sub-usage-count">{{ $used }} / {{ $unlim($max) ? '∞' : $max }}</span>
                                             </div>
                                             <div class="sub-progress">
                                                 <div class="sub-progress-bar {{ $pct >= 100 ? 'sub-progress-bar--full' : ($pct >= 80 ? 'sub-progress-bar--warn' : '') }}" style="width:{{ $pct }}%"></div>
@@ -596,7 +623,7 @@
                                         <div class="sub-usage-row">
                                             <div class="sub-usage-row-head">
                                                 <span class="sub-usage-label">Properties</span>
-                                                <span class="sub-usage-count">{{ $usedProp }} / {{ $maxProp }}</span>
+                                                <span class="sub-usage-count">{{ $usedProp }} / {{ $unlim($maxProp) ? '∞' : $maxProp }}</span>
                                             </div>
                                             <div class="sub-progress">
                                                 <div class="sub-progress-bar {{ $pctProp >= 100 ? 'sub-progress-bar--full' : ($pctProp >= 80 ? 'sub-progress-bar--warn' : '') }}" style="width:{{ $pctProp }}%"></div>
@@ -606,7 +633,7 @@
                                         <div class="sub-usage-row">
                                             <div class="sub-usage-row-head">
                                                 <span class="sub-usage-label">Tenants</span>
-                                                <span class="sub-usage-count">{{ $usedTen }} / {{ $maxTen }}</span>
+                                                <span class="sub-usage-count">{{ $usedTen }} / {{ $unlim($maxTen) ? '∞' : $maxTen }}</span>
                                             </div>
                                             <div class="sub-progress">
                                                 <div class="sub-progress-bar {{ $pctTen >= 100 ? 'sub-progress-bar--full' : ($pctTen >= 80 ? 'sub-progress-bar--warn' : '') }}" style="width:{{ $pctTen }}%"></div>
@@ -695,7 +722,7 @@
                                     @else
                                         <div class="sub-usage-row">
                                             <div class="sub-usage-row-head">
-                                                <span class="sub-usage-label">Marketplace Listings</span>
+                                                <span class="sub-usage-label">{{ __('Marketplace listings') }}</span>
                                                 <span class="sub-usage-count">{{ $usedProds }} / {{ $maxProds }}</span>
                                             </div>
                                             <div class="sub-progress">
@@ -709,7 +736,7 @@
                                             <svg width="13" height="13" viewBox="0 0 13 13" fill="none">
                                                 <path d="M2.5 6.5L5.2 9.5L10.5 3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
                                             </svg>
-                                            Ticket Support included
+                                            {{ __('Ticket support included') }}
                                         </div>
                                     @endif
 
@@ -718,7 +745,7 @@
                                             <svg width="13" height="13" viewBox="0 0 13 13" fill="none">
                                                 <path d="M2.5 6.5L5.2 9.5L10.5 3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
                                             </svg>
-                                            Notice Support included
+                                            {{ __('Notice support included') }}
                                         </div>
                                     @endif
 
@@ -732,20 +759,23 @@
                                     <span class="sub-date-value">{{ $userPlan->start_date ? \Carbon\Carbon::parse($userPlan->start_date)->format('j M Y') : '—' }}</span>
                                 </div>
                                 <div class="sub-date-item">
-                                    <p class="sub-date-label">{{ $planExpired ? __('Plan ended') : __('Plan expires') }}</p>
-                                    <span class="sub-date-value">{{ $userPlan->end_date ? \Carbon\Carbon::parse($userPlan->end_date)->format('j M Y') : '—' }}</span>
+                                    <p class="sub-date-label">{{ $planOpenEnded ? __('Ends') : ($planExpired ? __('Plan ended') : __('Plan expires')) }}</p>
+                                    <span class="sub-date-value">{{ $planOpenEnded ? __('No end date — runs until you switch') : ($userPlan->end_date ? \Carbon\Carbon::parse($userPlan->end_date)->format('j M Y') : '—') }}</span>
                                 </div>
                             </div>
 
                             {{-- Footer --}}
                             <div class="sub-card-footer">
-                                <span style="font-size:12px; color:var(--gray-500);">{{ __('Renew your plan, or switch to another.') }}</span>
+                                @php $canOfferRenew = ($userPlan->pricing_model ?? '') === 'subscription' && ! $planIsTrial; @endphp
+                                <span style="font-size:12px; color:var(--gray-500);">
+                                    {{ $canOfferRenew ? __('Renew your plan, or switch to another.') : ($planIsTrial ? __('Choose a plan to carry on after your trial.') : __('Switch plan anytime.')) }}
+                                </span>
                                 <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
                                     {{-- Renew: reuse the current plan → straight to the (bundled) checkout,
                                          skipping plan selection. Only for paid subscription plans, and only
                                          enabled once the plan is close to / past expiry (greyed while there's
                                          still plenty of time — nothing to renew yet). --}}
-                                    @if (($userPlan->pricing_model ?? '') === 'subscription')
+                                    @if ($canOfferRenew)
                                         @php
                                             $renewExpiry   = \Carbon\Carbon::parse($userPlan->end_date)->startOfDay();
                                             $renewDaysLeft = now()->startOfDay()->diffInDays($renewExpiry, false);
@@ -776,7 +806,7 @@
                                         <svg width="13" height="13" viewBox="0 0 13 13" fill="none">
                                             <path d="M6.5 2V11M2 6.5H11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
                                         </svg>
-                                        {{ __('Choose another plan') }}
+                                        {{ $planIsTrial ? __('Choose a plan') : __('Choose another plan') }}
                                     </button>
                                 </div>
                             </div>
@@ -794,9 +824,11 @@
                             ];
                             $rate = rtrim(rtrim(number_format($rentCommissionRate ?? 1, 2), '0'), '.');
                         @endphp
+                        @php $billingIdle = ! $isTx && $planExpired; @endphp
+                        @unless (! $isTx && $planIsTrial)
                         <div class="sub-card" style="margin-top:20px;padding:20px;">
                             <div style="display:flex;justify-content:space-between;align-items:center;">
-                                <h3 style="font-size:15px;font-weight:600;color:#111827;margin:0;">{{ $isTx ? __('Billing') : __('Monthly billing') }}</h3>
+                                <h3 style="font-size:15px;font-weight:600;color:#111827;margin:0;">{{ $isTx ? __('Billing') : ($billingIdle ? __('If you renew') : __('Monthly billing')) }}</h3>
                                 @if ($st && isset($stMap[$st]))
                                     <span style="font-size:11px;font-weight:600;padding:3px 10px;border-radius:99px;background:{{ $stMap[$st][1] }};color:{{ $stMap[$st][2] }};">{{ __($stMap[$st][0]) }}</span>
                                 @else
@@ -833,7 +865,7 @@
                                 @endif
                             @else
                                 {{-- Subscription pricing: plan + subscription-billed module costs = monthly total. --}}
-                                <p style="font-size:12px;color:#6b7280;margin:6px 0 14px;">{{ __('What makes up your monthly total — your plan plus any smart modules deployed on your properties.') }}</p>
+                                <p style="font-size:12px;color:#6b7280;margin:6px 0 14px;">{{ $billingIdle ? __('Your plan has ended, so nothing is being billed. This is what renewing it would cost each month — your plan plus any smart modules deployed on your properties.') : __('What makes up your monthly total — your plan plus any smart modules deployed on your properties.') }}</p>
 
                                 @php
                                     // A yearly plan's price is for 12 months: this card is a MONTHLY picture, so use the
@@ -863,7 +895,7 @@
                                 @endif
 
                                 <div style="display:flex;justify-content:space-between;align-items:baseline;font-weight:700;color:#111827;padding:14px 0 4px;">
-                                    <span style="font-size:15px;">{{ __('Estimated monthly total') }}</span>
+                                    <span style="font-size:15px;">{{ $billingIdle ? __('Monthly total if you renew') : __('Estimated monthly total') }}</span>
                                     <span style="font-size:19px;">KES {{ number_format($planMonthly + (float) $moduleCosts['total'], 2) }}</span>
                                 </div>
                                 @if ($moduleCosts['has_modules'])
@@ -909,11 +941,17 @@
                             @endif
                         </div>
 
+                        @endunless
+
                         {{-- ── Cancel Zone ── only while there's a live plan to cancel (cancel() only ends an
                              unexpired plan; on an ended plan the button did nothing). Copy says what really
                              happens — nothing is deleted. --}}
-                        @unless ($planExpired)
-                        @php $czCap = freeTierUnitCap(); @endphp
+                        @unless ($planExpired || $planIsTrial || ($userPlan->pricing_model ?? '') === 'free')
+                        @php
+                            $czCap = freeTierUnitCap(); $czTx = ($userPlan->pricing_model ?? '') === 'transaction';
+                            // An active financing facility locks the owner on Transaction (repaid from rent at source).
+                            $czLocked = $czTx && app(\App\Centresidence\Services\PaymentModeService::class)->hasActiveFacility((int) auth()->id());
+                        @endphp
                         <div class="sub-cancel-zone">
                             <p class="sub-cancel-zone-head">
                                 <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
@@ -921,8 +959,9 @@
                                     <path d="M7 5.5V8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
                                     <circle cx="7" cy="10" r=".6" fill="currentColor"/>
                                 </svg>
-                                {{ __('Cancel subscription') }}
+                                {{ $czTx ? __('Leave the Transaction plan') : __('Cancel subscription') }}
                             </p>
+                            @unless ($czLocked)
                             <p>
                                 {{ __('Cancelling ends this plan today. Nothing is deleted — your properties, tenants, invoices and history stay.') }}
                                 @if ($czCap !== null && $czCap !== PHP_INT_MAX)
@@ -931,12 +970,17 @@
                                     {{ __('You carry on under Free terms.') }}
                                 @endif
                             </p>
-                            <form action="{{ route('owner.subscription.cancel') }}" method="post">
+                            @endunless
+@if ($czLocked)
+                                <p style="margin:0;font-weight:500;color:var(--gray-700,#374151);">{{ __('You have an active financing facility, so you stay on the Transaction plan until it’s repaid — repayments come from your rent at source.') }} <a href="{{ route('owner.financing.deductions') }}" style="color:#1d4ed8;font-weight:500;">{{ __('See Rent & deductions') }}</a></p>
+                            @else
+                                                        <form action="{{ route('owner.subscription.cancel') }}" method="post">
                                 @csrf
                                 <button type="button" class="sub-btn sub-btn--danger subscriptionCancel">
-                                    {{ __('Cancel my subscription') }}
+                                    {{ $czTx ? __('Leave the Transaction plan') : __('Cancel my subscription') }}
                                 </button>
                             </form>
+                            @endif
                         </div>
                         @endunless
 

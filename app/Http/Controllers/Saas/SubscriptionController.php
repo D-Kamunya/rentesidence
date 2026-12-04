@@ -95,6 +95,13 @@ class SubscriptionController extends Controller
         // "billed 5,700 but renew says 3,000" confusion on a repriced/legacy plan). Free and
         // transaction plans carry no monthly subscription price → 0.
         $displayPlan = $data['userPlan'];
+        // Cadence comes from the paying order; a plan with no order (trial, admin edit, imported) had
+        // none, so the header said "Yearly", the price used the yearly figure, yet Renew defaulted to
+        // monthly. Infer it from the plan's own span so all three agree.
+        if ($displayPlan && empty($displayPlan->duration_type) && $displayPlan->start_date && $displayPlan->end_date) {
+            $spanDays = \Carbon\Carbon::parse($displayPlan->start_date)->diffInDays(\Carbon\Carbon::parse($displayPlan->end_date));
+            $displayPlan->duration_type = $spanDays > 62 ? PACKAGE_DURATION_TYPE_YEARLY : PACKAGE_DURATION_TYPE_MONTHLY;
+        }
         $catalogPkg  = ($displayPlan && $displayPlan->package_id) ? \App\Models\Package::find($displayPlan->package_id) : null;
         $data['packageAmount'] = $catalogPkg
             ? (float) (($displayPlan->duration_type == PACKAGE_DURATION_TYPE_MONTHLY) ? $catalogPkg->monthly_price : $catalogPkg->yearly_price)
@@ -187,6 +194,9 @@ class SubscriptionController extends Controller
             // The Transaction plan isn't bought for a period — it's switched to (and never lapses).
             if (($targetPlan->pricing_model ?? null) === 'transaction') {
                 return $this->error([], __('The Transaction plan has no subscription to pay for — choose it from the plans page to switch to it.'));
+            }
+            if (! Package::isPurchasable($targetPlan)) {
+                return $this->error([], __('This plan can’t be bought here. Choose a plan from the plans page.'));
             }
 
             $gateWayService = new GatewayService;
