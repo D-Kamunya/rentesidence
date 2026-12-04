@@ -54,6 +54,16 @@ $(document).on("change", ".quantity", function () {
     }
 });
 
+// Already ON the plans page: a "Renew or switch plan" / "choose another plan" link (standing card,
+// header banner) opens the modal in place — no reload. From other pages the link navigates here and
+// the ?current_plan=no handler below opens it.
+$(document).on("click", 'a[href*="current_plan=no"]', function (e) {
+    var target = new URL(this.getAttribute("href"), location.href);
+    if (target.pathname !== location.pathname || !$("#chooseAPlan").length) return;
+    e.preventDefault();
+    $("#chooseAPlan").first().trigger("click");
+});
+
 // ?current_plan=no (every "Renew or switch plan" / "choose another plan" link) opens the plans modal.
 // Wait for load: Bootstrap attaches $.fn.modal on DOMContentLoaded, and this script is parsed before
 // that — triggering immediately threw "selector.modal is not a function" and the page just reloaded.
