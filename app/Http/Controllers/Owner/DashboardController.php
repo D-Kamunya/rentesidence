@@ -164,8 +164,9 @@ class DashboardController extends Controller
      * merged recent-activity feed. Optional ?property=<id> scopes the money block to one property
      * (validated against the owner's own properties — never trusts the id).
      *
-     * Invoices are binary (paid / pending), so "collected" = paid invoice amounts. Months are
-     * keyed on due_date (the billing period), never on created_at.
+     * Invoices are binary (paid / pending), so "paid" = paid invoice amounts. Months are keyed on
+     * due_date (the billing period), never on created_at — so "this month's rent paid" is NOT cash
+     * received this month; that is mpReceived, keyed on paid_at.
      */
     private function moneyPicture(int $ownerId, $propertyParam): array
     {
@@ -221,6 +222,15 @@ class DashboardController extends Controller
             $projected = $billed > 0;
         }
 
+        // Cash actually RECEIVED this month (payment date), whatever month the invoice was for —
+        // so arrears paid now count, and an early payment counts when the money arrived, not when
+        // it falls due. Legacy rows without paid_at fall back to updated_at.
+        $received = (float) $inv()
+            ->where('status', INVOICE_STATUS_PAID)
+            ->whereRaw('COALESCE(paid_at, updated_at) >= ?', [now()->startOfMonth()->toDateTimeString()])
+            ->whereRaw('COALESCE(paid_at, updated_at) <= ?', [now()->endOfMonth()->toDateTimeString()])
+            ->sum('amount');
+
         // Older arrears: pending invoices due before this month.
         $arrears = (float) $inv()
             ->where('status', '!=', INVOICE_STATUS_PAID)
@@ -250,6 +260,7 @@ class DashboardController extends Controller
             'mpTrend'       => $trend,
             'mpExpected'    => $billed,
             'mpCollected'   => $collected,
+            'mpReceived'    => $received,
             'mpOutstanding' => max(0, $billed - $collected),
             'mpArrears'     => $arrears,
             'mpInvoices'    => $count,
