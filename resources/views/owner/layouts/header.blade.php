@@ -293,11 +293,17 @@
 
 <style>
     /* ── Subscription Banner ──────────────────────────────────── */
+    #page-topbar .navbar-header { column-gap: 20px; } /* keeps the widened banner off the toggle and icons */
+    #page-topbar .navbar-header > .d-flex { flex-shrink: 0; } /* the banner gives way, never the menu toggle or profile */
     .subscription-banner {
         --accent: #185FA5;   /* state-driven; overridden per modifier below */
         --tint:   #E6F1FB;
-        width: 50%;
-        max-width: 620px;
+        /* Grows into the free space between the menu toggle and the icons (was 50% / 620px, which
+           squeezed the paused/grace copy onto four lines and bulged into the page). */
+        flex: 0 1 820px;
+        width: auto;
+        min-width: 0;
+        max-width: 820px;
         margin: 0 auto;
         background: #ffffff;
         border: 0.5px solid #e5e7eb;

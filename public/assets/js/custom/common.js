@@ -185,7 +185,7 @@ $(document).on("click", ".subscriptionCancel", function () {
     let stateSelect = $(this);
     csConfirm({
         title: "Cancel this subscription?",
-        message: "This can't be undone.",
+        message: "The plan ends today and isn't restored — to get it back you choose a plan again. Your data stays.",
         tone: "danger",
         confirmText: "Yes, cancel",
     }).then(function (ok) {
