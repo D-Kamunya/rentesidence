@@ -88,7 +88,8 @@
         {{ __('Every vacant unit you have is already a live, shareable web page — no setup, no teardown. Post the QR on the premises or share the link when someone asks “what do you have available?”. It always shows your current vacancies, and when you have none it quietly collects interested tenants for you.') }}
       </p>
 
-      @if (app(\App\Services\OwnerStandingService::class)->isPaused((int) auth()->id()))
+      @php $vshPaused = app(\App\Services\OwnerStandingService::class)->isPaused((int) auth()->id()); @endphp
+      @if ($vshPaused)
         <div class="cs-paused-note" role="status">
           <strong>{{ __('Your account is paused, so these pages aren\'t taking applications right now.') }}</strong>
           {{ __('Your vacancies are off House Hunt, and anyone scanning a QR or opening a link sees “Not taking applications online right now” with a form to be told when homes open up — so posters and links already out there keep catching interest. Renew or switch plan and everything goes live again at once.') }}
@@ -106,8 +107,13 @@
           <div class="vsh-qr">{!! $ownerQr !!}</div>
           <div class="vsh-owner__body">
             <p class="eyebrow">{{ __('Your vacancies — all properties') }}</p>
-            <h4>{{ $totalVacant }} {{ trans_choice('vacant unit|vacant units', $totalVacant) }} {{ __('live right now') }}</h4>
-            <p>{{ __('This one link covers every property you manage. Share it anywhere — WhatsApp, your bio, a flyer — and tenants can browse and apply themselves.') }}</p>
+            @if ($vshPaused)
+              <h4>{{ $totalVacant }} {{ trans_choice('vacant unit|vacant units', $totalVacant) }} {{ __('— on hold while paused') }}</h4>
+              <p>{{ __('This link still works: visitors see you\'re not taking applications online right now and can leave their number to hear when homes open up.') }}</p>
+            @else
+              <h4>{{ $totalVacant }} {{ trans_choice('vacant unit|vacant units', $totalVacant) }} {{ __('live right now') }}</h4>
+              <p>{{ __('This one link covers every property you manage. Share it anywhere — WhatsApp, your bio, a flyer — and tenants can browse and apply themselves.') }}</p>
+            @endif
             <div class="vsh-linkrow">
               <span class="vsh-link" id="ownerLink">{{ $ownerUrl }}</span>
               <button type="button" class="vsh-btn vsh-btn--light" onclick="vshCopy('{{ $ownerUrl }}')">
