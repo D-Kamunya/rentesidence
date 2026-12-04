@@ -24,7 +24,7 @@ class InvoiceRecurringRequest extends FormRequest
     public function rules()
     {
         return [
-            'invoice_prefix' => 'required',
+            'invoice_prefix' => 'nullable', // ignored at generation: the owner's prefix setting is used
             'property_id' => 'required',
             'property_unit_id' => 'required',
             'due_day_after' => 'required',

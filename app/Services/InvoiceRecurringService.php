@@ -49,7 +49,7 @@ class InvoiceRecurringService
 
         return DB::transaction(function () use ($tenant, $setting, $periodStart, $overrideAmount, $overrideDescription) {
             $invoice = new Invoice();
-            $invoice->name = $setting->invoice_prefix;
+            $invoice->name = ownerInvoicePrefix((int) $setting->owner_user_id); // the owner's ONE prefix setting
             $invoice->tenant_id = $tenant->id;
             $invoice->owner_user_id = $setting->owner_user_id;
             $invoice->invoice_recurring_setting_id = $setting->id;
@@ -83,7 +83,7 @@ class InvoiceRecurringService
                     $ii->invoice_id      = $invoice->id;
                     $ii->invoice_type_id = $item->invoice_type_id;
                     $ii->amount          = $item->amount;
-                    $ii->description     = $item->description;
+                    $ii->description     = InvoiceItem::descriptionOr($item->description, $invoice); // blank → "Billed for <month>"
                     $ii->save();
                     $total += $ii->amount;
                 }
@@ -475,7 +475,7 @@ class InvoiceRecurringService
 
         $invoice = DB::transaction(function () use ($tenant, $ownerUserId, $period, $dueDate, $rentType, $rentAmount, $rentDesc, $deposit, $depSvc) {
             $invoice = new Invoice();
-            $invoice->name             = 'INV';
+            $invoice->name             = ownerInvoicePrefix((int) $ownerUserId);
             $invoice->tenant_id        = $tenant->id;
             $invoice->owner_user_id    = $ownerUserId;
             $invoice->property_id      = $tenant->property_id;
@@ -584,7 +584,7 @@ class InvoiceRecurringService
 
         return DB::transaction(function () use ($tenant, $setting, $amount, $type) {
             $invoice = new Invoice();
-            $invoice->name = $setting->invoice_prefix;
+            $invoice->name = ownerInvoicePrefix((int) $setting->owner_user_id); // the owner's ONE prefix setting
             $invoice->tenant_id = $tenant->id;
             $invoice->owner_user_id = $setting->owner_user_id;
             $invoice->invoice_recurring_setting_id = $setting->id;
@@ -716,7 +716,7 @@ class InvoiceRecurringService
         try {
             return DB::transaction(function () use ($tenant, $ownerUserId, $recurringType, $rent, $rentType, $dueDayAfter) {
                 $setting = new InvoiceRecurringSetting();
-                $setting->invoice_prefix   = 'INV';
+                $setting->invoice_prefix   = ownerInvoicePrefix((int) $ownerUserId); // informational; generation reads the owner setting
                 $setting->owner_user_id    = $ownerUserId;
                 $setting->property_id      = $tenant->property_id;
                 $setting->property_unit_id = $tenant->unit_id;
@@ -760,7 +760,7 @@ class InvoiceRecurringService
                     ->orWhereRaw('property_units.unit_name LIKE ?', ["%{$keyword}%"]);
             })
             ->addColumn('prefix', function ($invoiceRecurring) {
-                return '<h6>' . $invoiceRecurring->invoice_prefix . '</h6>';
+                return '<h6>' . e(ownerInvoicePrefix((int) $invoiceRecurring->owner_user_id)) . '</h6>';
             })
             ->addColumn('property', function ($invoiceRecurring) {
                 return '<h6>' . @$invoiceRecurring->propertyName . '</h6>
@@ -886,7 +886,7 @@ class InvoiceRecurringService
             $invoiceRecurring = new InvoiceRecurringSetting();
         }
 
-        $invoiceRecurring->invoice_prefix = $request->invoice_prefix;
+        $invoiceRecurring->invoice_prefix = ownerInvoicePrefix((int) auth()->id()); // informational; generation reads the owner setting
         $invoiceRecurring->owner_user_id = auth()->id();
         $invoiceRecurring->property_id = $tenant->property_id;
         $invoiceRecurring->property_unit_id = $tenant->unit_id;
@@ -932,7 +932,8 @@ class InvoiceRecurringService
 
         $invoiceRecurringItem->invoice_recurring_setting_id = $invoiceRecurring->id;
         $invoiceRecurringItem->invoice_type_id = $request->invoiceItem['invoice_type_id'][$index];
-        // Optional (validation is nullable); the column is NOT NULL, so a blank note is stored as ''.
+        // Optional (validation is nullable); stays blank on the SETTING — each generated invoice then
+        // gets its own "Billed for <month>" (InvoiceItem::descriptionOr). Column is NOT NULL, so ''.
         $invoiceRecurringItem->description = (string) ($request->invoiceItem['description'][$index] ?? '');
         $invoiceRecurringItem->updated_at = now();
         $invoiceType = InvoiceType::findOrFail($request->invoiceItem['invoice_type_id'][$index]);

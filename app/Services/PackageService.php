@@ -252,6 +252,15 @@ class PackageService
             $ownerUser = User::where('role', USER_ROLE_OWNER)->findOrFail($request->user_id);
             $adminUser = User::where('role', USER_ROLE_ADMIN)->first();
 
+            // Same lock the owner's own plan page applies: while a financing facility is active the
+            // owner must stay on Transaction (repayments are deducted from rent at source).
+            try {
+                app(\App\Centresidence\Services\PaymentModeService::class)
+                    ->assertCanSwitchTo((int) $ownerUser->id, $package->pricing_model ?? 'free');
+            } catch (\App\Centresidence\Exceptions\FacilityActiveModeLockException $e) {
+                throw new Exception(__('This owner has an active financing facility, so they must stay on the Transaction plan until it is repaid.'));
+            }
+
             $gateway  = Gateway::where(['owner_user_id' => $adminUser->id, 'slug' => 'cash'])->firstOrFail();
             $currency = Currency::where('current_currency', 'on')->first()->currency_code;
 

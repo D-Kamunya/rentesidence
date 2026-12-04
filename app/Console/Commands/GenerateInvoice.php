@@ -159,7 +159,7 @@ class GenerateInvoice extends Command
         try {
             $now = now();
             $invoice = new Invoice();
-            $invoice->name = $invoiceRecurring->invoice_prefix;
+            $invoice->name = ownerInvoicePrefix((int) $invoiceRecurring->owner_user_id); // the owner's ONE prefix setting
             $invoice->tenant_id = $tenant->id;
             $invoice->owner_user_id = $invoiceRecurring->owner_user_id;
             $invoice->invoice_recurring_setting_id = $invoiceRecurring->id;
@@ -177,7 +177,7 @@ class GenerateInvoice extends Command
                 $invoiceItem->invoice_id = $invoice->id;
                 $invoiceItem->invoice_type_id = $item->invoice_type_id;
                 $invoiceItem->amount = $item->amount;
-                $invoiceItem->description = $item->description;
+                $invoiceItem->description = InvoiceItem::descriptionOr($item->description, $invoice); // blank → "Billed for <month>"
                 $invoiceItem->save();
                 $totalAmount += $invoiceItem->amount;
             }

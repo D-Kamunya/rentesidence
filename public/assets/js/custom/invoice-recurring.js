@@ -82,9 +82,7 @@
         selector.find(".error-message").remove();
         selector.modal("show");
         selector.find("input[name=id]").val(response.data.invoice.id);
-        selector
-            .find("input[name=invoice_prefix]")
-            .val(response.data.invoice.invoice_prefix);
+        // invoice_prefix is display-only: the owner's one prefix setting (Settings → Invoice Type).
         selector
             .find("select[name=property_id]")
             .val(response.data.invoice.property_id);

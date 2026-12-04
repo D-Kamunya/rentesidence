@@ -80,11 +80,21 @@
         .vsh-copytoast{position:fixed;bottom:26px;left:50%;transform:translateX(-50%);background:#1B1E22;color:#fff;
           padding:11px 20px;border-radius:10px;font-size:13.5px;font-weight:600;opacity:0;pointer-events:none;transition:.2s;z-index:9999}
         .vsh-copytoast.show{opacity:1}
+        .vsh-btn-renew{display:inline-block;background:var(--cs-blue);color:#fff!important;border-radius:9px;padding:8px 14px;font-size:13px;font-weight:600;text-decoration:none}
+        .vsh-btn-renew:hover{background:#134d86;color:#fff}
       </style>
 
       <p class="vsh-intro">
         {{ __('Every vacant unit you have is already a live, shareable web page — no setup, no teardown. Post the QR on the premises or share the link when someone asks “what do you have available?”. It always shows your current vacancies, and when you have none it quietly collects interested tenants for you.') }}
       </p>
+
+      @if (app(\App\Services\OwnerStandingService::class)->isPaused((int) auth()->id()))
+        <div class="cs-paused-note" role="status">
+          <strong>{{ __('Your account is paused, so these pages aren\'t taking applications right now.') }}</strong>
+          {{ __('Your vacancies are off House Hunt, and anyone scanning a QR or opening a link sees “Not taking applications online right now” with a form to be told when homes open up — so posters and links already out there keep catching interest. Renew or switch plan and everything goes live again at once.') }}
+          <div class="mt-2"><a href="{{ route('owner.subscription.index') }}" class="vsh-btn-renew">{{ __('Renew or switch plan') }}</a></div>
+        </div>
+      @endif
 
       @if($tokenMissing)
         <div class="alert alert-warning">

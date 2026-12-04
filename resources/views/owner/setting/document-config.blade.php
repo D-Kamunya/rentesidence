@@ -40,7 +40,7 @@
                                                     </div>
                                                     <div class="col-md-6">
                                                         <div class="property-details-right text-end">
-                                                            <button type="button" class="theme-btn" id="add"
+                                                            <button type="button" class="theme-btn" id="add" data-paused-lock
                                                                 title="{{ __('Add Document Config') }}">
                                                                 {{ __('Add Document Config') }}
                                                             </button>

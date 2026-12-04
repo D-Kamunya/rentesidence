@@ -87,7 +87,7 @@
                                     {{ __('Settle to invoice') }}
                                 </a>
                             @else
-                                <button type="button" class="ow-btn ow-btn--primary" id="add" title="{{ __('New Invoice') }}">
+                                <button type="button" class="ow-btn ow-btn--primary" id="add" data-paused-lock title="{{ __('New Invoice') }}">
                                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
                                         <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
                                     </svg>
@@ -327,7 +327,8 @@
                             <div class="row">
                                 <div class="col-md-12 mb-3">
                                     <label class="ow-label">{{ __('Invoice prefix') }}</label>
-                                    <input type="text" name="name" value="INV" class="form-control ow-input">
+                                    <input type="text" name="name" value="{{ ownerInvoicePrefix((int) auth()->id()) }}" class="form-control ow-input" readonly>
+                                    <small class="ow-help d-block mt-1" style="font-size:12px;color:#6b7280">{{ __('Set once for all your invoices in') }} <a href="{{ route('owner.setting.invoice-type.index') }}#invoicePrefix">{{ __('Settings → Invoice Type') }}</a>.</small>
                                 </div>
                                 <div class="col-md-6 mb-3">
                                     <label class="ow-label">{{ __('Property') }}</label>
@@ -393,7 +394,7 @@
                                             </div>
                                             <div class="col-md-12">
                                                 <label class="ow-label">{{ __('Description') }}</label>
-                                                <textarea class="form-control ow-input invoiceItem-description" name="invoiceItem[description][]" placeholder="{{ __('Optional notes…') }}" rows="2"></textarea>
+                                                <textarea class="form-control ow-input invoiceItem-description" name="invoiceItem[description][]" placeholder="{{ __('Optional — left blank it reads “Billed for <month>”') }}" rows="2"></textarea>
                                             </div>
                                         </div>
                                     </div>
@@ -432,7 +433,8 @@
                             <div class="row">
                                 <div class="col-md-12 mb-3">
                                     <label class="ow-label">{{ __('Invoice prefix') }}</label>
-                                    <input type="text" name="name" value="INV" class="form-control ow-input">
+                                    <input type="text" name="name" value="{{ ownerInvoicePrefix((int) auth()->id()) }}" class="form-control ow-input" readonly>
+                                    <small class="ow-help d-block mt-1" style="font-size:12px;color:#6b7280">{{ __('Set once for all your invoices in') }} <a href="{{ route('owner.setting.invoice-type.index') }}#invoicePrefix">{{ __('Settings → Invoice Type') }}</a>.</small>
                                 </div>
                                 <div class="col-md-6 mb-3">
                                     <label class="ow-label">{{ __('Property') }}</label>

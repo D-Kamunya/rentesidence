@@ -28,7 +28,7 @@ class InvoiceRequest extends FormRequest
     public function rules()
     {
         return [
-            'name' => 'required',
+            'name' => 'nullable', // ignored: the prefix is the owner's setting (ownerInvoicePrefix)
             'property_id' => 'required',
             'property_unit_id' => 'required',
             'due_date' => 'required',
