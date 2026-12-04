@@ -9,6 +9,8 @@ $("#instantPayBtn").on("click", function () {
     if (number == "") {
         toastr.error("Please enter M-PESA Number");
         $("#instantPayBtn").attr("type", "button");
+    } else if ($("#mpesa_account_id").length && !$("#mpesa_account_id").val()) {
+        toastr.error("Please choose the account you're paying to");
     } else {
         var payment_form = document.getElementById("instant-invoice-pay-form");
         showMpesaPreloader();

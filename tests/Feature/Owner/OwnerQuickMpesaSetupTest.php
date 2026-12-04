@@ -37,7 +37,8 @@ class OwnerQuickMpesaSetupTest extends TestCase
         });
         Schema::create('mpesa_accounts', function ($t) {
             $t->id(); $t->unsignedBigInteger('owner_user_id'); $t->unsignedBigInteger('gateway_id')->nullable();
-            $t->string('account_type')->nullable(); $t->string('paybill')->nullable(); $t->string('till_number')->nullable();
+            $t->string('account_type')->nullable(); $t->string('label', 40)->nullable(); $t->boolean('applies_to_all')->default(true);
+            $t->string('paybill')->nullable(); $t->string('till_number')->nullable();
             $t->string('account_name')->nullable(); $t->string('passkey')->nullable(); $t->tinyInteger('status')->nullable();
             $t->softDeletes(); $t->timestamps();
         });
@@ -95,7 +96,8 @@ class OwnerQuickMpesaSetupTest extends TestCase
 
         // A pre-existing account from the full settings form must survive inline setup.
         $gw = Gateway::create(['owner_user_id' => 1, 'slug' => 'mpesa', 'status' => DEACTIVATE]);
-        MpesaAccount::create(['owner_user_id' => 1, 'gateway_id' => $gw->id, 'account_type' => 'PAYBILL', 'paybill' => '111111', 'account_name' => 'Old', 'status' => ACTIVE]);
+        // (Switched off — a second ACTIVE All-properties account is refused; see the test below.)
+        MpesaAccount::create(['owner_user_id' => 1, 'gateway_id' => $gw->id, 'account_type' => 'PAYBILL', 'paybill' => '111111', 'account_name' => 'Old', 'status' => DEACTIVATE]);
 
         // Run the same till twice — same type updates in place, so no duplicate piles up.
         $svc->quickMpesaSetup(['account_type' => 'TILLNUMBER', 'till_number' => '5203988']);
@@ -103,5 +105,18 @@ class OwnerQuickMpesaSetupTest extends TestCase
 
         $this->assertSame(1, MpesaAccount::where('owner_user_id', 1)->where('account_type', 'TILLNUMBER')->count());
         $this->assertSame(1, MpesaAccount::where('owner_user_id', 1)->where('account_type', 'PAYBILL')->count()); // the old one is untouched
+    }
+
+    public function test_quick_setup_refuses_a_second_active_all_properties_account(): void
+    {
+        $this->actAsOwner();
+        $gw = Gateway::create(['owner_user_id' => 1, 'slug' => 'mpesa', 'status' => ACTIVE]);
+        MpesaAccount::create(['owner_user_id' => 1, 'gateway_id' => $gw->id, 'account_type' => 'PAYBILL', 'paybill' => '400200', 'account_name' => '77', 'status' => ACTIVE]);
+
+        $res = app(GatewayService::class)->quickMpesaSetup(['account_type' => 'TILLNUMBER', 'till_number' => '5203988']);
+
+        $this->assertSame(500, $res->getStatusCode());
+        $this->assertStringContainsString('Paybill 400200', $res->getData(true)['message']);
+        $this->assertSame(0, MpesaAccount::where('owner_user_id', 1)->where('account_type', 'TILLNUMBER')->count());
     }
 }

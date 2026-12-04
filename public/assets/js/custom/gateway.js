@@ -159,7 +159,8 @@ function getDataEditRes(response) {
         selector.find(".mpesa-div").show();
 
         var mpesaAccounts = response.data.mpesaAccounts;
-        var mpesaHtml = "";
+        csMpesaProperties = response.data.mpesaProperties || [];
+        var mpesaHtml = csMpesaCoverageNote(response.data.mpesaCoverage);
         if (mpesaAccounts.length > 0) {
             mpesaHtml += ``;
 
@@ -223,6 +224,8 @@ function getDataEditRes(response) {
                                                 <input type="hidden" name="mpesaAccount[account_name][]" class="form-control account-name" id="account-name" placeholder="Account Number" value="${mpesaAccount[1].account_name}">
                                                 `;
                 }
+
+                mpesaHtml += csMpesaScopeHtml(mpesaAccount[1]);
 
                 mpesaHtml += `<div class="row mb-20">
                                 <div class="col-12 text-end"><button type="button" class="red-color remove-mpesa-account" title="Remove">Remove</button></div>
@@ -399,6 +402,72 @@ $(document).on("click", ".remove-mpesa-account", function () {
     $(this).closest(".multi-mpesa-accounts").remove();
 });
 
+// ── M-Pesa "Label" + "Use for" ─────────────────────────────────────────────────────────────
+// Each account says which properties it serves, so checkout picks it and the tenant never chooses.
+// Specific properties beat "All properties". The server refuses overlaps (MpesaAccountResolver).
+// The admin's platform accounts have no properties → only the label shows.
+var csMpesaProperties = [];
+
+function csEsc(v) {
+    return String(v == null ? "" : v).replace(/[&<>"']/g, function (c) {
+        return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+}
+
+function csMpesaScopeHtml(acc) {
+    var label = acc ? acc.label : "";
+    var specific = acc ? (acc.applies_to_all === false || acc.applies_to_all === 0) : false;
+    var ids = acc && acc.property_ids ? acc.property_ids.map(Number) : [];
+    var html = `<div class="col-12 mb-20">
+                    <label class="label-text-title color-heading font-medium mb-2">Label <span class="text-muted fw-normal">(optional · tenants see this)</span></label>
+                    <input type="text" name="mpesaAccount[label][]" class="form-control mpesa-label" maxlength="40" placeholder="e.g. Rent – Riverside" value="${csEsc(label)}">
+                </div>`;
+    if (!csMpesaProperties.length) {
+        return html + `<input type="hidden" name="mpesaAccount[use_for][]" value="all">
+                       <input type="hidden" name="mpesaAccount[property_ids][]" value="">`;
+    }
+    var boxes = csMpesaProperties.map(function (p) {
+        var on = ids.indexOf(Number(p.id)) !== -1 ? "checked" : "";
+        return `<label class="d-inline-flex align-items-center me-3 mb-2" style="gap:6px;">
+                    <input type="checkbox" class="mpesa-prop-cb" value="${Number(p.id)}" ${on}> ${csEsc(p.name)}
+                </label>`;
+    }).join("");
+    return html + `<div class="col-12 mb-20 mpesa-scope">
+                <label class="label-text-title color-heading font-medium mb-2">Use for</label>
+                <select name="mpesaAccount[use_for][]" class="form-control mpesa-use-for">
+                    <option value="all" ${specific ? "" : "selected"}>All properties</option>
+                    <option value="specific" ${specific ? "selected" : ""}>Specific properties</option>
+                </select>
+                <input type="hidden" name="mpesaAccount[property_ids][]" class="mpesa-property-ids" value="${ids.join(",")}">
+                <div class="mpesa-prop-list mt-2" ${specific ? "" : 'style="display:none;"'}>${boxes}
+                    <div class="text-muted small">A property ticked here uses this account instead of your All-properties account.</div>
+                </div>
+            </div>`;
+}
+
+function csMpesaCoverageNote(cov) {
+    if (!cov) return "";
+    var parts = [];
+    if (cov.overlapping && cov.overlapping.length) {
+        parts.push("Tenants at <b>" + cov.overlapping.map(csEsc).join(", ") + "</b> currently have to choose between accounts. Set each account's <b>Use for</b> so each property has one account, then save.");
+    }
+    if (cov.uncovered && cov.uncovered.length) {
+        parts.push("No active account covers <b>" + cov.uncovered.map(csEsc).join(", ") + "</b>, so tenants there can't pay by M-Pesa.");
+    }
+    return parts.length
+        ? `<div class="alert alert-warning mb-25" style="font-size:13px;">${parts.join("<br>")}</div>`
+        : "";
+}
+
+$(document).on("change", ".mpesa-use-for", function () {
+    $(this).closest(".mpesa-scope").find(".mpesa-prop-list").toggle($(this).val() === "specific");
+});
+$(document).on("change", ".mpesa-prop-cb", function () {
+    var $scope = $(this).closest(".mpesa-scope");
+    var ids = $scope.find(".mpesa-prop-cb:checked").map(function () { return this.value; }).get();
+    $scope.find(".mpesa-property-ids").val(ids.join(","));
+});
+
 function addBank() {
     return `<div class="multi-bank bg-white radius-4 theme-border p-20 pb-0 mb-25">
                 <div class="row">
@@ -455,6 +524,7 @@ function addMpesaAccount() {
                         <label for="name" class="label-text-title color-heading font-medium mb-2">Till Number</label>
                                 <input type="text" name="mpesaAccount[till_number][]" class="form-control till-number" id="till-number" placeholder="Till Number" value="">
                     </div>
+                    ${csMpesaScopeHtml(null)}
                     <div class="row mb-20">
                         <div class="col-12 text-end"><button type="button" class="red-color remove-mpesa-account" title="Remove">Remove</button></div>
                     </div>
@@ -480,13 +550,22 @@ $("#editModal form.ajax").on("submit", function (e) {
         var row = $(this);
         if (row.find(".mpesa-account-status").val() != "1") return; // only active destinations
         var type = row.find(".mpesa-account-type").val();
+        var scope = "";
+        if (row.find(".mpesa-use-for").length) {
+            if (row.find(".mpesa-use-for").val() === "specific") {
+                var names = row.find(".mpesa-prop-cb:checked").map(function () { return $.trim($(this).parent().text()); }).get();
+                scope = "  →  " + (names.length ? names.join(", ") : "no property ticked");
+            } else {
+                scope = "  →  All properties";
+            }
+        }
         if (type === "PAYBILL") {
             var pb = $.trim(row.find(".paybill-number").val() || "");
             var ac = $.trim(row.find(".account-name").val() || "");
-            if (pb) lines.push("Paybill " + pb + (ac ? "  ·  Acc: " + ac : ""));
+            if (pb) lines.push("Paybill " + pb + (ac ? "  ·  Acc: " + ac : "") + scope);
         } else if (type === "TILLNUMBER") {
             var till = $.trim(row.find(".till-number").val() || "");
-            if (till) lines.push("Till " + till);
+            if (till) lines.push("Till " + till + scope);
         }
     });
 

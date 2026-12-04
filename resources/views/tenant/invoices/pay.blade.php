@@ -229,19 +229,22 @@
                                                     {{-- One account → nothing to choose: pre-selected, shown as "Paying to" for
                                                          confirmation. The picker only appears when there's a real choice. --}}
                                                     @php $soleMpesa = count($mpesaAccounts) === 1 ? $mpesaAccounts->first() : null; @endphp
+                                                    @if (count($mpesaAccounts) === 0)
+                                                        <div class="form-field">
+                                                            <div class="form-select-custom" style="background:#fff7ed;cursor:default;">
+                                                                {{ __('M-Pesa isn\'t set up for this property yet. Please contact your landlord.') }}
+                                                            </div>
+                                                        </div>
+                                                    @endif
                                                     @if ($soleMpesa)
                                                         <div class="form-field">
                                                             <label class="form-field__label">{{ __('Paying to') }}</label>
                                                             <div class="form-select-custom" style="background:#f8fafc;cursor:default;">
-                                                                @if ($soleMpesa->account_type === 'PAYBILL')
-                                                                    {{ __('Paybill') }} {{ $soleMpesa->paybill }} · {{ __('Acc') }} {{ $soleMpesa->account_name }}
-                                                                @else
-                                                                    {{ __('Till') }} {{ $soleMpesa->till_number }}
-                                                                @endif
+                                                                {{ $soleMpesa->payingToLabel() }}
                                                             </div>
                                                         </div>
                                                     @endif
-                                                    <div class="form-field" @if ($soleMpesa) hidden @endif>
+                                                    <div class="form-field" @if ($soleMpesa || count($mpesaAccounts) === 0) hidden @endif>
                                                         <label class="form-field__label">{{ __('M-Pesa Account') }}</label>
                                                         <select name="mpesa_account_id" id="mpesa_account_id" class="form-select-custom">
                                                             @unless ($soleMpesa)<option value="">{{ __('Select Option') }}</option>@endunless
@@ -251,12 +254,7 @@
                                                                         data-till="{{ $mpesaAccount->till_number }}"
                                                                         data-paybill="{{ $mpesaAccount->paybill }}"
                                                                         data-acc="{{ $mpesaAccount->account_name }}">
-                                                                    {{ $mpesaAccount->account_type }}
-                                                                    @if ($mpesaAccount->account_type === 'PAYBILL')
-                                                                        — Paybill: {{ $mpesaAccount->paybill }}, Acc: {{ $mpesaAccount->account_name }}
-                                                                    @elseif ($mpesaAccount->account_type === 'TILLNUMBER')
-                                                                        — Till: {{ $mpesaAccount->till_number }}
-                                                                    @endif
+                                                                    {{ $mpesaAccount->payingToLabel() }}
                                                                 </option>
                                                             @endforeach
                                                         </select>
