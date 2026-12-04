@@ -30,7 +30,8 @@
                             @if ($owner->marketplace_suspended_reason)
                                 <br><span>{{ __('Reason:') }} {{ $owner->marketplace_suspended_reason }}</span>
                             @endif
-                            <br>{{ __('Orders already paid still need to be completed or refunded. To appeal, open a support ticket.') }}
+                            <br>{{ __('Orders already paid still need to be completed or refunded.') }}
+                            <a href="{{ route('support.index') }}" class="cs-standing-btn cs-standing-btn--danger ms-1 mt-2">{{ __('Appeal with a support ticket') }}</a>
                         </div>
                     @elseif (($marketplaceBlock ?? null) === 'paused')
                         <div class="alert alert-warning mb-4" role="alert">
@@ -68,7 +69,16 @@
                             $isNearLimit     = false;
                         @endphp
 
-                        @if($hasReachedLimit)
+                        @if($marketplaceBlock ?? null)
+                            {{-- Closed marketplace (suspended or paused): nothing to add, so no live link. --}}
+                            <span class="d-block theme-btn-primary" style="opacity:.5;cursor:not-allowed;" aria-disabled="true"
+                              title="{{ __('Adding products is unavailable while your marketplace is closed.') }}">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+                                    <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                                </svg>
+                                {{ __('Add Product/Service') }}
+                            </span>
+                        @elseif($hasReachedLimit)
                             {{-- Limit reached: Upgrade CTA --}}
                             <a href="{{ route('owner.subscription.index', ['current_plan' => 'no']) }}"
                             class="d-block text-decoration-none theme-btn-primary upgrade-btn"
@@ -240,6 +250,7 @@
                                         </div>
 
                                         <div class="product-card__actions">
+                                            @unless($marketplaceBlock ?? null)
                                             <a href="{{ route('owner.products.edit', $product->id) }}" 
                                             class="product-action-btn product-action-btn--edit"
                                             title="{{ __('Edit') }}">
@@ -247,6 +258,7 @@
                                                     <path d="M16 3l5 5L8 21H3v-5L16 3z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
                                                 </svg>
                                             </a>
+                                            @endunless
                                             <form action="{{ route('owner.products.destroy', $product->id) }}" 
                                                 method="POST" 
                                                 class="delete-form"
@@ -390,12 +402,14 @@
                             </div>
                             <h4 class="empty-state__title">{{ __('No products found') }}</h4>
                             <p class="empty-state__text">{{ __('Get started by adding your first product or service.') }}</p>
+                            @unless($marketplaceBlock ?? null)
                             <a href="{{ route('owner.products.create') }}" class="theme-btn-primary">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
                                     <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
                                 </svg>
                                 {{ __('Add Product/Service') }}
                             </a>
+                            @endunless
                         </div>
                     @endif
                 </div>
