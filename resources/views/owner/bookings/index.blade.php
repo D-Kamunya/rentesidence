@@ -30,7 +30,7 @@
                                 <strong>{{ $policyLabel }}</strong>
                                 <span>{{ __('Applies to all your units. Current tenants keep the deposit they agreed to.') }}</span>
                             </div>
-                            <button type="button" class="bk-btn bk-btn-ghost bk-btn-sm" id="bkChangeBtn" onclick="bkShowOptions()">{{ __('Change') }}</button>
+                            <button type="button" class="bk-btn bk-btn-ghost bk-btn-sm" id="bkChangeBtn" data-paused-lock onclick="bkShowOptions()">{{ __('Change') }}</button>
                         </div>
                     @else
                         <div class="bk-current">
@@ -224,7 +224,7 @@
                         </div>
                         <div class="bk-panel-foot">
                             <span class="bk-dirty" id="ibDirty" hidden>{{ __('Unsaved changes') }}</span>
-                            <button type="button" class="bk-btn bk-btn-primary" id="ibSaveBtn" onclick="ibSaveOptions()">
+                            <button type="button" class="bk-btn bk-btn-primary" id="ibSaveBtn" data-paused-lock onclick="ibSaveOptions()">
                                 <i class="ri-save-3-line"></i> {{ __('Save options') }}
                             </button>
                         </div>
@@ -244,7 +244,7 @@
                         @forelse ($properties as $p)
                             <label class="bk-prop">
                                 <span class="bk-prop-name">{{ $p->name }} <small>{{ trans_choice(':count unit|:count units', $p->property_units_count, ['count' => $p->property_units_count]) }}</small></span>
-                                <input type="checkbox" class="bk-toggle" data-id="{{ $p->id }}" @checked($p->instant_book)
+                                <input type="checkbox" class="bk-toggle" data-paused-lock data-id="{{ $p->id }}" @checked($p->instant_book)
                                        @disabled(! $readiness['ready'] && ! $p->instant_book) onchange="ibToggle(this)">
                             </label>
                         @empty

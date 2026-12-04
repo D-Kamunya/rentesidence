@@ -326,7 +326,6 @@ Route::group(['prefix' => 'owner', 'as' => 'owner.', 'middleware' => ['auth', 'o
         Route::get('city-list', [LocationController::class, 'cityList'])->name('city.list');
     });
 
-    Route::get('cache-clear', [SettingController::class, 'cache_clear'])->name('cache.clear');
 
     Route::group(['prefix' => 'ticket', 'as' => 'ticket.'], function () {
         Route::get('/', [TicketController::class, 'index'])->name('index');
@@ -360,13 +359,11 @@ Route::group(['prefix' => 'owner', 'as' => 'owner.', 'middleware' => ['auth', 'o
 
     // Start:: Setting
     Route::group(['prefix' => 'setting', 'as' => 'setting.'], function () {
-        Route::get('general-setting', [SettingController::class, 'generalSetting'])->name('general-setting');
-        Route::post('general-settings-update', [SettingController::class, 'generalSettingUpdate'])->name('general-setting.update');
-        Route::get('color-setting', [SettingController::class, 'colorSetting'])->name('color-setting');
+        // Platform-wide settings (general/colour/SMTP/.env) are ADMIN-only — the owner copies of those
+        // routes wrote global settings and .env for any owner and were removed (2026-12-04).
         Route::get('tax-setting', [SettingController::class, 'taxSetting'])->name('tax-setting');
         Route::post('tax-setting-update', [SettingController::class, 'taxSettingUpdate'])->name('tax-update');
-        Route::get('smtp-setting', [SettingController::class, 'smtpSetting'])->name('smtp.setting');
-        Route::post('general-settings-env-update', [SettingController::class, 'generalSettingEnvUpdate'])->name('general-setting-env.update');
+        Route::post('invoice-prefix', [SettingController::class, 'invoicePrefixUpdate'])->name('invoice-prefix.update');
 
         //Start:: Currency Settings
         Route::group(['prefix' => 'currency', 'as' => 'currency.'], function () {

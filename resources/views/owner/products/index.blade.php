@@ -31,12 +31,12 @@
                                 <br><span>{{ __('Reason:') }} {{ $owner->marketplace_suspended_reason }}</span>
                             @endif
                             <br>{{ __('Orders already paid still need to be completed or refunded.') }}
-                            <a href="{{ route('support.index') }}" class="cs-standing-btn cs-standing-btn--danger ms-1 mt-2">{{ __('Appeal with a support ticket') }}</a>
+                            <div class="mt-3"><a href="{{ route('support.index') }}" class="cs-standing-btn cs-standing-btn--danger">{{ __('Appeal with a support ticket') }}</a></div>
                         </div>
                     @elseif (($marketplaceBlock ?? null) === 'paused')
                         <div class="alert alert-warning mb-4" role="alert">
                             <strong>{{ __('Your marketplace is paused') }}</strong> {{ __('because your plan wasn\'t renewed. Tenants can\'t order until you renew or switch plan. Orders already paid still need to be completed or refunded.') }}
-                            <a href="{{ route('owner.subscription.index') }}" class="cs-standing-btn ms-2">{{ __('Renew or switch plan') }}</a>
+                            <div class="mt-3"><a href="{{ route('owner.subscription.index') }}" class="cs-standing-btn">{{ __('Renew or switch plan') }}</a></div>
                         </div>
                     @endif
 

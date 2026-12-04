@@ -29,7 +29,7 @@
                             <div class="row align-items-end">
                                 <div class="col-md-12">
                                     <div class="property-top-search-bar-right text-end">
-                                        <button type="button" class="theme-btn mb-25" id="add"
+                                        <button type="button" class="theme-btn mb-25" id="add" data-paused-lock
                                             title="{{ __('New Send') }}">{{ __('New Send') }}</button>
                                     </div>
                                 </div>

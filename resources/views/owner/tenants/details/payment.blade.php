@@ -329,7 +329,8 @@
                         <div class="row">
                             <div class="col-md-12 mb-3">
                                 <label class="ow-label">{{ __('Invoice prefix') }}</label>
-                                <input type="text" name="name" value="INV" class="form-control ow-input">
+                                <input type="text" name="name" value="{{ ownerInvoicePrefix((int) auth()->id()) }}" class="form-control ow-input" readonly>
+                                <small class="ow-help d-block mt-1" style="font-size:12px;color:#6b7280">{{ __('Set once for all your invoices in') }} <a href="{{ route('owner.setting.invoice-type.index') }}#invoicePrefix">{{ __('Settings → Invoice Type') }}</a>.</small>
                             </div>
                             {{-- This invoice is for THIS tenant's unit — property + unit are fixed. --}}
                             <input type="hidden" name="property_id" value="{{ $tenant->property_id }}">
@@ -379,7 +380,7 @@
                                         </div>
                                         <div class="col-md-12">
                                             <label class="ow-label">{{ __('Description') }}</label>
-                                            <textarea class="form-control ow-input invoiceItem-description" name="invoiceItem[description][]" placeholder="{{ __('Optional notes…') }}" rows="2"></textarea>
+                                            <textarea class="form-control ow-input invoiceItem-description" name="invoiceItem[description][]" placeholder="{{ __('Optional — left blank it reads “Billed for <month>”') }}" rows="2"></textarea>
                                         </div>
                                     </div>
                                 </div>

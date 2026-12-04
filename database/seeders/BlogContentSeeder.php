@@ -38,9 +38,30 @@ class BlogContentSeeder extends Seeder
         $this->seedBatch('blog_content_batch_v4', $this->batch4($catId), $authorId);
         $this->seedBatch('blog_content_batch_v5', $this->batch5($catId), $authorId);
         $this->seedBatch('blog_content_batch_v6', $this->batch6($catId), $authorId);
+        $this->seedBatch('blog_content_batch_v7', $this->batch7($catId), $authorId);
     }
 
     /** Release post — one M-Pesa account per property, picked automatically (2026-12-05). */
+    /** Release post — invoice numbers carry the landlord's own brand (2026-12-04). */
+    private function batch7(array $catId): array
+    {
+        return [
+            [
+                'category_id'      => $catId['rent-and-payments'],
+                'title'            => 'Invoices that carry your name, not ours',
+                'excerpt'          => 'Every invoice number now starts with a prefix made from your business name, and you can set your own in one place.',
+                'meta_description' => 'Kenyan landlords can brand rent invoice numbers with their own business prefix, set once for every manual, recurring and move-in invoice, with clear line descriptions on every bill.',
+                'meta_keywords'    => 'rent invoice number, landlord invoice prefix, branded rent invoices Kenya, property management invoices, rent receipt numbering',
+                'body'             =>
+                    "<p>An invoice number is one of the few things a tenant reads on every bill. If every landlord's invoices start with the same generic code, nothing on the page says whose business it is.</p>"
+                    . "<h3>Your initials, by default</h3><p>Invoice numbers now start with a prefix made from your business name: <em>Selman Heights</em> becomes <strong>SH-00000123</strong>. You don't have to do anything; it's there from your next invoice.</p>"
+                    . "<h3>One place to change it</h3><p>Prefer something else? Set your own prefix once in your settings and every new invoice uses it: manual, recurring and move-in alike. Invoices you've already sent keep their numbers, so your records never shift under you.</p>"
+                    . "<h3>No empty lines</h3><p>Each invoice line can carry a note. If you leave it blank, the line says which month it covers (<em>Billed for December 2026</em>), so a tenant never wonders what a charge is for.</p>"
+                    . "<h3>Small details, real trust</h3><p>A bill that clearly comes from you, numbered your way and explained line by line, is easier to pay and harder to dispute. <a href=\"/\">See how Centresidence handles rent</a>.</p>",
+            ],
+        ];
+    }
+
     private function batch6(array $catId): array
     {
         return [

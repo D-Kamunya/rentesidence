@@ -715,7 +715,11 @@ class InvoiceService
             $invoice = new Invoice();
         }
 
-        $invoice->name                    = $request->name;
+        // Number prefix comes from the owner's ONE setting (Settings → Invoice Type), never the form;
+        // an existing invoice keeps its name (its number was fixed when it was created).
+        if (! $invoice->exists) {
+            $invoice->name                = ownerInvoicePrefix((int) auth()->id());
+        }
         $invoice->tenant_id               = $tenant->id;
         $invoice->owner_user_id           = auth()->id();
         $invoice->property_id             = $tenant->property_id;
@@ -764,8 +768,8 @@ class InvoiceService
 
         $invoiceItem->invoice_id      = $invoice->id;
         $invoiceItem->invoice_type_id = $request->invoiceItem['invoice_type_id'][$index];
-        // Optional (validation is nullable); the column is NOT NULL, so a blank note is stored as ''.
-        $invoiceItem->description     = (string) ($request->invoiceItem['description'][$index] ?? '');
+        // Optional (validation is nullable). Left blank → a neutral "Billed for <month>" line.
+        $invoiceItem->description     = InvoiceItem::descriptionOr($request->invoiceItem['description'][$index] ?? null, $invoice);
         $invoiceItem->updated_at      = now();
 
         $invoiceType = InvoiceType::findOrFail($request->invoiceItem['invoice_type_id'][$index]);

@@ -119,4 +119,22 @@ class OwnerQuickMpesaSetupTest extends TestCase
         $this->assertStringContainsString('Paybill 400200', $res->getData(true)['message']);
         $this->assertSame(0, MpesaAccount::where('owner_user_id', 1)->where('account_type', 'TILLNUMBER')->count());
     }
+
+    public function test_quick_setup_never_changes_a_live_or_scoped_account(): void
+    {
+        $this->actAsOwner();
+        $gw = Gateway::create(['owner_user_id' => 1, 'slug' => 'mpesa', 'status' => ACTIVE]);
+        // An active All-properties TILL: the quick form must refuse, not overwrite its number.
+        $live = MpesaAccount::create(['owner_user_id' => 1, 'gateway_id' => $gw->id, 'account_type' => 'TILLNUMBER', 'till_number' => '1111111', 'applies_to_all' => true, 'status' => ACTIVE]);
+        $res = app(GatewayService::class)->quickMpesaSetup(['account_type' => 'TILLNUMBER', 'till_number' => '5203988']);
+        $this->assertSame(500, $res->getStatusCode());
+        $this->assertSame('1111111', $live->fresh()->till_number);
+
+        // A till scoped to specific properties is never re-used: a new All-properties row is made.
+        $live->update(['applies_to_all' => false]);
+        app(GatewayService::class)->quickMpesaSetup(['account_type' => 'TILLNUMBER', 'till_number' => '5203988']);
+        $this->assertSame('1111111', $live->fresh()->till_number);
+        $this->assertFalse((bool) $live->fresh()->applies_to_all);
+        $this->assertSame(1, MpesaAccount::where('owner_user_id', 1)->where('till_number', '5203988')->where('applies_to_all', true)->count());
+    }
 }

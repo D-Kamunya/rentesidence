@@ -31,6 +31,34 @@
                         <div class="row">
                             @include('owner.setting.sidebar')
                             <div class="col-md-12 col-lg-12 col-xl-8 col-xxl-9">
+                                @php
+                                    $ipOwner = \App\Models\Owner::where('user_id', auth()->id())->first();
+                                    $ipCurrent = ownerInvoicePrefix((int) auth()->id());
+                                    $ipCustom = ownerInvoicePrefixClean((string) ($ipOwner->invoice_prefix ?? '')) !== '';
+                                @endphp
+                                <div class="account-settings-rightside cs-card cs-card--pad cs-controls mb-4" id="invoicePrefix">
+                                    <div class="account-settings-title border-bottom mb-20 pb-20">
+                                        <h4>{{ __('Invoice number prefix') }}</h4>
+                                    </div>
+                                    <p style="font-size:14px;color:#4b5563;margin:0 0 14px;max-width:62ch">
+                                        {{ __('Every new invoice is numbered with this, e.g.') }}
+                                        <strong>{{ $ipCurrent }}-00000123</strong>.
+                                        @if ($ipCustom)
+                                            {{ __('Clear it to go back to the default made from your business name.') }}
+                                        @else
+                                            {{ __('Made from your business name (Profile → Print Details) until you set your own.') }}
+                                        @endif
+                                        {{ __('Invoices already sent keep their numbers.') }}
+                                    </p>
+                                    <form action="{{ route('owner.setting.invoice-prefix.update') }}" method="POST" class="d-flex flex-wrap gap-2 align-items-start">
+                                        @csrf
+                                        <input type="text" name="invoice_prefix" maxlength="12" class="form-control" style="max-width:220px;text-transform:uppercase"
+                                               value="{{ $ipCustom ? $ipOwner->invoice_prefix : '' }}" placeholder="{{ $ipCurrent }}"
+                                               aria-label="{{ __('Invoice number prefix') }}">
+                                        <button type="submit" class="theme-btn">{{ __('Save') }}</button>
+                                    </form>
+                                    <small style="display:block;margin-top:6px;font-size:12px;color:#6b7280">{{ __('Letters and numbers only, up to 12.') }}</small>
+                                </div>
                                 <div class="account-settings-rightside cs-card cs-card--pad cs-controls">
                                     <div class="invoice-type-settings-page-area">
                                         <div class="account-settings-content-box">
@@ -41,7 +69,7 @@
                                                     </div>
                                                     <div class="col-md-6">
                                                         <div class="property-details-right text-end">
-                                                            <button type="button" class="theme-btn" id="add"
+                                                            <button type="button" class="theme-btn" id="add" data-paused-lock
                                                                 title="{{ __('Add Invoice Type') }}">
                                                                 {{ __('Add Invoice Type') }}
                                                             </button>

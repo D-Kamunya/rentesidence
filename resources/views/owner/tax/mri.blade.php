@@ -11,6 +11,13 @@
                     <p class="mri-sub">{{ __('Your monthly rental income (MRI) report, prepared from the residential rent you received. You file it on iTax.') }}</p>
                 </div>
 
+                @if (app(\App\Services\OwnerStandingService::class)->isPaused((int) auth()->id()))
+                    <div class="cs-paused-note" role="status">
+                        <strong>{{ __('Your account is paused.') }}</strong>
+                        {{ __('We\'ve stopped preparing new monthly reports and reminders until you renew or switch plan. Every month stays here to view and download — tax is still due on rent you received while paused, so keep filing.') }}
+                    </div>
+                @endif
+
                 {{-- Pick ANY month (incl. older than the 12 listed below) and, with several
                      properties, a single-property view. --}}
                 <form method="GET" class="mri-filter">
@@ -189,7 +196,7 @@
                             <span>{{ __('Also send it to my accountant (optional)') }}</span>
                             <input type="email" name="accountant_email" class="mri-input" value="{{ $settings['accountant_email'] }}" placeholder="accountant@example.com">
                         </label>
-                        <button type="button" class="mri-btn mri-btn-ghost" onclick="mriSaveSettings()">{{ __('Save') }}</button>
+                        <button type="button" class="mri-btn mri-btn-ghost" data-paused-lock onclick="mriSaveSettings()">{{ __('Save') }}</button>
                     </form>
                 </section>
 
