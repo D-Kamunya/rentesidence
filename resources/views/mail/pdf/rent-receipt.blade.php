@@ -11,6 +11,7 @@
     .head { width: 100%; border-collapse: collapse; margin-bottom: 24px; }
     .head td { vertical-align: top; }
     .brand { font-size: 19px; font-weight: bold; color: #0F2A52; }
+    .brand-tag { font-size: 8.5px; color: #185FA5; letter-spacing: 1px; text-transform: uppercase; margin-top: 2px; }
     .brand-sub { font-size: 10px; color: #7C828C; letter-spacing: 1px; text-transform: uppercase; margin-top: 3px; }
     .rc-title { font-size: 13px; font-weight: bold; color: #185FA5; text-align: right; letter-spacing: .5px; }
     .paid {
@@ -54,6 +55,7 @@
                     <td style="vertical-align:middle;padding:0 0 0 {{ $csLogoData ? '10px' : '0' }};">
                         <div class="brand">{{ $r['appName'] }}</div>
                         <div class="brand-sub">Rent Payment Receipt</div>
+                        <div class="brand-tag">Real Estate. Simplified. Connected.</div>
                     </td>
                 </tr></table>
             </td>

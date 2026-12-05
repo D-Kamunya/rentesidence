@@ -17,6 +17,7 @@
         .card__top{background:linear-gradient(135deg,#0F2A4A,#185FA5);color:#fff;padding:34px 32px 26px;text-align:center;}
         .card__logo{width:66px;height:66px;border-radius:16px;margin:0 auto 14px;display:block;box-shadow:0 8px 22px rgba(0,0,0,.3);}
         .card__prop{font-size:13px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#BBD4EE;margin:0 0 6px;}
+        .card__tagline{font-size:11.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#AFD0F0;margin:0 0 10px;}
         .card__h1{font-size:25px;font-weight:800;margin:0;line-height:1.15;letter-spacing:-.01em;}
         .card__body{padding:28px 32px 32px;text-align:center;}
         .qr{width:240px;height:240px;margin:0 auto 8px;display:flex;align-items:center;justify-content:center;}
@@ -43,6 +44,7 @@
     <div class="sheet">
         <div class="card__top">
             <img src="{{ asset('assets/images/cs-icon.png') }}" alt="{{ $appName }}" class="card__logo">
+            <p class="card__tagline">{{ __('Real Estate. Simplified. Connected.') }}</p>
             <p class="card__prop">{{ __('Tenant onboarding') }} · {{ $property->name }}</p>
             <h1 class="card__h1">{{ __('Set up your rent app') }}</h1>
         </div>

@@ -14,6 +14,7 @@
             display:flex;align-items:center;justify-content:center;padding:24px;}
         .gs{max-width:400px;width:100%;text-align:center;}
         .gs__logo{width:96px;height:96px;border-radius:24px;margin:0 auto 22px;display:block;box-shadow:0 16px 44px rgba(0,0,0,.45);}
+        .gs__tagline{font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#9FC3EA;margin:-4px 0 14px;}
         .gs__eyebrow{font-size:12px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:#5CA0E6;margin:0 0 10px;}
         .gs h1{font-size:26px;font-weight:800;line-height:1.15;margin:0 0 12px;letter-spacing:-.01em;}
         .gs p.sub{font-size:15px;color:#AEB6C0;line-height:1.6;margin:0 auto 26px;max-width:32ch;}
@@ -37,6 +38,7 @@
     <div class="gs">
         <img src="{{ asset('assets/images/cs-icon.png') }}" alt="{{ getOption('app_name') ?: 'Centresidence' }}" class="gs__logo">
         <p class="gs__eyebrow">{{ getOption('app_name') ?: 'Centresidence' }}</p>
+        <p class="gs__tagline">{{ __('Real Estate. Simplified. Connected.') }}</p>
         <h1>{{ __('Set up your rent app') }}</h1>
         <p class="sub">{{ __('Pay rent over M-Pesa, keep every receipt, and build your rental score — from your phone.') }}</p>
 
