@@ -82,6 +82,7 @@ class ApplicationsSimilarHomes extends Command
             }
             $units = PropertyUnit::with('property')
                 ->whereDoesntHave('activeTenant')
+                ->listable()
                 ->whereHas('property', fn ($q) => $q->where('owner_user_id', '!=', $property->owner_user_id))
                 ->whereHas('property.propertyDetail', fn ($d) => $d->whereRaw("LOWER({$col}) = ?", [strtolower((string) $val)]))
                 ->orderBy('general_rent')

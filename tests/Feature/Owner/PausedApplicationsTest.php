@@ -49,7 +49,9 @@ class PausedApplicationsTest extends TestCase
         Schema::create('owners', function ($t) { $t->id(); $t->unsignedBigInteger('user_id'); $t->string('standing', 10)->default('active'); $t->boolean('instant_book_screening')->default(false); $t->softDeletes(); $t->timestamps(); });
         Schema::create('properties', function ($t) { $t->id(); $t->unsignedBigInteger('owner_user_id'); $t->string('name')->nullable(); $t->boolean('instant_book')->default(false); $t->softDeletes(); $t->timestamps(); });
         Schema::create('property_details', function ($t) { $t->id(); $t->unsignedBigInteger('property_id'); $t->string('city_id')->nullable(); $t->string('state_id')->nullable(); $t->softDeletes(); $t->timestamps(); });
-        Schema::create('property_units', function ($t) { $t->id(); $t->unsignedBigInteger('property_id'); $t->string('unit_name')->nullable(); $t->decimal('general_rent', 14, 2)->default(0); $t->softDeletes(); $t->timestamps(); });
+        Schema::create('property_units', function ($t) { $t->id(); $t->unsignedBigInteger('property_id'); $t->string('unit_name')->nullable(); $t->decimal('general_rent', 14, 2)->default(0); $t->timestamp('listing_hidden_until')->nullable(); $t->softDeletes(); $t->timestamps(); });
+        Schema::create('property_unit_images', function ($t) { $t->id(); $t->unsignedBigInteger('unit_id'); $t->string('folder_name')->nullable(); $t->string('file_name')->nullable(); $t->softDeletes(); $t->timestamps(); });
+        Schema::create('file_managers', function ($t) { $t->id(); $t->string('origin_type')->nullable(); $t->unsignedBigInteger('origin_id')->nullable(); $t->string('folder_name')->nullable(); $t->string('file_name')->nullable(); $t->softDeletes(); $t->timestamps(); });
         Schema::create('tenants', function ($t) { $t->id(); $t->unsignedBigInteger('owner_user_id')->nullable(); $t->unsignedBigInteger('unit_id')->nullable(); $t->unsignedBigInteger('property_id')->nullable(); $t->tinyInteger('status')->default(1); $t->decimal('general_rent', 12, 2)->default(0); $t->softDeletes(); $t->timestamps(); });
         Schema::create('house_hunt_applications', function ($t) {
             $t->id(); $t->unsignedBigInteger('property_unit_id'); $t->unsignedBigInteger('user_id')->nullable();
@@ -326,5 +328,75 @@ class PausedApplicationsTest extends TestCase
         $this->application(['created_at' => now()->subDays(8), 'similar_homes_opt_in' => true]);
         Artisan::call('applications:similar-homes');
         Mail::assertSent(LifecycleMail::class, fn (LifecycleMail $m) => ! str_contains(json_encode($m->m), 'join'));
+    }
+
+    // ── "Taken? Hide" — keeping the page honest ───────────────────────────────────────────────
+
+    private function hide(int $unitId, $until): void
+    {
+        DB::table('property_units')->where('id', $unitId)->update(['listing_hidden_until' => $until]);
+    }
+
+    public function test_a_hidden_unit_is_off_every_listing_until_the_hide_expires(): void
+    {
+        $this->hide(1, now()->addDays(5));
+        $this->hide(2, now()->subDay()); // an expired hide relists by itself
+        $ps = app(\App\Services\PropertyService::class);
+
+        $ids = $ps->getVacantUnitsForProperty(1)->pluck('id')->all();
+        $this->assertNotContains(1, $ids);
+        $this->assertContains(2, $ids);
+        $this->assertNotContains(1, $ps->getVacantUnitsGroupedForOwner(self::OWNER)->flatten()->pluck('id')->all());
+        $this->assertNotContains(1, \App\Models\PropertyUnit::listable()->pluck('id')->all());
+        $this->assertTrue(\App\Models\PropertyUnit::find(1)->isListingHidden());
+        $this->assertFalse(\App\Models\PropertyUnit::find(2)->isListingHidden());
+    }
+
+    public function test_nobody_can_apply_for_a_hidden_unit(): void
+    {
+        $this->activate();
+        $this->hide(1, now()->addDays(5));
+        $this->app->instance(InstantBookService::class, Mockery::mock(InstantBookService::class)->shouldNotReceive('attempt')->getMock());
+
+        $body = $this->submit([])->getData(true);
+        $this->assertFalse((bool) $body['status']);
+        $this->assertStringContainsString('no longer available', $body['message']);
+        $this->assertSame(0, HouseHuntApplication::count());
+    }
+
+    public function test_similar_homes_never_suggests_a_hidden_unit(): void
+    {
+        $this->hide(100, now()->addDays(5)); // H1, the only same-city match
+        $this->assertSame([], (new \App\Console\Commands\ApplicationsSimilarHomes())->similarHomes(\App\Models\Property::find(1)));
+    }
+
+    public function test_the_owner_hides_and_shows_their_own_unit(): void
+    {
+        $this->actingAs(User::find(self::OWNER));
+        $ctl = app(\App\Http\Controllers\Owner\VacancyShareController::class);
+
+        $ctl->unitListing(Request::create('/x', 'POST', ['action' => 'hide']), 1);
+        $until = \App\Models\PropertyUnit::find(1)->listing_hidden_until;
+        $this->assertTrue($until->between(now()->addDays(\App\Models\PropertyUnit::LISTING_HIDE_DAYS)->subMinute(), now()->addDays(\App\Models\PropertyUnit::LISTING_HIDE_DAYS)->addMinute()));
+
+        $ctl->unitListing(Request::create('/x', 'POST', ['action' => 'show']), 1);
+        $this->assertNull(\App\Models\PropertyUnit::find(1)->listing_hidden_until);
+    }
+
+    public function test_an_owner_cannot_hide_someone_elses_unit(): void
+    {
+        $this->actingAs(User::find(self::OWNER));
+        try {
+            app(\App\Http\Controllers\Owner\VacancyShareController::class)->unitListing(Request::create('/x', 'POST', ['action' => 'hide']), 100);
+            $this->fail('Expected a 404');
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+            $this->assertSame(404, $e->getStatusCode());
+        }
+        $this->assertNull(\App\Models\PropertyUnit::find(100)->listing_hidden_until);
+    }
+
+    public function test_hiding_a_unit_stays_open_while_paused(): void
+    {
+        $this->assertTrue(\App\Http\Middleware\EnforceOwnerStanding::allowed('owner.vacancy.unit-listing'));
     }
 }

@@ -134,6 +134,7 @@ class HouseHuntController extends Controller
                   ->where('tenants.status', DB::raw(TENANT_STATUS_ACTIVE))
             )
             ->whereNull('tenants.id')
+            ->where(fn ($q) => PropertyUnit::whereListable($q))
             ->whereNotNull('property_details.state_id')
             ->distinct()
             ->pluck('property_details.state_id')
@@ -176,6 +177,7 @@ class HouseHuntController extends Controller
                       ->where('tenants.status', DB::raw(TENANT_STATUS_ACTIVE))
                 )
                 ->whereNull('tenants.id')
+                ->where(fn ($q) => PropertyUnit::whereListable($q))
                 ->when($state, fn($q) =>
                     $q->whereRaw('LOWER(property_details.state_id) = ?', [strtolower($state)])
                 )
@@ -216,6 +218,7 @@ class HouseHuntController extends Controller
             ->with(['images', 'property.owner', 'holdingApplication'])
             ->where('property_id', $propertyId)
             ->whereDoesntHave('activeTenant')
+            ->listable()
             ->orderBy('id')
             ->get();
 
@@ -253,6 +256,12 @@ class HouseHuntController extends Controller
             $unitOwnerId = (int) \App\Models\PropertyUnit::join('properties', 'properties.id', '=', 'property_units.property_id')
                 ->where('property_units.id', $request->property_unit_id)->value('properties.owner_user_id');
             $ownerPaused = $unitOwnerId && app(\App\Services\OwnerStandingService::class)->isPaused($unitOwnerId);
+
+            // The owner marked this unit taken (hidden from listings) — e.g. filled offline.
+            if (\App\Models\PropertyUnit::whereKey($request->property_unit_id)->where('listing_hidden_until', '>', now())->exists()) {
+                DB::rollBack();
+                return $this->error([], __('This home is no longer available. Ask to be notified when homes open up here.'));
+            }
 
             // Reserved: an approved applicant is signing for this unit — no new applications
             // until that hold lapses (then it relists on its own).

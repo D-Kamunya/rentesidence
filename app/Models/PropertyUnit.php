@@ -34,6 +34,32 @@ class PropertyUnit extends Model
         return $this->hasOne(HouseHuntApplication::class, 'property_unit_id', 'id')->holdingUnit();
     }
 
+    /** How long "Taken? Hide" keeps a vacant unit off every listing before it relists by itself. */
+    public const LISTING_HIDE_DAYS = 30;
+
+    protected $casts = ['listing_hidden_until' => 'datetime'];
+
+    /**
+     * Units that may appear on public listings: not hidden by the owner (or the hide has expired).
+     * Column-qualified so it also works on join queries.
+     */
+    public function scopeListable($query)
+    {
+        return $query->where(fn ($q) => self::whereListable($q));
+    }
+
+    /** The same rule for plain query builders (DB::table joins). */
+    public static function whereListable($q)
+    {
+        return $q->where(fn ($w) => $w->whereNull('property_units.listing_hidden_until')
+            ->orWhere('property_units.listing_hidden_until', '<=', now()));
+    }
+
+    public function isListingHidden(): bool
+    {
+        return $this->listing_hidden_until !== null && $this->listing_hidden_until->isFuture();
+    }
+
     public function images()
     {
         return $this->hasMany(PropertyUnitImage::class, 'unit_id');
