@@ -118,7 +118,7 @@
                                     @php $lapse = $subscriptionState['standing'] ?? null; @endphp
                                     @if($lapse && $lapse['state'] === 'paused')
                                         <span class="subscription-banner__title">{{ __('Account paused') }}</span>
-                                        <span class="subscription-banner__subtitle">{{ __('Your plan wasn’t renewed. New invoices, bookings and listings are on hold — existing invoices stay payable. Renew or switch plan to carry on.') }}</span>
+                                        <span class="subscription-banner__subtitle">{{ __('Your plan wasn’t renewed. New invoices and bookings are on hold. Your homes stay listed and existing invoices stay payable. Renew or switch plan to carry on.') }}</span>
                                     @elseif($lapse && $lapse['state'] === 'grace')
                                         <span class="subscription-banner__title">{{ __('Plan ended — renew within :d day(s)', ['d' => $lapse['days_left']]) }}</span>
                                         <span class="subscription-banner__subtitle">{{ __('Everything runs until :date, then your account pauses until you renew or switch plan.', ['date' => optional($lapse['grace_ends_at'])->format('j M')]) }}</span>

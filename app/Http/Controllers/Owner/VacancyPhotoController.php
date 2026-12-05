@@ -103,7 +103,7 @@ class VacancyPhotoController extends Controller
             'buildingPhotoUrl' => $hasBuilding ? $buildingPhoto : null,
             'vacantNeedPhotos' => $units->where('is_vacant', true)->where('needs_photos', true)->count(),
             'backRoute'        => $fromOverview ? route('owner.property.photos-overview') : route('owner.vacancy.share'),
-            'backLabel'        => $fromOverview ? __('Back to Property Photos') : __('Back to Share Vacancies'),
+            'backLabel'        => $fromOverview ? __('Back to Property Photos') : __('Back to Property pages & QR'),
         ]);
     }
 

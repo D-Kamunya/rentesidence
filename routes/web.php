@@ -175,6 +175,10 @@ Route::prefix('vacancies')->group(function () {
         ->middleware('throttle:10,10')->name('storefront.notify');
 });
 
+// The printed property QR: a short, re-pointable code that counts the scan then opens the page.
+Route::get('/p/{code}', [\App\Http\Controllers\Storefront\VacancyStorefrontController::class, 'short'])
+    ->where('code', '[A-Za-z0-9]{5,12}')->middleware('throttle:120,1')->name('storefront.short');
+
 // Invite-a-landlord funnel — public landing an invited landlord opens + the intake form.
 // The submit is throttled so a leaked code can't be used to flood the lead pipeline.
 Route::get('/invite/{code}', [\App\Http\Controllers\PublicReferralController::class, 'landing'])->name('referral.invite');

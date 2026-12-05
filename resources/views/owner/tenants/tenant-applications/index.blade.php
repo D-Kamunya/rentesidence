@@ -110,6 +110,13 @@
     display: inline-block; font-size: 13px; font-weight: 600; padding: 3px 10px;
     border-radius: 99px; background: var(--green-light); color: var(--green-dark); white-space: nowrap;
 }
+.ta-card.ta-card--locked { height: auto; }
+.ta-card--locked .ta-blur { filter: blur(5px); user-select: none; pointer-events: none; }
+.ta-locked-pill { font-size: 11px; font-weight: 600; color: #A32D2D; background: #FDF3F3; border: 0.5px solid #F2C6C6; border-radius: 99px; padding: 3px 10px; white-space: nowrap; }
+.ta-locked-body { position: relative; margin-top: 2px; }
+.ta-locked-overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+.ta-locked-overlay span { display: inline-flex; align-items: center; gap: 8px; background: #fff; border: 1px solid #cfe0f2; border-radius: 99px; padding: 8px 14px; font-size: 12.5px; font-weight: 600; color: #134d86; box-shadow: 0 4px 14px rgba(15,23,42,.08); text-align: center; }
+.ta-locked-view { justify-content: center; text-decoration: none; width: 100%; }
 .ta-card-footer {
     padding: 14px 20px 18px; border-top: 0.5px solid var(--gray-200);
     background: var(--gray-50); display: flex; flex-direction: column; gap: 8px;
@@ -382,6 +389,9 @@ select.ta-form-control {
                                 @endphp
                                 <h3 class="mb-sm-0">{{ __('Tenant Applications') }}
                                     <span style="display:inline-flex;align-items:center;font-size:12px;font-weight:600;color:var(--amber);background:var(--amber-light);border:0.5px solid var(--amber-border);border-radius:99px;padding:2px 10px;margin-left:8px;vertical-align:middle;">{{ $applications->count() - $awaitingCount - $payingCount }} {{ __('pending') }}</span>
+                                    @if(isset($lockedSummary) && $lockedSummary->isNotEmpty())
+                                    <span style="display:inline-flex;align-items:center;font-size:12px;font-weight:600;color:#A32D2D;background:#FDF3F3;border:0.5px solid #F2C6C6;border-radius:99px;padding:2px 10px;margin-left:4px;vertical-align:middle;">{{ $lockedSummary->count() }} {{ __('waiting on renewal') }}</span>
+                                    @endif
                                     @if($awaitingCount)
                                     <span style="display:inline-flex;align-items:center;font-size:12px;font-weight:600;color:var(--blue);background:var(--blue-light);border:0.5px solid var(--blue-border);border-radius:99px;padding:2px 10px;margin-left:4px;vertical-align:middle;">{{ $awaitingCount }} {{ __('awaiting signature') }}</span>
                                     @endif
@@ -415,17 +425,54 @@ select.ta-form-control {
                     <p style="font-size:13.5px;color:#6b2a2a;margin:0 0 10px;">
                         {{ __('They arrived while your account is paused, so their details are kept safe until you renew. Then you can review them and book in one click.') }}
                     </p>
-                    <ul style="margin:0 0 12px 18px;padding:0;font-size:13.5px;color:#374151;">
-                        @foreach($lockedSummary as $l)
-                            <li>{{ $l['unit'] }}@if($l['property']) {{ __('at') }} {{ $l['property'] }}@endif <span style="color:#6b7280;">· {{ __('applied :date', ['date' => optional($l['applied_at'])->format('j M')]) }}</span></li>
-                        @endforeach
-                    </ul>
                     <a href="{{ route('owner.subscription.index', ['current_plan' => 'no']) }}" class="btn ta-locked-btn" style="background:#185FA5;color:#fff;border-radius:9px;padding:8px 14px;font-size:13px;font-weight:600;">{{ __('Renew or switch plan') }}</a>
                 </div>
                 @endif
 
                 {{-- Cards Grid --}}
                 <div class="row g-4" id="applicationsGrid">
+
+                    {{-- LOCKED cards: a visual "something is waiting". Everything blurred is a fixed
+                         PLACEHOLDER — never the applicant's data (blur is only paint; view-source would
+                         read it). Real values: unit, property and date, from lockedSummary only. --}}
+                    @foreach(($lockedSummary ?? collect()) as $l)
+                        <div class="col-12 col-md-6 col-xl-4 ta-card-col">
+                            <div class="ta-card ta-card--locked">
+                                <div class="ta-card-head">
+                                    <div class="ta-avatar ta-blur" aria-hidden="true">??</div>
+                                    <div style="min-width:0;flex:1">
+                                        <p class="ta-applicant-name ta-blur" aria-hidden="true">Applicant Name</p>
+                                        <p class="ta-applicant-meta ta-blur" aria-hidden="true">applicant@example.com</p>
+                                    </div>
+                                    <span class="ta-locked-pill">{{ __('Waiting') }}</span>
+                                </div>
+                                <div class="ta-card-body">
+                                    <div class="ta-info-row">
+                                        <span class="ta-info-label">{{ __('Unit') }}</span>
+                                        <span class="ta-info-value">{{ $l['unit'] }}@if($l['property']) · {{ $l['property'] }}@endif</span>
+                                    </div>
+                                    <div class="ta-info-row">
+                                        <span class="ta-info-label">{{ __('Applied') }}</span>
+                                        <span class="ta-info-value">{{ optional($l['applied_at'])->format('j M Y') }}</span>
+                                    </div>
+                                    <div class="ta-locked-body">
+                                        <div class="ta-blur" aria-hidden="true">
+                                            <div class="ta-info-row"><span class="ta-info-label">{{ __('Phone') }}</span><span class="ta-info-value">0700 000 000</span></div>
+                                            <div class="ta-info-row"><span class="ta-info-label">{{ __('Job') }}</span><span class="ta-info-value">Job title here</span></div>
+                                            <div class="ta-info-row"><span class="ta-info-label">{{ __('Household') }}</span><span class="ta-info-value">0 members</span></div>
+                                            <div class="ta-info-row"><span class="ta-info-label">{{ __('Move in') }}</span><span class="ta-info-value">00 Month 0000</span></div>
+                                        </div>
+                                        <div class="ta-locked-overlay">
+                                            <span><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#185FA5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg> {{ __('Details kept safe until you renew') }}</span>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="ta-card-footer">
+                                    <a href="{{ route('owner.subscription.index', ['current_plan' => 'no']) }}" class="ta-btn ta-btn-primary ta-locked-view">{{ __('Renew to view') }}</a>
+                                </div>
+                            </div>
+                        </div>
+                    @endforeach
 
                     @forelse ($applications as $app)
                         @php

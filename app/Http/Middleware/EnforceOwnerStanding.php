@@ -53,7 +53,7 @@ class EnforceOwnerStanding
         'owner.tenant.delete', 'owner.tenant.draft.discard', 'owner.tenant.applications.destroy',
         'owner.products.destroy',
         // keeping the public page honest: hide a unit that was filled offline (can't add the tenant while paused)
-        'owner.vacancy.unit-listing',
+        'owner.vacancy.unit-listing', 'owner.vacancy.page.update',
     ];
 
     public function handle(Request $request, Closure $next)

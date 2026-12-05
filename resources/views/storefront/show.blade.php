@@ -7,6 +7,7 @@
     $currentUrl = url()->current();
     $notified  = session('storefront_notified');
     $notifyEmail = session('notify_email');
+    $twin      = $twin ?? null;   // set on a property page: the building's digital twin
 @endphp
 
 {{--
@@ -258,9 +259,11 @@
 <div class="sf">
 
   {{-- Unified hero — the brand image fills it; the live details are overlaid on a blended scrim --}}
-  <div class="sf-hero">
+  <div class="sf-hero" @if($twin && $twin['photo']) style="background-image:url('{{ $twin['photo'] }}');background-position:center" @endif>
     <div class="sf-hero__scrim"></div>
     <div class="sf-hero__inner">
+      {{-- On a property page the PROPERTY is the hero; our mark is only "Powered by", below. --}}
+      @unless($twin)
       <div class="sf-lockup">
         <img class="sf-lockup__icon" src="{{ asset('assets/images/cs-icon.png') }}" alt="Centresidence"
              onerror="this.style.display='none'">
@@ -269,6 +272,7 @@
           <span class="sf-lockup__tag">{{ __('Real Estate. Simplified. Connected.') }}</span>
         </span>
       </div>
+      @endunless
       @php
           $ibCache = [];
           // Property-scope page: the hero is that property's — show its instant-booking chip there too.
@@ -277,7 +281,7 @@
       @endphp
       <span class="sf-eyebrow">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>
-        {{ __('Available to rent') }}
+        {{ $twin ? ($twin['available'] ? __('Homes available now') : __('Welcome')) : __('Available to rent') }}
       </span>
       @if($heroIb)
         <span class="cs-ib-chip sf-hero-ib"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12L13 2z"/></svg>{{ __('Instant booking — approved on the spot') }}</span>
@@ -286,7 +290,12 @@
       <p class="sf-hero__sub">{{ $subheadline }}</p>
 
       <div class="sf-inforow">
-        @if(!empty($propertyName))
+        @if($twin)
+          <div class="sf-info">
+            <span class="sf-info__ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg></span>
+            <span class="sf-info__txt"><span class="sf-info__k">{{ __('At a glance') }}</span><span class="sf-info__v">{{ trans_choice(':count home|:count homes', $twin['homes'], ['count' => $twin['homes']]) }}@if($twin['bedRange']) · {{ $twin['bedRange'] }}@endif</span></span>
+          </div>
+        @elseif(!empty($propertyName))
           <div class="sf-info">
             <span class="sf-info__ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg></span>
             <span class="sf-info__txt"><span class="sf-info__k">{{ __('Property') }}</span><span class="sf-info__v" title="{{ $propertyName }}">{{ $propertyName }}</span></span>
@@ -294,7 +303,7 @@
         @endif
         <div class="sf-info">
           <span class="sf-info__ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/></svg></span>
-          <span class="sf-info__txt"><span class="sf-info__k">{{ __('Managed by') }}</span><span class="sf-info__v" title="{{ $ownerName }}">{{ $ownerName }}</span></span>
+          <span class="sf-info__txt"><span class="sf-info__k">{{ __('Landlord') }}</span><span class="sf-info__v" title="{{ $ownerName }}">{{ $ownerName }}</span></span>
         </div>
         @if(!empty($location))
           <div class="sf-info">
@@ -302,13 +311,21 @@
             <span class="sf-info__txt"><span class="sf-info__k">{{ __('Location') }}</span><span class="sf-info__v" title="{{ $location }}">{{ $location }}</span></span>
           </div>
         @endif
-        @if($totalUnits > 0)
+        @if($totalUnits > 0 || $twin)
           <div class="sf-info">
             <span class="sf-info__ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg></span>
-            <span class="sf-info__txt"><span class="sf-info__k">{{ __('Available now') }}</span><span class="sf-info__v">{{ $totalUnits }} {{ trans_choice('vacancy|vacancies', $totalUnits) }}</span></span>
+            <span class="sf-info__txt"><span class="sf-info__k">{{ __('Available now') }}</span><span class="sf-info__v">{{ $totalUnits > 0 ? $totalUnits . ' ' . trans_choice('vacancy|vacancies', $totalUnits) : __('Nothing right now') }}</span></span>
           </div>
         @endif
       </div>
+      @if($twin)
+        <div class="tw-herofoot">
+          @if($twin['directions'])
+            <a class="tw-directions" href="{{ $twin['directions'] }}" target="_blank" rel="noopener">{{ __('Get directions') }} →</a>
+          @endif
+          <span class="tw-powered"><img src="{{ asset('assets/images/cs-icon.png') }}" alt="" onerror="this.style.display='none'">{{ __('Powered by :app', ['app' => getOption('app_name') ?: 'Centresidence']) }}</span>
+        </div>
+      @endif
     </div>
   </div>
 
@@ -324,6 +341,10 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="15" height="15"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
         </a>
       </div>
+    @endif
+
+    @if($twin)
+      @include('storefront.partials.twin-about')
     @endif
 
     @if($totalUnits > 0)
@@ -364,34 +385,13 @@
               </div>
             </div>
           @else
-            {{-- Property-scope: show the building's OWN main photo over its units (the name is already
-                 in the hero strip, so this banner leads with "Available units"). --}}
-            @php
-                $thumb    = trim($property->thumbnail_image ?? '');
-                $noImg    = asset('assets/images/no-image.jpg');
-                $hasBanner = $thumb && $thumb !== $noImg;
-                $vCount   = $group->units->count();
-            @endphp
-            <div class="sf-propbanner">
-              @if($hasBanner)
-                <img src="{{ $thumb }}" alt="{{ $property->name }}" loading="lazy" onerror="this.style.display='none'">
-                <div class="sf-propbanner__scrim"></div>
-              @else
-                <div class="sf-propbanner__noimg">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M9 21V13h6v8"/></svg>
-                </div>
-                <div class="sf-propbanner__scrim"></div>
+            {{-- Property page: the building is already the hero, so this is simply its "Available now" section. --}}
+            <div class="tw-sechead" id="available">
+              <h2>{{ __('Available now') }}</h2>
+              <span>{{ $group->units->count() }} {{ trans_choice('vacancy|vacancies', $group->units->count()) }}</span>
+              @if($ibCache[$property->id] ??= (bool) \App\Models\Property::where('id', $property->id)->value('instant_book'))
+                <span class="cs-ib-chip"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12L13 2z"/></svg>{{ __('Instant booking') }}</span>
               @endif
-              <div class="sf-propbanner__body">
-                <h3 class="sf-propbanner__name">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
-                  {{ __('Available units') }}
-                </h3>
-                <span class="sf-propbanner__meta">{{ $vCount }} {{ trans_choice('vacancy|vacancies', $vCount) }} {{ __('available') }}</span>
-                @if($ibCache[$property->id] ??= (bool) \App\Models\Property::where('id', $property->id)->value('instant_book'))
-                  <span class="cs-ib-chip sf-ib"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12L13 2z"/></svg>{{ __('Instant booking') }}</span>
-                @endif
-              </div>
             </div>
           @endif
 
@@ -526,8 +526,8 @@
         <div class="sf-empty__icon">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M9 21V13h6v8"/></svg>
         </div>
-        <h2>{{ __('No vacancies right now') }}</h2>
-        <p>{{ __('Everything here is currently occupied. Leave your details and we’ll be the first to tell you when a home opens up — and you can watch your whole area, not just this one.') }}</p>
+        <h2>{{ __('Nothing available right now') }}</h2>
+        <p>{{ __('Leave your details and we’ll be the first to tell you when a home opens up — and you can watch your whole area, not just this one.') }}</p>
 
         <div class="sf-panel sf-notify">
           @include('storefront.partials.notify-form', ['variant' => 'empty'])
@@ -535,6 +535,10 @@
       </div>
       @endunless
 
+    @endif
+
+    @if($twin)
+      @include('storefront.partials.twin-footer')
     @endif
   </div>
 

@@ -16,7 +16,7 @@
             <div class="page-title-right">
               <ol class="breadcrumb mb-0">
                 <li class="breadcrumb-item"><a href="{{ route('owner.dashboard') }}">{{ __('Dashboard') }}</a></li>
-                <li class="breadcrumb-item"><a href="{{ route('owner.vacancy.share') }}">{{ __('Share Vacancies') }}</a></li>
+                <li class="breadcrumb-item"><a href="{{ route('owner.vacancy.share') }}">{{ __('Property pages & QR') }}</a></li>
                 <li class="breadcrumb-item active" aria-current="page">{{ $pageTitle }}</li>
               </ol>
             </div>

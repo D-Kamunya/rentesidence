@@ -1,0 +1,202 @@
+<?php
+
+namespace Tests\Feature\Owner;
+
+use App\Http\Controllers\Storefront\VacancyStorefrontController;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Tests\TestCase;
+
+/**
+ * The property's digital twin (twin-page spec, 2026-12-05): the property is the headline, occupancy
+ * is only ever an aggregate, and bedroom/rent facts come from AVAILABLE units alone.
+ */
+class PropertyTwinPageTest extends TestCase
+{
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['database.connections.twin_sqlite' => ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '', 'foreign_key_constraints' => false]]);
+        config(['database.default' => 'twin_sqlite']);
+        DB::purge('twin_sqlite');
+        \Illuminate\Database\Eloquent\Model::unguard();
+
+        Schema::create('users', function ($t) { $t->id(); $t->string('first_name')->nullable(); $t->string('last_name')->nullable(); $t->string('contact_number')->nullable(); $t->tinyInteger('role')->default(1); $t->softDeletes(); $t->timestamps(); });
+        Schema::create('properties', function ($t) { $t->id(); $t->unsignedBigInteger('owner_user_id'); $t->string('name'); $t->text('description')->nullable(); $t->unsignedBigInteger('thumbnail_image_id')->nullable(); $t->unsignedBigInteger('maintainer_id')->nullable(); $t->text('features')->nullable(); $t->string('features_other')->nullable(); $t->text('house_rules')->nullable(); $t->string('public_contact', 12)->default('owner'); $t->string('public_code', 12)->nullable()->unique(); $t->softDeletes(); $t->timestamps(); });
+        Schema::create('property_details', function ($t) { $t->id(); $t->unsignedBigInteger('property_id'); $t->string('city_id')->nullable(); $t->string('state_id')->nullable(); $t->text('address')->nullable(); $t->text('map_link')->nullable(); $t->softDeletes(); $t->timestamps(); });
+        Schema::create('property_units', function ($t) { $t->id(); $t->unsignedBigInteger('property_id'); $t->string('unit_name')->nullable(); $t->integer('bedroom')->nullable(); $t->decimal('general_rent', 14, 2)->default(0); $t->timestamp('listing_hidden_until')->nullable(); $t->softDeletes(); $t->timestamps(); });
+        Schema::create('property_unit_images', function ($t) { $t->id(); $t->unsignedBigInteger('unit_id'); $t->softDeletes(); $t->timestamps(); });
+        Schema::create('file_managers', function ($t) { $t->id(); $t->string('origin_type')->nullable(); $t->unsignedBigInteger('origin_id')->nullable(); $t->string('folder_name')->nullable(); $t->string('file_name')->nullable(); $t->softDeletes(); $t->timestamps(); });
+        Schema::create('tenants', function ($t) { $t->id(); $t->unsignedBigInteger('unit_id')->nullable(); $t->tinyInteger('status')->default(1); $t->softDeletes(); $t->timestamps(); });
+        Schema::create('house_hunt_applications', function ($t) { $t->id(); $t->unsignedBigInteger('property_unit_id'); $t->tinyInteger('status')->default(2); $t->timestamp('hold_expires_at')->nullable(); $t->softDeletes(); $t->timestamps(); });
+        Schema::create('information', function ($t) { $t->id(); $t->unsignedBigInteger('property_id'); $t->unsignedBigInteger('owner_user_id')->nullable(); $t->string('name'); $t->string('distance')->nullable(); $t->string('additional_information')->nullable(); $t->string('contact_number')->nullable(); $t->softDeletes(); $t->timestamps(); });
+
+        Schema::create('property_page_scans', function ($t) { $t->id(); $t->unsignedBigInteger('property_id'); $t->date('day'); $t->unsignedInteger('scans')->default(0); $t->timestamps(); $t->unique(['property_id', 'day']); });
+
+        DB::table('users')->insert(['id' => 10, 'first_name' => 'Ann', 'last_name' => 'Owner', 'contact_number' => '0712 345 678', 'role' => USER_ROLE_OWNER]);
+        DB::table('users')->insert(['id' => 30, 'first_name' => 'Joe', 'last_name' => 'Care', 'contact_number' => '0733 000 111', 'role' => USER_ROLE_MAINTAINER]);
+        DB::table('users')->insert(['id' => 20, 'first_name' => 'Ben', 'last_name' => 'Other', 'contact_number' => '0799 999 999', 'role' => USER_ROLE_OWNER]);
+        DB::table('properties')->insert(['id' => 1, 'owner_user_id' => 10, 'name' => 'Riverside', 'description' => 'Quiet court near the river.']);
+        DB::table('property_details')->insert(['property_id' => 1, 'city_id' => 'nairobi', 'address' => '12 River Road']);
+        DB::table('property_units')->insert([
+            ['id' => 1, 'property_id' => 1, 'unit_name' => 'A1', 'bedroom' => 1, 'general_rent' => 15000],
+            ['id' => 2, 'property_id' => 1, 'unit_name' => 'A2', 'bedroom' => 2, 'general_rent' => 22000],
+            ['id' => 3, 'property_id' => 1, 'unit_name' => 'PH', 'bedroom' => 5, 'general_rent' => 90000], // occupied
+        ]);
+        DB::table('tenants')->insert(['unit_id' => 3, 'status' => TENANT_STATUS_ACTIVE]);
+        DB::table('information')->insert([
+            ['property_id' => 1, 'name' => 'City Hospital', 'distance' => '400m', 'contact_number' => '020 111 222'],
+            ['property_id' => 2, 'name' => 'Someone else\'s police post', 'distance' => null, 'contact_number' => null],
+        ]);
+    }
+
+    private function twin(): array
+    {
+        return app(VacancyStorefrontController::class)->property(1)->getData();
+    }
+
+    public function test_the_property_is_the_headline_and_occupancy_is_only_an_aggregate(): void
+    {
+        $d = $this->twin();
+        $this->assertSame('Riverside', $d['headline']);
+        $this->assertSame(3, $d['twin']['homes']);
+        $this->assertSame(2, $d['twin']['available']);
+        $this->assertSame('1–2 bedrooms', $d['twin']['bedRange']); // the occupied 5-bed never shows
+        $this->assertSame('Quiet court near the river.', $d['twin']['about']);
+        $this->assertStringContainsString('google.com/maps/search', $d['twin']['directions']);
+        $this->assertSame(['City Hospital'], $d['twin']['nearby']->pluck('name')->all());
+    }
+
+    public function test_a_full_or_hidden_property_still_has_a_page(): void
+    {
+        DB::table('property_units')->whereIn('id', [1, 2])->update(['listing_hidden_until' => now()->addDays(3)]);
+        $d = $this->twin();
+        $this->assertSame(0, $d['twin']['available']);
+        $this->assertNull($d['twin']['bedRange']);
+        $this->assertSame(3, $d['twin']['homes']);
+    }
+
+    public function test_directions_fall_back_to_a_web_map_link_only(): void
+    {
+        DB::table('property_details')->update(['address' => null, 'map_link' => 'javascript:alert(1)']);
+        $this->assertNull($this->twin()['twin']['directions']);
+        DB::table('property_details')->update(['map_link' => 'https://maps.example/x']);
+        $this->assertSame('https://maps.example/x', $this->twin()['twin']['directions']);
+    }
+
+    // ── Page details the owner controls ───────────────────────────────────────────────────────
+
+    private function save(array $in, int $as = 10, int $property = 1)
+    {
+        $this->actingAs(\App\Models\User::find($as));
+        return app(\App\Http\Controllers\Owner\VacancyShareController::class)->pageUpdate(
+            \Illuminate\Http\Request::create('/x', 'POST', $in), $property, app(\App\Services\PropertyPageService::class));
+    }
+
+    public function test_features_and_rules_appear_once_the_owner_saves_them(): void
+    {
+        $this->assertSame([], $this->twin()['twin']['features']);
+        $this->save(['features' => ['cctv', 'borehole'], 'features_other' => 'Rooftop, ', 'house_rules' => "No loud music\r\n\r\nPets by arrangement", 'public_contact' => 'owner']);
+        $t = $this->twin()['twin'];
+        $this->assertSame(['Borehole', 'CCTV', 'Rooftop'], $t['features']);
+        $this->assertSame(['No loud music', 'Pets by arrangement'], $t['rules']);
+    }
+
+    public function test_the_contact_follows_the_owners_choice_exactly(): void
+    {
+        $c = $this->twin()['twin']['contact']; // default: the owner
+        $this->assertSame('Landlord', $c['label']);
+        $this->assertStringContainsString('wa.me/254712345678', $c['whatsapp']);
+
+        $this->save(['public_contact' => 'none']);
+        $this->assertNull($this->twin()['twin']['contact']);
+
+        // Caretaker chosen but none assigned → nobody; never silently the owner.
+        $this->save(['public_contact' => 'caretaker']);
+        $this->assertNull($this->twin()['twin']['contact']);
+
+        DB::table('properties')->where('id', 1)->update(['maintainer_id' => 30]);
+        $c = $this->twin()['twin']['contact'];
+        $this->assertSame('Caretaker', $c['label']);
+        $this->assertSame('0733 000 111', $c['phone']);
+    }
+
+    public function test_unknown_features_and_contact_choices_are_refused(): void
+    {
+        foreach ([['features' => ['helipad'], 'public_contact' => 'owner'], ['public_contact' => 'everyone']] as $bad) {
+            try {
+                $this->save($bad);
+                $this->fail('Expected a validation error');
+            } catch (\Illuminate\Validation\ValidationException $e) {
+                $this->assertNotEmpty($e->errors());
+            }
+        }
+    }
+
+    public function test_an_owner_cannot_edit_another_owners_page(): void
+    {
+        try {
+            $this->save(['public_contact' => 'none'], 20);
+            $this->fail('Expected not found');
+        } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $e) {
+            $this->assertSame('owner', DB::table('properties')->where('id', 1)->value('public_contact'));
+        }
+    }
+
+    public function test_the_page_editor_stays_open_while_paused(): void
+    {
+        $this->assertTrue(\App\Http\Middleware\EnforceOwnerStanding::allowed('owner.vacancy.page.update'));
+    }
+
+    // ── The printed QR: short code + scan count ───────────────────────────────────────────────
+
+    private function scan(string $code, string $agent = 'Mozilla/5.0 (iPhone)')
+    {
+        $req = \Illuminate\Http\Request::create('/p/' . $code, 'GET', [], [], [], ['HTTP_USER_AGENT' => $agent]);
+        return app(VacancyStorefrontController::class)->short($req, $code, app(\App\Services\PropertyPageService::class));
+    }
+
+    private function code(): string
+    {
+        return app(\App\Services\PropertyPageService::class)->code(\App\Models\Property::find(1));
+    }
+
+    public function test_a_property_code_is_minted_once_and_never_changes(): void
+    {
+        $code = $this->code();
+        $this->assertMatchesRegularExpression('/^[2-9A-HJKMNP-Z]{7}$/', $code);
+        $this->assertSame($code, $this->code());
+        $this->assertStringEndsWith('/p/' . $code, app(\App\Services\PropertyPageService::class)->shortUrl(\App\Models\Property::find(1)));
+    }
+
+    public function test_scans_are_counted_per_day_and_redirect_to_the_page(): void
+    {
+        $code = $this->code();
+        $res = $this->scan($code);
+        $this->scan(strtolower($code)); // typed from a plate
+
+        $this->assertSame(302, $res->getStatusCode());
+        $this->assertStringEndsWith('/vacancies/p/1', $res->headers->get('Location'));
+        $this->assertSame(1, DB::table('property_page_scans')->count());
+        $this->assertSame([1 => 2], app(\App\Services\PropertyPageService::class)->scansThisMonth([1]));
+    }
+
+    public function test_the_owner_and_bots_are_not_counted(): void
+    {
+        $code = $this->code();
+        $this->scan($code, 'facebookexternalhit/1.1');
+        $this->actingAs(\App\Models\User::find(10));
+        $this->scan($code);
+        $this->assertSame([], app(\App\Services\PropertyPageService::class)->scansThisMonth([1]));
+    }
+
+    public function test_an_unknown_code_is_not_found(): void
+    {
+        try {
+            $this->scan('ZZZZZZZ');
+            $this->fail('Expected a 404');
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+            $this->assertSame(404, $e->getStatusCode());
+        }
+    }
+}
