@@ -45,6 +45,18 @@ class PropertyController extends Controller
         }
 
         $data['properties'] = $this->propertyService->getAll(true, $cardMode ? $request : null);
+
+        // Just finished the property wizard → offer to make its public page ready, if it's thin.
+        $data['addedProperty'] = $data['addedStrength'] = null;
+        if ($request->filled('added')
+            && ($added = \App\Models\Property::with('fileAttachThumbnail')->where('owner_user_id', auth()->id())->find((int) $request->added))) {
+            $strength = app(\App\Services\PropertyPageService::class)->strength([$added])[$added->id];
+            if (! $strength['strong']) {
+                $data['addedProperty'] = $added;
+                $data['addedStrength'] = $strength;
+            }
+        }
+
         return view('owner.property.all-property-list')->with($data);
     }
 

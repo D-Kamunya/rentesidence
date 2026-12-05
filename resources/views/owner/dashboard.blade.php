@@ -17,6 +17,9 @@
                              (auto-hides once complete or dismissed). --}}
                         @include('owner.partials.setup-checklist')
 
+                        {{-- Thin public property pages (page-strength prompt). --}}
+                        @include('owner.partials.page-strength-card')
+
                         {{-- First-login owner walk-around (desktop spotlight / mobile carousel); replay via "How it works". --}}
                         @include('owner.partials.welcome-tour')
                     @else

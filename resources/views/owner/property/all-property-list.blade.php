@@ -6,6 +6,15 @@
         <div class="container-fluid">
             <div class="page-content-wrapper bg-white p-30 radius-20">
 
+                @if(!empty($addedProperty))
+                <div class="pgs-added" role="status" style="border:1px solid #D5E4F5;background:#F6FAFF;border-radius:14px;padding:18px 20px;margin-bottom:22px">
+                    <h4 style="font-size:16.5px;font-weight:700;margin:0 0 4px">{{ __(':property is saved. Now make its public page ready.', ['property' => $addedProperty->name]) }}</h4>
+                    <p style="font-size:13.5px;color:#6B7280;margin:0">{{ __('It already has its own page and QR code. A few details make it worth scanning.') }}
+                        <a href="{{ route('storefront.property', $addedProperty->id) }}" target="_blank" rel="noopener">{{ __('Preview the page') }} ↗</a></p>
+                    @include('owner.partials.page-strength', ['s' => $addedStrength])
+                </div>
+                @endif
+
                 {{-- ── Page header ─────────────────────────────────────── --}}
                 <div class="prop-page-header mb-4">
                     <div>
