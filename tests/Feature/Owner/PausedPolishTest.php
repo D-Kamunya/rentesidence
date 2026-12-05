@@ -50,6 +50,21 @@ class PausedPolishTest extends TestCase
         $this->assertSame(0, preg_match('#' . $re . '#', '/owner/property/unit/42/edit/more'));
     }
 
+    /**
+     * Regression 2026-12-05: "Send Agreement" was greyed out but still opened its modal. Bootstrap 5
+     * delegates data-bs-toggle with a CAPTURE listener on document, registered before our guard, so a
+     * document-level guard ran second. The guard must sit on window capture (always first).
+     */
+    public function test_the_ui_guard_runs_before_bootstraps_modal_toggle(): void
+    {
+        $src = file_get_contents(resource_path('views/owner/partials/paused-lock.blade.php'));
+
+        $this->assertStringContainsString("window.addEventListener('click'", $src);
+        $this->assertStringContainsString("window.addEventListener('submit'", $src);
+        $this->assertStringNotContainsString("document.addEventListener('click'", $src);
+        $this->assertContains('#sendAgreementModal', PausedLockUi::config()['modals']);
+    }
+
     public function test_taking_things_away_stays_open_while_paused(): void
     {
         foreach (['owner.property.unit.delete', 'owner.property.destroy', 'owner.tenant.delete', 'owner.products.destroy',
