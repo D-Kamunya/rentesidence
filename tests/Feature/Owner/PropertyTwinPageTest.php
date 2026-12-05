@@ -21,8 +21,8 @@ class PropertyTwinPageTest extends TestCase
         DB::purge('twin_sqlite');
         \Illuminate\Database\Eloquent\Model::unguard();
 
-        Schema::create('users', function ($t) { $t->id(); $t->string('first_name')->nullable(); $t->string('last_name')->nullable(); $t->tinyInteger('role')->default(1); $t->softDeletes(); $t->timestamps(); });
-        Schema::create('properties', function ($t) { $t->id(); $t->unsignedBigInteger('owner_user_id'); $t->string('name'); $t->text('description')->nullable(); $t->unsignedBigInteger('thumbnail_image_id')->nullable(); $t->softDeletes(); $t->timestamps(); });
+        Schema::create('users', function ($t) { $t->id(); $t->string('first_name')->nullable(); $t->string('last_name')->nullable(); $t->string('contact_number')->nullable(); $t->tinyInteger('role')->default(1); $t->softDeletes(); $t->timestamps(); });
+        Schema::create('properties', function ($t) { $t->id(); $t->unsignedBigInteger('owner_user_id'); $t->string('name'); $t->text('description')->nullable(); $t->unsignedBigInteger('thumbnail_image_id')->nullable(); $t->unsignedBigInteger('maintainer_id')->nullable(); $t->text('features')->nullable(); $t->string('features_other')->nullable(); $t->text('house_rules')->nullable(); $t->string('public_contact', 12)->default('owner'); $t->softDeletes(); $t->timestamps(); });
         Schema::create('property_details', function ($t) { $t->id(); $t->unsignedBigInteger('property_id'); $t->string('city_id')->nullable(); $t->string('state_id')->nullable(); $t->text('address')->nullable(); $t->text('map_link')->nullable(); $t->softDeletes(); $t->timestamps(); });
         Schema::create('property_units', function ($t) { $t->id(); $t->unsignedBigInteger('property_id'); $t->string('unit_name')->nullable(); $t->integer('bedroom')->nullable(); $t->decimal('general_rent', 14, 2)->default(0); $t->timestamp('listing_hidden_until')->nullable(); $t->softDeletes(); $t->timestamps(); });
         Schema::create('property_unit_images', function ($t) { $t->id(); $t->unsignedBigInteger('unit_id'); $t->softDeletes(); $t->timestamps(); });
@@ -31,7 +31,9 @@ class PropertyTwinPageTest extends TestCase
         Schema::create('house_hunt_applications', function ($t) { $t->id(); $t->unsignedBigInteger('property_unit_id'); $t->tinyInteger('status')->default(2); $t->timestamp('hold_expires_at')->nullable(); $t->softDeletes(); $t->timestamps(); });
         Schema::create('information', function ($t) { $t->id(); $t->unsignedBigInteger('property_id'); $t->unsignedBigInteger('owner_user_id')->nullable(); $t->string('name'); $t->string('distance')->nullable(); $t->string('additional_information')->nullable(); $t->string('contact_number')->nullable(); $t->softDeletes(); $t->timestamps(); });
 
-        DB::table('users')->insert(['id' => 10, 'first_name' => 'Ann', 'last_name' => 'Owner', 'role' => USER_ROLE_OWNER]);
+        DB::table('users')->insert(['id' => 10, 'first_name' => 'Ann', 'last_name' => 'Owner', 'contact_number' => '0712 345 678', 'role' => USER_ROLE_OWNER]);
+        DB::table('users')->insert(['id' => 30, 'first_name' => 'Joe', 'last_name' => 'Care', 'contact_number' => '0733 000 111', 'role' => USER_ROLE_MAINTAINER]);
+        DB::table('users')->insert(['id' => 20, 'first_name' => 'Ben', 'last_name' => 'Other', 'contact_number' => '0799 999 999', 'role' => USER_ROLE_OWNER]);
         DB::table('properties')->insert(['id' => 1, 'owner_user_id' => 10, 'name' => 'Riverside', 'description' => 'Quiet court near the river.']);
         DB::table('property_details')->insert(['property_id' => 1, 'city_id' => 'nairobi', 'address' => '12 River Road']);
         DB::table('property_units')->insert([
@@ -78,5 +80,69 @@ class PropertyTwinPageTest extends TestCase
         $this->assertNull($this->twin()['twin']['directions']);
         DB::table('property_details')->update(['map_link' => 'https://maps.example/x']);
         $this->assertSame('https://maps.example/x', $this->twin()['twin']['directions']);
+    }
+
+    // ── Page details the owner controls ───────────────────────────────────────────────────────
+
+    private function save(array $in, int $as = 10, int $property = 1)
+    {
+        $this->actingAs(\App\Models\User::find($as));
+        return app(\App\Http\Controllers\Owner\VacancyShareController::class)->pageUpdate(
+            \Illuminate\Http\Request::create('/x', 'POST', $in), $property, app(\App\Services\PropertyPageService::class));
+    }
+
+    public function test_features_and_rules_appear_once_the_owner_saves_them(): void
+    {
+        $this->assertSame([], $this->twin()['twin']['features']);
+        $this->save(['features' => ['cctv', 'borehole'], 'features_other' => 'Rooftop, ', 'house_rules' => "No loud music\r\n\r\nPets by arrangement", 'public_contact' => 'owner']);
+        $t = $this->twin()['twin'];
+        $this->assertSame(['Borehole', 'CCTV', 'Rooftop'], $t['features']);
+        $this->assertSame(['No loud music', 'Pets by arrangement'], $t['rules']);
+    }
+
+    public function test_the_contact_follows_the_owners_choice_exactly(): void
+    {
+        $c = $this->twin()['twin']['contact']; // default: the owner
+        $this->assertSame('Landlord', $c['label']);
+        $this->assertStringContainsString('wa.me/254712345678', $c['whatsapp']);
+
+        $this->save(['public_contact' => 'none']);
+        $this->assertNull($this->twin()['twin']['contact']);
+
+        // Caretaker chosen but none assigned → nobody; never silently the owner.
+        $this->save(['public_contact' => 'caretaker']);
+        $this->assertNull($this->twin()['twin']['contact']);
+
+        DB::table('properties')->where('id', 1)->update(['maintainer_id' => 30]);
+        $c = $this->twin()['twin']['contact'];
+        $this->assertSame('Caretaker', $c['label']);
+        $this->assertSame('0733 000 111', $c['phone']);
+    }
+
+    public function test_unknown_features_and_contact_choices_are_refused(): void
+    {
+        foreach ([['features' => ['helipad'], 'public_contact' => 'owner'], ['public_contact' => 'everyone']] as $bad) {
+            try {
+                $this->save($bad);
+                $this->fail('Expected a validation error');
+            } catch (\Illuminate\Validation\ValidationException $e) {
+                $this->assertNotEmpty($e->errors());
+            }
+        }
+    }
+
+    public function test_an_owner_cannot_edit_another_owners_page(): void
+    {
+        try {
+            $this->save(['public_contact' => 'none'], 20);
+            $this->fail('Expected not found');
+        } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $e) {
+            $this->assertSame('owner', DB::table('properties')->where('id', 1)->value('public_contact'));
+        }
+    }
+
+    public function test_the_page_editor_stays_open_while_paused(): void
+    {
+        $this->assertTrue(\App\Http\Middleware\EnforceOwnerStanding::allowed('owner.vacancy.page.update'));
     }
 }

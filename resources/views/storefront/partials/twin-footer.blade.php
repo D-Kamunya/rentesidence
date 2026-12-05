@@ -9,6 +9,8 @@
   .tw-residents p{white-space:normal}
   .tw-btn{display:inline-block;background:var(--cs-blue);color:#fff !important;border-radius:11px;padding:11px 18px;font-weight:650;font-size:14px}
   .tw-btn:hover{background:var(--cs-blue-2)}
+  .tw-btn--wa{background:#128C5E;margin-left:8px}
+  .tw-btn--wa:hover{background:#0f7a52}
   .tw-own{text-align:center;color:var(--stone-500);font-size:13px;line-height:1.6;margin:30px auto 44px;max-width:620px}
 </style>
 
@@ -24,6 +26,22 @@
           @if($n->contact_number)<a href="tel:{{ preg_replace('/[^0-9+]/', '', $n->contact_number) }}">{{ $n->contact_number }}</a>@endif
         </div>
       @endforeach
+    </div>
+  </section>
+@endif
+
+@if($twin['contact'])
+  @php $c = $twin['contact']; @endphp
+  <section class="tw-sec">
+    <div class="tw-residents">
+      <div>
+        <h2>{{ __('Questions about this property?') }}</h2>
+        <p>{{ $c['label'] }}@if($c['name']): {{ $c['name'] }}@endif · {{ $c['phone'] }}</p>
+      </div>
+      <div>
+        <a class="tw-btn" href="tel:{{ $c['tel'] }}">{{ __('Call') }}</a>
+        <a class="tw-btn tw-btn--wa" href="{{ $c['whatsapp'] }}" target="_blank" rel="noopener">{{ __('WhatsApp') }}</a>
+      </div>
     </div>
   </section>
 @endif

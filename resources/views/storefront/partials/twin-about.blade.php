@@ -11,11 +11,26 @@
   .tw-sechead{display:flex;flex-wrap:wrap;align-items:baseline;gap:12px;margin:34px 0 16px;scroll-margin-top:120px}
   .tw-sechead h2{margin:0}
   .tw-sechead span{color:var(--stone-500);font-size:14px}
+  .tw-chips{display:flex;flex-wrap:wrap;gap:9px;margin:0;padding:0;list-style:none}
+  .tw-chips li{background:var(--cs-blue-tint);color:var(--cs-blue);border-radius:999px;padding:7px 14px;font-size:13.5px;font-weight:600}
+  .tw-rules{margin:0;padding-left:20px;color:var(--stone-700);font-size:15px;line-height:1.8}
 </style>
 @if($twin['about'] || $twin['address'])
   <section class="tw-sec">
     <h2>{{ __('About :property', ['property' => $propertyName]) }}</h2>
     @if($twin['about'])<p>{{ $twin['about'] }}</p>@endif
     @if($twin['address'])<p style="margin-top:{{ $twin['about'] ? '10px' : '0' }};color:var(--stone-500)">{{ $twin['address'] }}</p>@endif
+  </section>
+@endif
+@if($twin['features'])
+  <section class="tw-sec">
+    <h2>{{ __('Features & facilities') }}</h2>
+    <ul class="tw-chips">@foreach($twin['features'] as $f)<li>{{ $f }}</li>@endforeach</ul>
+  </section>
+@endif
+@if($twin['rules'])
+  <section class="tw-sec">
+    <h2>{{ __('House rules') }}</h2>
+    <ul class="tw-rules">@foreach($twin['rules'] as $r)<li>{{ $r }}</li>@endforeach</ul>
   </section>
 @endif

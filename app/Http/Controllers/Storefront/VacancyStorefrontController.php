@@ -214,6 +214,9 @@ class VacancyStorefrontController extends Controller
             'address'    => $address ?: null,
             'directions' => $directions,
             'nearby'     => $nearby,
+            'features'   => app(\App\Services\PropertyPageService::class)->features($property),
+            'rules'      => app(\App\Services\PropertyPageService::class)->rules($property),
+            'contact'    => app(\App\Services\PropertyPageService::class)->contact($property),
         ];
     }
 
