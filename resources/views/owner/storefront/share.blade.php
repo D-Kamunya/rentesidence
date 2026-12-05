@@ -72,7 +72,7 @@
         .vsh-pill--warn{background:#FDF1DD;color:#9A5B00;margin-left:6px}
         .vsh-prop__links{display:flex;gap:8px;margin-top:16px}
         .vsh-scans{font-size:12.5px;color:#6B7280;margin:-2px 0 8px}
-        .vsh-pagelink{display:inline-block;margin-top:10px;font-size:13px;font-weight:700;color:var(--cs-blue)}
+        .vsh-pagelink{display:block;margin-top:12px;border-top:1px solid var(--line);padding-top:12px;font-size:13px;font-weight:700;color:var(--cs-blue)}
         .vsh-units{margin-top:12px;border-top:1px solid var(--line);padding-top:10px;font-size:13px}
         .vsh-units summary{cursor:pointer;font-weight:700;color:var(--cs-blue)}
         .vsh-units__help{color:#6b7280;margin:6px 0 8px;font-size:12.5px;line-height:1.45}
@@ -198,7 +198,7 @@
                   </a>
                 </div>
                 @include('owner.partials.page-strength', ['s' => $card->strength])
-                <a class="vsh-pagelink" href="{{ route('owner.vacancy.page.edit', $card->property->id) }}">✎ {{ __('Edit what your page says') }}</a>
+                <a class="vsh-pagelink" href="{{ route('owner.vacancy.page.edit', $card->property->id) }}">✎ {{ __('Edit this property\'s page') }}</a>
 
                 {{-- Keep the page honest: a unit filled offline (or under repair) can be hidden from every
                      listing. Self-expiring, so a forgotten hide never takes a home off for good. --}}

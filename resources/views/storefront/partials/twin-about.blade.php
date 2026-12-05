@@ -16,8 +16,9 @@
     <div class="tw-stats">
       <div class="tw-stat"><b>{{ $twin['homes'] }}</b><span>{{ trans_choice('Home|Homes', $twin['homes']) }}</span></div>
       <div class="tw-stat"><b>{{ $twin['available'] }}</b><span>{{ __('Available now') }}</span></div>
-      <div class="tw-stat"><b>{{ $twin['features'] ? count($twin['features']) : ($twin['nearby']->count() ?: '24/7') }}</b><span>{{ $twin['features'] ? __('Features') : ($twin['nearby']->count() ? __('Places nearby') : __('Apply online')) }}</span></div>
-      <div class="tw-stat"><b>{{ $twin['bedRange'] ? preg_replace('/\s*bedrooms?$/i', '', $twin['bedRange']) : __('Online') }}</b><span>{{ $twin['bedRange'] ? __('Bedrooms free') : __('Applications') }}</span></div>
+      @foreach($twin['stats'] as $stat)
+        <div class="tw-stat"><b>{{ $stat['value'] }}</b><span>{{ $stat['label'] }}</span></div>
+      @endforeach
     </div>
   </div>
 </section>

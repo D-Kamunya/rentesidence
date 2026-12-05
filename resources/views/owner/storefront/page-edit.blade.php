@@ -1,6 +1,6 @@
 @extends('owner.layouts.app')
 
-@php $pageTitle = __('Edit property page'); @endphp
+@php $pageTitle = __('Edit this property\'s page'); @endphp
 
 @section('content')
 <div class="main-content">

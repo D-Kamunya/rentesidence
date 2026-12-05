@@ -222,8 +222,8 @@ class VacancyStorefrontController extends Controller
         $bedRange = null;
         if ($beds->isNotEmpty()) {
             $bedRange = $beds->min() === $beds->max()
-                ? trans_choice(':count bedroom|:count bedrooms', $beds->min(), ['count' => $beds->min()])
-                : __(':min–:max bedrooms', ['min' => $beds->min(), 'max' => $beds->max()]);
+                ? __(':count-bed', ['count' => $beds->min()])
+                : __(':min–:max bed', ['min' => $beds->min(), 'max' => $beds->max()]);
         }
 
         $address = trim((string) optional($detail)->address);
@@ -239,7 +239,10 @@ class VacancyStorefrontController extends Controller
             ? \App\Models\Information::with('fileAttach')->where('property_id', $property->id)->orderBy('id')->limit(30)->get()
             : collect();
 
+        $features = app(\App\Services\PropertyPageService::class)->features($property);
+
         return [
+            'stats'      => $this->stats($units, $bedRange, count($features), $nearby->count()),
             'photo'      => ($thumb !== '' && ! str_contains($thumb, 'no-image')) ? $thumb : null,
             'homes'      => \App\Models\PropertyUnit::where('property_id', $property->id)->count(),
             'available'  => $units->count(),
@@ -249,10 +252,34 @@ class VacancyStorefrontController extends Controller
             'location'   => $this->propertyLocation($property),
             'directions' => $directions,
             'nearby'     => $nearby,
-            'features'   => app(\App\Services\PropertyPageService::class)->features($property),
+            'features'   => $features,
             'rules'      => app(\App\Services\PropertyPageService::class)->rules($property),
             'contact'    => app(\App\Services\PropertyPageService::class)->contact($property),
         ];
+    }
+
+    /**
+     * The two extra figures beside "Homes" and "Available now". Each says one clear thing and none
+     * can repeat: the first two facts we actually have, topped up from distinct stand-ins.
+     *
+     * @return list<array{value:string, label:string}>
+     */
+    private function stats($units, ?string $bedRange, int $features, int $nearby): array
+    {
+        $rent = $units->pluck('general_rent')->map(fn ($r) => (float) $r)->filter(fn ($r) => $r > 0)->min();
+
+        $facts = array_filter([
+            $bedRange ? ['value' => $bedRange, 'label' => __('Homes open now')] : null,
+            $rent ? ['value' => 'KES ' . number_format($rent), 'label' => __('Monthly rent from')] : null,
+            $features ? ['value' => (string) $features, 'label' => trans_choice('Feature|Features', $features)] : null,
+            $nearby ? ['value' => (string) $nearby, 'label' => trans_choice('Place nearby|Places nearby', $nearby)] : null,
+            $units->isNotEmpty()
+                ? ['value' => '24/7', 'label' => __('Apply online')]
+                : ['value' => __('Alerts'), 'label' => __('When a home opens')],
+            ['value' => __('Live'), 'label' => __('Always up to date')],
+        ]);
+
+        return array_slice(array_values($facts), 0, 2);
     }
 
     private function ownerName(User $owner): string
