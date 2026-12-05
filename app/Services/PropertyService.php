@@ -191,8 +191,9 @@ class PropertyService
      
             ->whereNull('tenants.id')
             ->whereNotNull('properties.id')
-            // Paused owners (plan not renewed, grace over) aren't taking applications.
-            ->whereNotIn('properties.owner_user_id', \App\Services\OwnerStandingService::pausedOwnerIdsQuery())
+            // Paused owners' homes stay listed: applications wait for the owner's renewal.
+            // Units the owner marked "taken" (hidden) stay off until the hide expires.
+            ->where(fn ($q) => PropertyUnit::whereListable($q))
      
             ->select(
                 'properties.id as property_id',
@@ -240,6 +241,7 @@ class PropertyService
             ->with(['images', 'property.propertyDetail', 'property.fileAttachThumbnail', 'holdingApplication'])
             ->whereHas('property', fn ($q) => $q->where('owner_user_id', $ownerUserId))
             ->whereDoesntHave('activeTenant')
+            ->listable()
             ->orderBy('property_id')
             ->orderBy('id')
             ->get()
@@ -257,6 +259,7 @@ class PropertyService
             ->with(['images', 'property.propertyDetail', 'property.fileAttachThumbnail', 'holdingApplication'])
             ->where('property_id', $propertyId)
             ->whereDoesntHave('activeTenant')
+            ->listable()
             ->orderBy('id')
             ->get();
     }

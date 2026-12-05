@@ -39,6 +39,9 @@ class HouseApplicationRequest extends FormRequest
             'permanent_state_id' => 'nullable|string',
             'permanent_city_id' => 'nullable|string',
             'permanent_zip_code' => 'nullable|string',
+            // Internal attribution + the applicant's marketing opt-in (twin/placard sitting).
+            'source' => 'nullable|in:storefront,house_hunt',
+            'similar_homes_opt_in' => 'nullable|boolean',
         ];
     }
 

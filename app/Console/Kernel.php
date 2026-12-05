@@ -79,6 +79,10 @@ class Kernel extends ConsoleKernel
         $schedule->command('vacancy:watch-notify')->dailyAt('08:15')->withoutOverlapping()
         ->appendOutputTo(storage_path('logs/vacancy_watch_notify_scheduler.log'));
 
+        // Applicants waiting a week on a PAUSED owner who opted in: one "similar homes" email.
+        $schedule->command('applications:similar-homes')->dailyAt('09:30')->withoutOverlapping()
+        ->appendOutputTo(storage_path('logs/applications_similar_homes_scheduler.log'));
+
         // Invite-a-landlord: confirm rewards for referred owners who crossed the revenue
         // threshold without buying a subscription (the paid-subscription case is instant).
         $schedule->command('referrals:evaluate-revenue')->dailyAt('04:00')->withoutOverlapping();

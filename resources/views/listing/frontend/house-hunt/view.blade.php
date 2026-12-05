@@ -328,6 +328,13 @@
   </div>
 
   {{-- Shared application modal --}}
+  {{-- After a guest applies: track it with a free account (twin/placard sitting). --}}
+  <div id="applyJoinOffer" role="status" style="display:none;position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:1080;max-width:560px;width:calc(100% - 32px);background:#fff;color:#1f2937;border:1px solid #dbe3ee;border-radius:14px;box-shadow:0 12px 32px rgba(15,23,42,.18);padding:14px 16px;gap:12px;align-items:center;flex-wrap:wrap">
+    <div style="flex:1;min-width:220px;font-size:14px;line-height:1.45"><strong>{{ __('Application sent.') }}</strong> {{ __('Create a free account to track it and get homes like this one.') }}</div>
+    <a href="#" class="btn hd-join-btn" style="background:#185FA5;color:#fff;border-radius:9px;padding:8px 14px;font-size:13px;font-weight:600;text-decoration:none;white-space:nowrap">{{ __('Create free account') }}</a>
+    <button type="button" class="btn-close" aria-label="{{ __('Close') }}" onclick="this.parentElement.style.display='none'"></button>
+  </div>
+
   <div class="modal fade hd-modal" id="sharedApplyModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-lg modal-dialog-centered">
       <form id="sharedApplyForm" class="ajaxx" method="POST"
@@ -335,6 +342,7 @@
         @csrf
         <input type="hidden" name="property_unit_id" id="applyUnitId">
         <input type="hidden" name="property_id" id="applyPropertyId">
+        <input type="hidden" name="source" value="house_hunt">
 
         <div class="modal-content">
           <div class="modal-header">
@@ -380,6 +388,10 @@
               <div class="hd-field hd-col-full"><label>{{ __('Zip Code') }}</label>
                 <input type="text" name="permanent_zip_code" class="form-control"></div>
             </div>
+            <label class="hd-optin" style="display:flex;gap:10px;align-items:flex-start;margin-top:16px;font-size:13.5px;line-height:1.45;cursor:pointer">
+              <input type="checkbox" name="similar_homes_opt_in" value="1" style="margin-top:3px;width:16px;height:16px;flex:none">
+              <span>{{ __('If this home doesn\'t work out, tell me about similar homes nearby.') }} <small style="opacity:.7">{{ __('Optional. At most one email, and only if you haven\'t heard back within a week.') }}</small></span>
+            </label>
           </div>
           <div class="modal-footer">
             <button type="submit" class="hd-submit">{{ __('Submit Application') }}</button>
@@ -476,6 +488,13 @@ function applicationHandler(data, $form) {
         $form[0].reset();
         const bsModal = bootstrap.Modal.getInstance(document.getElementById('sharedApplyModal'));
         if (bsModal) bsModal.hide();
+        // Guests: offer a free account to track the application (never created for them).
+        const join = data["data"] && data["data"]["join_url"];
+        const offer = document.getElementById('applyJoinOffer');
+        if (join && offer) {
+            offer.querySelector('a').setAttribute('href', join);
+            offer.style.display = 'flex';
+        }
     } else {
         commonHandler(data);
     }

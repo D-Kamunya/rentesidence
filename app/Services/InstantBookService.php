@@ -225,6 +225,12 @@ class InstantBookService
             }
             $ownerId = (int) $property->owner_user_id;
 
+            // A paused owner never auto-books — not even with agreement credits left. The application
+            // waits as PENDING (locked) and the owner books it by hand after renewing.
+            if (app(OwnerStandingService::class)->isPaused($ownerId)) {
+                return $this->manual(__('your account is paused'));
+            }
+
             $ready = $this->readiness($ownerId);
             if (! $ready['ready']) {
                 $missing = collect($ready['checks'])->where('required', true)->where('ok', false)->pluck('label')->implode(', ');
