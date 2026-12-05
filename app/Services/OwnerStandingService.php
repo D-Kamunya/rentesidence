@@ -28,6 +28,10 @@ class OwnerStandingService
 {
     public const ACTIVE = 'active';
     public const GRACE  = 'grace';
+    /** Why an owner isn't active: their plan lapsed, or they never had one and are over the Free cap. */
+    public const REASON_LAPSED = 'lapsed';
+    public const REASON_OVER_FREE_CAP = 'over_free_cap';
+
     public const PAUSED = 'paused';
 
     /**
@@ -63,9 +67,19 @@ class OwnerStandingService
         return $this->state($ownerId) === self::PAUSED;
     }
 
+    /** When the owner's unit count first went above $cap (the creation time of unit number cap+1). */
+    private function crossedCapAt(int $ownerId, int $cap): ?Carbon
+    {
+        $at = \App\Models\PropertyUnit::withTrashed()
+            ->whereIn('property_id', \App\Models\Property::withTrashed()->where('owner_user_id', $ownerId)->select('id'))
+            ->whereNull('deleted_at')->orderBy('created_at')->orderBy('id')
+            ->skip($cap)->value('created_at');
+        return $at ? Carbon::parse($at) : null;
+    }
+
     private function compute(int $ownerId, Carbon $now): array
     {
-        $active = ['state' => self::ACTIVE, 'lapsed_at' => null, 'grace_ends_at' => null, 'days_left' => null, 'plan' => null];
+        $active = ['state' => self::ACTIVE, 'lapsed_at' => null, 'grace_ends_at' => null, 'days_left' => null, 'plan' => null, 'reason' => null];
 
         try {
             if (! Schema::hasTable('owner_packages')) {
@@ -86,7 +100,14 @@ class OwnerStandingService
             $plan = OwnerPackage::where('user_id', $ownerId)->where('status', ACTIVE)->latest('id')->first()
                 ?? OwnerPackage::where('user_id', $ownerId)->latest('id')->first();
             if (! $plan) {
-                return $active; // never had a plan — nothing has lapsed
+                // Never had a plan, yet over the Free cap (a legacy account, or one an admin set up):
+                // no plan covers their size, so they're paused straight away — no grace, because no
+                // plan ended (user decision 2026-12-05; no live owners were affected). The pause
+                // "starts" when they went over the cap. ⚠ Before LOWERING the Free cap while owners
+                // exist, add a grace step: this branch would otherwise pause them overnight.
+                $crossed = $this->crossedCapAt($ownerId, (int) $cap) ?? $now->copy();
+                return ['state' => self::PAUSED, 'lapsed_at' => $crossed, 'grace_ends_at' => $crossed,
+                    'days_left' => 0, 'plan' => null, 'reason' => self::REASON_OVER_FREE_CAP];
             }
 
             $end = $plan->end_date ? Carbon::parse($plan->end_date)->endOfDay() : $now->copy();
@@ -96,9 +117,9 @@ class OwnerStandingService
 
             if ($now->lt($graceEnds)) {
                 return ['state' => self::GRACE, 'lapsed_at' => $lapsedAt, 'grace_ends_at' => $graceEnds,
-                    'days_left' => max(1, (int) ceil($now->diffInSeconds($graceEnds) / 86400)), 'plan' => $plan];
+                    'days_left' => max(1, (int) ceil($now->diffInSeconds($graceEnds) / 86400)), 'plan' => $plan, 'reason' => self::REASON_LAPSED];
             }
-            return ['state' => self::PAUSED, 'lapsed_at' => $lapsedAt, 'grace_ends_at' => $graceEnds, 'days_left' => 0, 'plan' => $plan];
+            return ['state' => self::PAUSED, 'lapsed_at' => $lapsedAt, 'grace_ends_at' => $graceEnds, 'days_left' => 0, 'plan' => $plan, 'reason' => self::REASON_LAPSED];
         } catch (\Throwable $e) {
             report($e);
             return $active; // fail open: never halt an owner on an evaluation error

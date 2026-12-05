@@ -39,6 +39,7 @@ class OwnerStandingTest extends TestCase
         Schema::create('owner_packages', function ($t) { $t->id(); $t->unsignedBigInteger('user_id'); $t->unsignedBigInteger('package_id')->nullable(); $t->string('name')->nullable(); $t->string('pricing_model')->nullable(); $t->tinyInteger('package_type')->default(2); $t->integer('quantity')->default(0); $t->tinyInteger('status')->default(1); $t->dateTime('end_date')->nullable(); $t->softDeletes(); $t->timestamps(); });
         Schema::create('properties', function ($t) { $t->id(); $t->unsignedBigInteger('owner_user_id'); $t->string('name')->nullable(); $t->softDeletes(); $t->timestamps(); });
         Schema::create('property_units', function ($t) { $t->id(); $t->unsignedBigInteger('property_id'); $t->softDeletes(); $t->timestamps(); });
+        Schema::create('notifications', function ($t) { $t->id(); $t->string('title')->nullable(); $t->text('body')->nullable(); $t->string('url')->nullable(); $t->string('image')->nullable(); $t->unsignedBigInteger('user_id')->nullable(); $t->unsignedBigInteger('sender_id')->nullable(); $t->tinyInteger('is_seen')->default(0); $t->timestamps(); });
         Schema::create('tenants', function ($t) { $t->id(); $t->unsignedBigInteger('owner_user_id'); $t->tinyInteger('status')->default(1); $t->decimal('general_rent', 12, 2)->default(0); $t->softDeletes(); $t->timestamps(); });
         Schema::create('owners', function ($t) {
             $t->id(); $t->unsignedBigInteger('user_id'); $t->string('standing', 10)->default('active'); $t->dateTime('standing_cycle')->nullable();
@@ -148,10 +149,43 @@ class OwnerStandingTest extends TestCase
         $this->assertSame('paused', $this->svc()->state(self::OWNER));
     }
 
-    public function test_an_owner_who_never_had_a_plan_is_not_paused(): void
+    public function test_an_owner_who_never_had_a_plan_is_paused_straight_away_once_over_the_free_cap(): void
+    {
+        // Within the cap: Free terms, active.
+        $this->units(30);
+        $this->assertSame('active', $this->svc()->state(self::OWNER));
+
+        // Over it with no plan ever (legacy / admin-made): paused at once, no grace, reason says why.
+        DB::table('property_units')->insert(['property_id' => 1, 'created_at' => now()->subDays(40)]);
+        $s = $this->svc()->standing(self::OWNER);
+        $this->assertSame('paused', $s['state']);
+        $this->assertSame(OwnerStandingService::REASON_OVER_FREE_CAP, $s['reason']);
+        $this->assertNull($s['plan']);
+        $this->assertNull(effectiveOwnerPackage(self::OWNER));
+
+        // Choosing any plan lifts it.
+        $this->plan(now()->addDays(30)->toDateTimeString());
+        $this->assertSame('active', $this->svc()->state(self::OWNER));
+    }
+
+    public function test_the_sweep_finds_and_messages_a_never_had_a_plan_owner_over_the_cap_once(): void
+    {
+        $this->units(31);
+        $notifier = Mockery::mock(OwnerStandingNotifier::class);
+        $notifier->shouldReceive('paused')->once()
+            ->withArgs(fn ($user, $s) => (int) $user->id === self::OWNER && $s['reason'] === OwnerStandingService::REASON_OVER_FREE_CAP);
+        $this->app->instance(OwnerStandingNotifier::class, $notifier);
+
+        Artisan::call('owner:standing');
+        Artisan::call('owner:standing'); // never twice
+        $this->assertSame('paused', DB::table('owners')->where('user_id', self::OWNER)->value('standing'));
+    }
+
+    public function test_a_lapsed_plan_still_reports_the_lapsed_reason(): void
     {
         $this->units(80);
-        $this->assertSame('active', $this->svc()->state(self::OWNER));
+        $this->plan(now()->subDays(10)->toDateTimeString());
+        $this->assertSame(OwnerStandingService::REASON_LAPSED, $this->svc()->standing(self::OWNER)['reason']);
     }
 
     // ── The HTTP gate (allow-list) ────────────────────────────────────────────────────────────
