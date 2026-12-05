@@ -158,6 +158,8 @@ class VacancyShareController extends Controller
             'selected'  => (array) json_decode((string) $row->features, true),
             'caretaker' => $page->caretaker($row),
             'ownerPhone' => trim((string) auth()->user()->contact_number),
+            'ownerWhatsapp' => (bool) $page->whatsappNumber(auth()->user()->contact_number),
+            'caretakerWhatsapp' => (bool) $page->whatsappNumber($page->caretaker($row)?->contact_number),
             'url'       => route('storefront.property', $row->id),
         ]);
     }

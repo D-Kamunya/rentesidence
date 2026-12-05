@@ -1,4 +1,4 @@
-{{-- Who to talk to, the residents' door and the not-an-agency footnote. --}}
+{{-- Who to talk to and the residents' door. Words always rest on an inner panel. --}}
 <div class="tw-people">
   @if($contact)
     <section class="tw-person tw-person--contact">
@@ -6,13 +6,16 @@
         <span class="tw-eyebrow">{{ __('Talk to a person') }}</span>
         <h2>{{ __('Questions before you apply?') }}</h2>
       </div>
-      <div class="tw-who">
-        <span class="tw-avatar">{{ mb_strtoupper(mb_substr($contact['name'] ?: $contact['label'], 0, 1)) }}</span>
-        <div><b>{{ $contact['name'] ?: $contact['label'] }}</b><span>{{ $contact['label'] }} · {{ $contact['phone'] }}</span></div>
+      <div class="tw-panel tw-panel--glass">
+        <div class="tw-who">
+          <span class="tw-avatar">{{ mb_strtoupper(mb_substr($contact['name'] ?: $contact['label'], 0, 1)) }}</span>
+          <div><b>{{ $contact['name'] ?: $contact['label'] }}</b><span class="tw-role">{{ $contact['label'] }}</span></div>
+        </div>
+        <div class="tw-phone"><span>{{ __('Phone') }}</span><b>{{ $contact['phone'] }}</b></div>
       </div>
       <div class="tw-actions">
-        <a class="tw-btn tw-btn--amber" href="tel:{{ $contact['tel'] }}">{{ __('Call') }}</a>
-        <a class="tw-btn tw-btn--wa" href="{{ $contact['whatsapp'] }}" target="_blank" rel="noopener">{{ __('WhatsApp') }}</a>
+        <a class="tw-btn tw-btn--amber" href="tel:{{ $contact['tel'] }}">@include('storefront.partials.twin-icon', ['k' => 'call']){{ __('Call') }}</a>
+        @if($contact['whatsapp'])<a class="tw-btn tw-btn--wa" href="{{ $contact['whatsapp'] }}" target="_blank" rel="noopener">@include('storefront.partials.twin-icon', ['k' => 'chat']){{ __('WhatsApp') }}</a>@endif
       </div>
     </section>
   @endif
@@ -22,12 +25,12 @@
       <h2>{{ __('Live here?') }}</h2>
     </div>
     <ul class="tw-can">
-      <li>@include('storefront.partials.twin-icon', ['k' => 'other']){{ __('Pay your rent and keep the receipts') }}</li>
-      <li>@include('storefront.partials.twin-icon', ['k' => 'other']){{ __('Report an issue and follow it up') }}</li>
-      <li>@include('storefront.partials.twin-icon', ['k' => 'other']){{ __('See your invoices and notices') }}</li>
+      @foreach(['pay' => __('Pay your rent and keep the receipts'), 'tools' => __('Report an issue and follow it up'), 'doc' => __('See your invoices and notices')] as $ico => $text)
+        <li class="tw-panel"><span class="tw-ico">@include('storefront.partials.twin-icon', ['k' => $ico])</span><span>{{ $text }}</span></li>
+      @endforeach
     </ul>
     <div class="tw-actions"><a class="tw-btn tw-btn--blue" href="{{ route('login') }}">{{ __('Residents sign in') }}</a></div>
   </section>
 </div>
 
-<p class="tw-own"><img src="{{ asset('assets/images/cs-icon.png') }}" alt="" onerror="this.style.display='none'"><span>{{ $footnote }}</span></p>
+@include('storefront.partials.twin-brand', ['footnote' => $footnote])
