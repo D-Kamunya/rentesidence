@@ -71,6 +71,27 @@ class VacancyStorefrontController extends Controller
         ]);
     }
 
+    /**
+     * The printed QR's address (/p/{code}): count the scan, send them to the property page. One level
+     * of indirection on purpose, so a plate on a wall can be re-pointed without reprinting. The owner
+     * opening their own code, and obvious bots, aren't counted.
+     */
+    public function short(Request $request, string $code, \App\Services\PropertyPageService $page)
+    {
+        abort_unless(Schema::hasColumn('properties', 'public_code'), 404);
+        $property = Property::where('public_code', strtoupper($code))->first();
+        abort_if(! $property, 404);
+
+        $isOwner = auth()->check() && (int) auth()->id() === (int) $property->owner_user_id;
+        $isBot = (bool) preg_match('/bot|crawl|spider|preview|facebookexternalhit/i', (string) $request->userAgent());
+        if (! $isOwner && ! $isBot) {
+            $page->recordScan((int) $property->id);
+        }
+
+        // 302: never cached as permanent, so re-pointing takes effect at once.
+        return redirect()->route('storefront.property', $property->id, 302);
+    }
+
     /** Property-scope: one building. Does NOT 404 on no vacancies — the QR must stay live. */
     public function property($propertyId)
     {

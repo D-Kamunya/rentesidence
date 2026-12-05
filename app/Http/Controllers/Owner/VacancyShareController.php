@@ -41,7 +41,10 @@ class VacancyShareController extends Controller
             ->where('listing_hidden_until', '>', now())
             ->orderBy('id')->get()->groupBy('property_id');
 
-        $cards = $properties->map(function (Property $property) use ($vacantByProperty, $hiddenByProperty) {
+        $page = app(PropertyPageService::class);
+        $scans = $page->scansThisMonth($properties->pluck('id')->all());
+
+        $cards = $properties->map(function (Property $property) use ($vacantByProperty, $hiddenByProperty, $page, $scans) {
             $vacant        = $vacantByProperty->get($property->id) ?? collect();
             // Vacant units the owner hid ("taken") — still vacant in the books, off every listing.
             $hidden        = $hiddenByProperty->get($property->id) ?? collect();
@@ -61,7 +64,10 @@ class VacancyShareController extends Controller
                 'missing_photos'      => $missingPhotos->count(),
                 'has_building_photo'  => $hasBuilding,
                 'url'                 => $url,
-                'qr'                  => $this->qr($url),
+                // The QR (like the poster) carries the short code, so its scans are counted; Copy and
+                // Preview keep the direct link.
+                'qr'                  => $this->qr($page->shortUrl($property)),
+                'scans'               => $scans[$property->id] ?? 0,
             ];
         });
 
@@ -91,7 +97,7 @@ class VacancyShareController extends Controller
 
         if ($propertyId) {
             $property = Property::where('owner_user_id', $owner->id)->findOrFail($propertyId);
-            $url      = route('storefront.property', $property->id);
+            $url      = app(PropertyPageService::class)->shortUrl($property);
             $title    = $property->name;
             $subtitle = __('Scan to see :property: homes available and how to apply', ['property' => $property->name]);
         } else {

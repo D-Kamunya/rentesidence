@@ -4,6 +4,8 @@ namespace App\Services;
 
 use App\Models\Property;
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 /** What a property's public page shows about features, rules and who to contact. */
 class PropertyPageService
@@ -12,6 +14,71 @@ class PropertyPageService
     public const CONTACT_CARETAKER = 'caretaker';
     public const CONTACT_NONE = 'none';
     public const CONTACTS = [self::CONTACT_OWNER, self::CONTACT_CARETAKER, self::CONTACT_NONE];
+
+    /** No 0/O/1/I/L: a code may be read out loud or typed from a plate. */
+    private const CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+
+    /**
+     * The URL a printed QR carries: /p/{code}. Minted on first use and then permanent. Falls back to
+     * the long page URL if the column isn't migrated yet.
+     */
+    public function shortUrl(Property $property): string
+    {
+        $code = $this->code($property);
+        return $code ? route('storefront.short', $code) : route('storefront.property', $property->id);
+    }
+
+    public function code(Property $property): ?string
+    {
+        if (! Schema::hasColumn('properties', 'public_code')) {
+            return null;
+        }
+        if (! empty($property->public_code)) {
+            return $property->public_code;
+        }
+        for ($try = 0; $try < 5; $try++) {
+            $code = '';
+            for ($i = 0; $i < 7; $i++) {
+                $code .= self::CODE_ALPHABET[random_int(0, strlen(self::CODE_ALPHABET) - 1)];
+            }
+            if (! Property::withTrashed()->where('public_code', $code)->exists()) {
+                // Only fills an empty slot, so two requests can't replace a code already printed.
+                Property::whereKey($property->id)->whereNull('public_code')->update(['public_code' => $code]);
+                $property->public_code = Property::whereKey($property->id)->value('public_code');
+                return $property->public_code;
+            }
+        }
+        return null;
+    }
+
+    /** One more scan today. Counts only: nothing about the person is stored. */
+    public function recordScan(int $propertyId): void
+    {
+        try {
+            if (! Schema::hasTable('property_page_scans')) {
+                return;
+            }
+            $day = now()->toDateString();
+            DB::table('property_page_scans')->insertOrIgnore(
+                ['property_id' => $propertyId, 'day' => $day, 'scans' => 0, 'created_at' => now(), 'updated_at' => now()]);
+            DB::table('property_page_scans')->where('property_id', $propertyId)->where('day', $day)
+                ->increment('scans', 1, ['updated_at' => now()]);
+        } catch (\Throwable $e) {
+            report($e); // counting never breaks the page someone just scanned
+        }
+    }
+
+    /** @return array<int,int> property id => scans since the 1st of this month */
+    public function scansThisMonth(array $propertyIds): array
+    {
+        if (! $propertyIds || ! Schema::hasTable('property_page_scans')) {
+            return [];
+        }
+        return DB::table('property_page_scans')->whereIn('property_id', $propertyIds)
+            ->where('day', '>=', now()->startOfMonth()->toDateString())
+            ->groupBy('property_id')->selectRaw('property_id, SUM(scans) as n')
+            ->pluck('n', 'property_id')->map(fn ($n) => (int) $n)->all();
+    }
 
     /** The fixed checklist. Keys are stored; labels can be reworded freely. */
     public function featureOptions(): array
