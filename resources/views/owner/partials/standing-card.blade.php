@@ -35,7 +35,10 @@
         @else
             <h4 style="font-size:17px;font-weight:600;color:#A32D2D;margin:0 0 6px;">{{ __('Your account is paused') }}</h4>
             <p style="font-size:14px;color:#6b2a2a;margin:0 0 10px;">
-                {{ __('Your plan wasn\'t renewed, so new invoices, bookings and marketplace orders are on hold. Your homes stay on show and new applications wait for you. Your data is safe and viewable; tenants can still pay invoices already issued; tickets, notices, utility tokens and withdrawals keep working. Nothing is back-billed for paused months.') }}
+                {{ ($csStanding['reason'] ?? null) === \App\Services\OwnerStandingService::REASON_OVER_FREE_CAP
+                    ? __('You have :u units and the Free plan covers :c, so new invoices, bookings and marketplace orders are on hold.', ['u' => ownerUnitCount((int) auth()->id()), 'c' => freeTierUnitCap()])
+                    : __('Your plan wasn\'t renewed, so new invoices, bookings and marketplace orders are on hold.') }}
+                {{ __('Your homes stay on show and new applications wait for you. Your data is safe and viewable; tenants can still pay invoices already issued; tickets, notices, utility tokens and withdrawals keep working. Nothing is back-billed for paused months.') }}
             </p>
             @php
                 $csDemand = app(\App\Services\OwnerStandingService::class)

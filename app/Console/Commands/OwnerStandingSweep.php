@@ -74,7 +74,7 @@ class OwnerStandingSweep extends Command
                 }
             } elseif ($s['state'] === OwnerStandingService::PAUSED && ! $owner->lapse_paused_notified_at) {
                 $counts['paused']++;
-                $dry ?: $notifier->paused($user);
+                $dry ?: $notifier->paused($user, $s);
                 // Late detection (job missed the grace days): don't send stale grace messages after.
                 $owner->lapse_grace_notified_at = $owner->lapse_grace_notified_at ?: now();
                 $owner->lapse_midgrace_notified_at = $owner->lapse_midgrace_notified_at ?: now();
@@ -103,6 +103,12 @@ class OwnerStandingSweep extends Command
         $flagged = Owner::where(fn ($q) => $q->where('standing', '!=', OwnerStandingService::ACTIVE)->orWhereNotNull('standing_cycle'))
             ->pluck('user_id');
 
-        return $lapsed->merge($flagged)->unique()->values();
+        // Owners who never had a plan but are over the Free cap (paused straight away).
+        $cap = freeTierUnitCap();
+        $noPlanOverCap = $cap === null ? collect() : User::where('role', USER_ROLE_OWNER)
+            ->whereNotIn('id', DB::table('owner_packages')->select('user_id'))
+            ->pluck('id')->filter(fn ($id) => ownerUnitCount($id) > $cap);
+
+        return $lapsed->merge($flagged)->merge($noPlanOverCap)->unique()->values();
     }
 }

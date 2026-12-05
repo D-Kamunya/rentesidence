@@ -43,8 +43,18 @@ class OwnerStandingNotifier
                 'app' => $this->app(), 'days' => $days, 'url' => $this->renewUrl()]));
     }
 
-    public function paused(User $owner): void
+    public function paused(User $owner, array $standing = []): void
     {
+        if (($standing['reason'] ?? null) === OwnerStandingService::REASON_OVER_FREE_CAP) {
+            $units = ownerUnitCount($owner->id);
+            $cap = (int) freeTierUnitCap();
+            $this->send($owner,
+                __('Your account is paused'),
+                __('You have :u units and the Free plan covers :c, so your account is paused: no new invoices, bookings or marketplace orders. Your homes stay on show and new applications wait for you. Everything you have is safe and viewable, and tenants can still pay invoices already issued. Choose a plan, or switch to the Transaction plan (no upfront payment), to carry on.', ['u' => $units, 'c' => $cap]),
+                __(':app: your account is paused: :u units is over the Free plan\'s :c. Choose a plan or switch to Transaction (no upfront payment): :url', [
+                    'app' => $this->app(), 'u' => $units, 'c' => $cap, 'url' => $this->renewUrl()]));
+            return;
+        }
         $this->send($owner,
             __('Your account is paused'),
             __('Your plan wasn\'t renewed, so your account is paused: no new invoices, bookings or marketplace orders. Your homes stay on show and new applications wait for you. Everything you have is safe and viewable, tenants can still pay invoices already issued, and tickets, notices and withdrawals keep working. Renew, or switch to the Transaction plan (no upfront payment), to carry on — nothing is back-billed for the paused months.'),
