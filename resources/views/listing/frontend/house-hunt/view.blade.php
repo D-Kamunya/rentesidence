@@ -154,6 +154,13 @@
     .hd-hero__inner{padding:0 20px 40px}
     .hd-hero__inner h1{font-size:clamp(26px,7vw,34px)}
   }
+  /* Phones: the apply/book form stays a compact card (~70% of the screen) instead of filling the page.
+     Header + Submit stay put; only the fields scroll. (Form grew with move-in date + similar-homes opt-in.) */
+  @media (max-width:575.98px){
+    #sharedApplyModal .modal-content{max-height:72vh;max-height:72dvh;display:flex;flex-direction:column;overflow:hidden}
+    #sharedApplyModal .modal-header,#sharedApplyModal .modal-footer{flex:none}
+    #sharedApplyModal .modal-body{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+  }
 </style>
 
 <div class="hd">

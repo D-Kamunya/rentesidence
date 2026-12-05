@@ -254,6 +254,13 @@
     background-color:rgba(12,18,28,.62);border:1px solid rgba(255,255,255,.45);box-shadow:0 6px 18px rgba(0,0,0,.45);transition:.15s}
   #imageLightboxModal .carousel-control-prev:hover .carousel-control-prev-icon,
   #imageLightboxModal .carousel-control-next:hover .carousel-control-next-icon{background-color:var(--cs-blue);border-color:#fff;transform:scale(1.06)}
+  /* Phones: the apply/book form stays a compact card (~70% of the screen) instead of filling the page.
+     Header + Submit stay put; only the fields scroll. (Form grew with move-in date + similar-homes opt-in.) */
+  @media (max-width:575.98px){
+    #sharedApplyModal .modal-content{max-height:72vh;max-height:72dvh;display:flex;flex-direction:column;overflow:hidden}
+    #sharedApplyModal .modal-header,#sharedApplyModal .modal-footer{flex:none}
+    #sharedApplyModal .modal-body{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+  }
 </style>
 
 <div class="sf">
