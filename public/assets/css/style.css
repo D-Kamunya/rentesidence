@@ -125,12 +125,11 @@ a:hover {
     text-decoration: none;
 }
 
-/* Only PLAIN TEXT links get the primary-blue hover. Button-styled anchors keep their OWN
-   hover color (the previous blanket `a:hover{color:primary !important}` was turning every
-   <a>-styled button's text blue on hover — white, grey, whatever the button intended). The
-   :not() list excludes our button class families so each button's own :hover color wins. */
-a:hover:not([class*="btn"]):not([class*="button"]):not([class*="__more"]):not([class*="__cta"]):not([class*="__act"]):not([class*="__edit"]):not([class*="-back"]):not([class*="ow-act"]):not([class*="cs-topic"]):not([class*="cs-kbitem"]):not([class*="cs-crumb"]):not([class*="aap-tab"]):not([class*="ocf-cancel"]):not([class*="dash-hint"]):not([class*="fab-register-lead"]):not([class*="inc-tab"]):not(.contact-tile) {
-    color: var(--primary-color) !important;
+/* GLOBAL LINK HOVER — plain (class-less) links ONLY. Any <a> with a class keeps its own colour, so
+   button/card/chip links never turn blue on hover. A classed text link that WANTS a hover colour
+   sets it on its own class. Guarded by tests/Feature/LinkHoverCssTest. */
+a:not([class]):hover {
+    color: var(--primary-color);
 }
 
 img::selection {

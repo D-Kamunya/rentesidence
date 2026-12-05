@@ -73,7 +73,10 @@ body {
 a {
     color: var(--heading-color);
 }
-a:hover {
+/* GLOBAL LINK HOVER — plain (class-less) links ONLY. Any <a> with a class keeps its own colour, so
+   button/card/chip links never turn blue on hover. A classed text link that WANTS a hover colour
+   sets it on its own class. Guarded by tests/Feature/LinkHoverCssTest. */
+a:not([class]):hover {
     color: var(--primary-color);
 }
 /* Theme All Transitions
@@ -116,8 +119,11 @@ a {
     color: var(--body-font-color);
 }
 a:hover {
-    color: var(--primary-hover-color) !important;
     text-decoration: none;
+}
+
+a:not([class]):hover {
+    color: var(--primary-hover-color);
 }
 
 img::selection {
