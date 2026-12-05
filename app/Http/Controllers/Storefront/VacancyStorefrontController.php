@@ -236,7 +236,8 @@ class VacancyStorefrontController extends Controller
         }
 
         $nearby = Schema::hasTable('information')
-            ? \App\Models\Information::with('fileAttach')->where('property_id', $property->id)->orderBy('id')->limit(30)->get()
+            ? \App\Models\Information::with('fileAttach')->where('property_id', $property->id)
+                ->where('owner_user_id', $property->owner_user_id)->orderBy('id')->limit(30)->get()
             : collect();
 
         $features = app(\App\Services\PropertyPageService::class)->features($property);

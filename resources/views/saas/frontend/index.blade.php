@@ -439,9 +439,9 @@
     <div class="csh-wrap">
       <div class="csh-grow">
         <div class="csh-grow__text">
-          <span class="csh-eyebrow">{{ __('More than management') }}</span>
+          <span class="csh-eyebrow">{{ __('Earn more. Worth more.') }}</span>
           <h2>{{ __('Your track record is worth more than you think') }}</h2>
-          <p>{{ __('Every rent you collect and every unit you keep full builds proof of a business worth backing. Centresidence turns that track record into access that has always been out of reach for property owners. The foundation is already built. This is only the beginning of what it opens up.') }}</p>
+          <p>{{ __('Every rent you collect and every unit you keep full builds proof of a business worth backing. Centresidence turns that track record into access that has always been out of reach for property owners, starting with financing for upgrades that help a property earn more and be worth more. The foundation is already built. This is only the beginning of what it opens up.') }}</p>
           <a href="#contact-us" class="csh-btn csh-btn--amber">{{ __('See where this is going') }}
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
         </div>
@@ -620,7 +620,7 @@
   {{-- FINAL CTA --}}
   <section class="csh-wrap csh-cta-final">
     <h2>{{ __('Real estate, simplified.') }}</h2>
-    <p>{{ __('Join the landlords running calmer, more profitable properties on Centresidence.') }}</p>
+    <p><strong>{{ __('Earn more. Worth more.') }}</strong> {{ __('Join the landlords running calmer, more profitable properties on Centresidence.') }}</p>
     <div style="margin-top:26px"><a href="#contact-us" data-intent="trial" class="csh-btn csh-btn--amber">{{ __('Get started free') }}</a></div>
   </section>
 

@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\FileManager;
 use App\Models\Information;
+use App\Models\Property;
 use App\Traits\ResponseTrait;
 use Exception;
 use Illuminate\Support\Facades\DB;
@@ -61,6 +62,10 @@ class InformationService
     {
         DB::beginTransaction();
         try {
+            // The property must be the owner's own: nearby places appear on its PUBLIC page.
+            if (! Property::where('owner_user_id', auth()->id())->whereKey($request->property_id)->exists()) {
+                throw new Exception(__('Property not found'));
+            }
             $information =  Information::updateOrCreate([
                 'id' => $request->id,
                 'owner_user_id' => auth()->id()

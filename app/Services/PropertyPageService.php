@@ -102,7 +102,8 @@ class PropertyPageService
         }
         $units = PropertyUnit::whereIn('property_id', $ids)->with(['images', 'activeTenant'])->get()->groupBy('property_id');
         $nearby = Schema::hasTable('information')
-            ? Information::whereIn('property_id', $ids)->groupBy('property_id')->selectRaw('property_id, COUNT(*) as n')->pluck('n', 'property_id')
+            ? Information::whereIn('property_id', $ids)
+                ->whereIn('owner_user_id', $properties->pluck('owner_user_id')->unique()->all())->groupBy('property_id')->selectRaw('property_id, COUNT(*) as n')->pluck('n', 'property_id')
             : collect();
 
         $out = [];
