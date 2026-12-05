@@ -226,4 +226,21 @@ class PropertyTwinPageTest extends TestCase
         $this->assertSame('school', $p->nearbyKind('Hill Academy'));
         $this->assertSame('place', $p->nearbyKind('The old fig tree'));
     }
+
+    public function test_whatsapp_is_offered_only_for_a_usable_number(): void
+    {
+        $p = app(\App\Services\PropertyPageService::class);
+        foreach (['0712 345 678', '0112345678', '254712345678', '+254 712-345-678', '712345678'] as $ok) {
+            $this->assertStringStartsWith('254', (string) $p->whatsappNumber($ok), $ok);
+        }
+        $this->assertSame('447911123456', $p->whatsappNumber('+44 7911 123456'));
+        foreach (['071438900589798', '12345', '020 111 222', '+254 812 345 678', 'call me', '', null] as $bad) {
+            $this->assertNull($p->whatsappNumber($bad), (string) $bad);
+        }
+
+        DB::table('users')->where('id', 10)->update(['contact_number' => '071438900589798']);
+        $c = $this->twin()['twin']['contact'];
+        $this->assertNull($c['whatsapp']);            // no broken WhatsApp button…
+        $this->assertSame('071438900589798', $c['tel']); // …Call still shows
+    }
 }

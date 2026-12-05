@@ -188,17 +188,37 @@ class PropertyPageService
         if ($phone === '') {
             return null;
         }
-        $digits = preg_replace('/\D/', '', $phone);
-        // Local format → international for wa.me (Kenya default; see the international-scope list).
-        $intl = str_starts_with($digits, '0') ? '254' . substr($digits, 1) : $digits;
+        $wa = $this->whatsappNumber($phone);
 
         return [
             'label'    => $label,
             'name'     => trim(($user->first_name ?? '') . ' ' . ($user->last_name ?? '')),
             'phone'    => $phone,
             'tel'      => preg_replace('/[^0-9+]/', '', $phone),
-            'whatsapp' => 'https://wa.me/' . $intl . '?text=' . rawurlencode(__('Hello, I saw :property and I\'d like to ask about it.', ['property' => $subject])),
+            // No WhatsApp button for a number WhatsApp couldn't open; Call still shows.
+            'whatsapp' => $wa ? 'https://wa.me/' . $wa . '?text=' . rawurlencode(__('Hello, I saw :property and I\'d like to ask about it.', ['property' => $subject])) : null,
         ];
+    }
+
+    /**
+     * The number in wa.me form, or null when it isn't a usable mobile number. Accepts Kenyan mobiles
+     * (07…/01…, 254…, +254…) and any other international number written with a leading "+".
+     * (Kenya default — see the international-scope list.)
+     */
+    public function whatsappNumber(?string $phone): ?string
+    {
+        $phone = trim((string) $phone);
+        if (! preg_match('/^\+?[\d\s\-().]+$/', $phone)) {
+            return null;
+        }
+        $digits = preg_replace('/\D/', '', $phone);
+        if (preg_match('/^(?:0|254)?([17]\d{8})$/', $digits, $m)) {
+            return '254' . $m[1];
+        }
+        if (str_starts_with($phone, '+') && ! str_starts_with($digits, '254') && preg_match('/^[1-9]\d{7,14}$/', $digits)) {
+            return $digits;
+        }
+        return null;
     }
 
     public function save(Property $property, array $data): void

@@ -3,7 +3,7 @@
         ===========================================-->
 
 <!-- Bootstrap core CSS -->
-<link href="{{ asset('assets/libs/bootstrap/css/bootstrap.min.css') }}" rel="stylesheet">
+<link href="{{ asset('assets/libs/bootstrap/css/bootstrap.min.css') }}?v={{ @filemtime(public_path('assets/libs/bootstrap/css/bootstrap.min.css')) }}" rel="stylesheet">
 
 <link href="{{ asset('assets/libs/jquery-ui/jquery-ui.min.css') }}" rel="stylesheet">
 
@@ -41,7 +41,7 @@
     }
 </style>
 <!-- Custom styles for this template -->
-<link href="{{ asset('frontend/assets/css/style.css') }}" rel="stylesheet">
+<link href="{{ asset('frontend/assets/css/style.css') }}?v={{ @filemtime(public_path('frontend/assets/css/style.css')) }}" rel="stylesheet">
 
 <!-- Responsive Css-->
 <link rel="stylesheet" href="{{ asset('frontend/assets/css/responsive.css') }}">

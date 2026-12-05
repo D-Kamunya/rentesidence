@@ -65,17 +65,35 @@
   .sf .tw-person h2{font-family:var(--serif);font-size:24px;font-weight:600;margin:0;color:inherit}
   .sf .tw-person--contact h2{color:#fff}
   .sf .tw-person--contact .tw-eyebrow{color:#F3B24C}
+  .sf .tw-panel{border-radius:16px;background:#fff;border:1px solid #DCE8F6;box-shadow:0 10px 24px -20px rgba(20,40,70,.45)}
+  .sf .tw-panel--glass{background:rgba(255,255,255,.09);border-color:rgba(255,255,255,.18);box-shadow:inset 0 1px 0 rgba(255,255,255,.08);padding:16px}
   .tw-who{display:flex;align-items:center;gap:14px}
-  .tw-avatar{width:54px;height:54px;flex:none;border-radius:16px;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.22);font-weight:800;font-size:18px;color:#fff}
-  .tw-who div b{display:block;font-size:16px;color:#fff}
-  .tw-who div span{display:block;font-size:13.5px;color:rgba(255,255,255,.72)}
+  .tw-avatar{width:54px;height:54px;flex:none;border-radius:50%;display:flex;align-items:center;justify-content:center;background:linear-gradient(140deg,#F3B24C,#E7932F);font-weight:800;font-size:19px;color:#1B1206}
+  .tw-who div b{display:block;font-size:17px;color:#fff}
+  .tw-who div .tw-role{display:inline-block;margin-top:5px;font-size:11px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:#FFD08A;background:rgba(231,163,57,.18);border-radius:99px;padding:3px 10px}
+  .tw-phone{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:14px;padding:12px 14px;border-radius:12px;background:rgba(5,14,28,.38)}
+  .tw-phone span{font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:rgba(255,255,255,.6)}
+  .tw-phone b{color:#fff;font-size:15.5px;letter-spacing:.02em;overflow-wrap:anywhere;text-align:right}
   .tw-can{display:grid;gap:10px;margin:0;padding:0;list-style:none}
-  .tw-can li{display:flex;align-items:center;gap:10px;font-size:14.5px;color:var(--stone-700)}
-  .tw-can svg{width:17px;height:17px;color:#128C5E;flex:none}
+  .tw-can li{display:flex;align-items:center;gap:13px;padding:11px 13px;font-size:14.5px;font-weight:600;color:var(--stone-700)}
+  .tw-can .tw-ico{width:38px;height:38px}
+  .sf .tw-btn--ghost{background:rgba(255,255,255,.08);color:#fff;border-color:rgba(255,255,255,.4)}
+  .sf .tw-btn--ghost:hover{background:rgba(255,255,255,.18);color:#fff}
   .tw-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:auto}
-  .tw-own{display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;color:var(--stone-500);font-size:13px;line-height:1.6;margin:34px auto 48px;max-width:620px}
-  .tw-own img{height:24px}
-
+  .tw-brand{position:relative;overflow:hidden;border-radius:26px;margin:22px 0 56px;background-color:#06101F;background-size:cover;background-position:center right;box-shadow:var(--shadow)}
+  .tw-brand::before{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(5,11,22,.95) 0%,rgba(5,11,22,.86) 42%,rgba(5,11,22,.45) 72%,rgba(5,11,22,.2) 100%)}
+  .tw-brand__inner{position:relative;padding:40px 42px;max-width:700px;color:#fff}
+  .tw-brand__lockup{display:flex;align-items:center;gap:13px;margin-bottom:24px}
+  .tw-brand__lockup img{height:48px}
+  .tw-brand__lockup b{display:block;font-size:23px;font-weight:800;line-height:1.1;text-transform:lowercase}
+  .tw-brand__lockup small{display:block;font-size:10px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#9FC3EA;margin-top:3px}
+  .sf .tw-brand .tw-eyebrow{color:#F3B24C}
+  .sf .tw-brand h2{font-family:var(--serif);font-size:clamp(27px,3.4vw,38px);line-height:1.15;font-weight:700;color:#fff;margin:0}
+  .sf .tw-brand p{margin:14px 0 0;font-size:15.5px;line-height:1.7;color:rgba(255,255,255,.84)}
+  .tw-brand__pillars{display:flex;flex-wrap:wrap;gap:9px;margin:20px 0 22px;padding:0;list-style:none}
+  .tw-brand__pillars li{display:flex;align-items:center;gap:8px;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.08);border-radius:99px;padding:8px 14px;font-size:13px;font-weight:650}
+  .tw-brand__pillars svg{width:16px;height:16px;color:#F3B24C}
+  .tw-brand__note{margin-top:24px;padding-top:16px;border-top:1px solid rgba(255,255,255,.14);font-size:12.5px;line-height:1.6;color:rgba(255,255,255,.62)}
   .tw-summary{display:flex;flex-wrap:wrap;gap:18px;align-items:center;justify-content:space-between;padding:20px 22px;margin:0 0 20px}
   .tw-summary__text{flex:1 1 320px;min-width:0}
   .tw-summary__text p{margin:0;color:var(--stone-700);font-size:14.5px;line-height:1.6}
@@ -88,6 +106,8 @@
     .tw-about__story{padding:24px 20px}
     .tw-stats{padding:18px}
     .tw-person{padding:24px 20px}
+    .tw-brand__inner{padding:30px 22px}
+    .tw-brand::before{background:linear-gradient(180deg,rgba(5,11,22,.92),rgba(5,11,22,.86))}
     .tw-people{grid-template-columns:1fr}
     .sf .tw-tiles{grid-template-columns:1fr 1fr;gap:10px}
     .tw-tile{gap:10px;padding:12px;font-size:13.5px}

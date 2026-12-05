@@ -29,7 +29,7 @@
 
     <title>@stack('title' ?? '') {{ getOption('app_name') }}</title>
 
-    <link href="{{ asset('assets/libs/bootstrap/css/bootstrap.min.css') }}" rel="stylesheet">
+    <link href="{{ asset('assets/libs/bootstrap/css/bootstrap.min.css') }}?v={{ @filemtime(public_path('assets/libs/bootstrap/css/bootstrap.min.css')) }}" rel="stylesheet">
     <link href="{{ asset('/') }}assets/libs/jquery-ui/jquery-ui.min.css" rel="stylesheet">
     <link rel="stylesheet" href="{{ asset('/') }}assets/css/animate.min.css">
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -43,7 +43,7 @@
 
     <link rel="stylesheet" href="{{ asset('/') }}assets/libs/venobox/venobox.min.css">
     <link href="{{ asset('/') }}assets/css/icons.min.css" rel="stylesheet">
-    <link href="{{ asset('/') }}assets/css/style.css" rel="stylesheet">
+    <link href="{{ asset('/') }}assets/css/style.css?v={{ @filemtime(public_path('assets/css/style.css')) }}" rel="stylesheet">
 
     <link href="{{ asset('/') }}assets/css/extra-style.css" rel="stylesheet">
 

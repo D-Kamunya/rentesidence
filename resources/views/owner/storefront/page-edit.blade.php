@@ -24,6 +24,7 @@
           .pgx-features{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}
           .pgx-opt{display:flex;gap:10px;align-items:center;border:1px solid #E6E1D8;border-radius:10px;padding:10px 12px;margin:0;font-size:14px;cursor:pointer}
           .pgx-opt small{display:block;color:#6B7280}
+          .pgx-opt .pgx-warn{color:#8A5A0B;margin-top:4px}
           .pgx-opt input{width:16px;height:16px;flex:none}
           .pgx-save{background:#185FA5;color:#fff;border:0;border-radius:10px;padding:12px 22px;font-weight:700}
           .pgx-save:hover{background:#134d86;color:#fff}
@@ -60,9 +61,11 @@
           @php $choice = old('public_contact', $property->public_contact ?: 'owner'); @endphp
           <div class="d-grid gap-2">
             <label class="pgx-opt"><input type="radio" name="public_contact" value="owner" @checked($choice === 'owner')>
-              <span>{{ __('Show my phone') }}<small>{{ $ownerPhone ?: __('You have no phone number on your profile, so nothing will show.') }}</small></span></label>
+              <span>{{ __('Show my phone') }}<small>{{ $ownerPhone ?: __('You have no phone number on your profile, so nothing will show.') }}</small>
+              @if($ownerPhone && ! $ownerWhatsapp)<small class="pgx-warn">{{ __('This doesn\'t look like a valid mobile number, so the WhatsApp button is hidden. Use 07XXXXXXXX, 01XXXXXXXX or +country code.') }} <a href="{{ route('profile') }}">{{ __('Fix it on your profile') }}</a></small>@endif</span></label>
             <label class="pgx-opt"><input type="radio" name="public_contact" value="caretaker" @checked($choice === 'caretaker')>
-              <span>{{ __('Show the caretaker\'s phone') }}<small>{{ $caretaker ? trim($caretaker->first_name . ' ' . $caretaker->last_name) . ' · ' . $caretaker->contact_number : __('No caretaker with a phone number is assigned to this property, so nothing will show.') }}</small></span></label>
+              <span>{{ __('Show the caretaker\'s phone') }}<small>{{ $caretaker ? trim($caretaker->first_name . ' ' . $caretaker->last_name) . ' · ' . $caretaker->contact_number : __('No caretaker with a phone number is assigned to this property, so nothing will show.') }}</small>
+              @if($caretaker && ! $caretakerWhatsapp)<small class="pgx-warn">{{ __('The caretaker\'s number doesn\'t look like a valid mobile number, so the WhatsApp button is hidden.') }}</small>@endif</span></label>
             <label class="pgx-opt"><input type="radio" name="public_contact" value="none" @checked($choice === 'none')>
               <span>{{ __('Hide contacts') }}<small>{{ __('People use the page and the application form only.') }}</small></span></label>
           </div>
