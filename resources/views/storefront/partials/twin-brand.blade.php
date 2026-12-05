@@ -9,11 +9,12 @@
       <h2>{{ __('Powered by :app', ['app' => $twApp]) }}</h2>
     </div>
     <p class="tw-brand__lead">{{ __('Property, running on financial rails.') }}</p>
-    <p>{{ __('Rent that moves by M-Pesa and is recorded to the shilling. Payment history that builds trust. Financing that helps buildings upgrade.') }}</p>
+    <p>{{ __('Rent that moves by M-Pesa and is recorded to the shilling. Payment history that builds trust. Financing for upgrades that help a property earn more and be worth more.') }}</p>
     <ul class="tw-brand__pillars">
       <li>@include('storefront.partials.twin-icon', ['k' => 'pay']){{ __('Payments & receipts') }}</li>
       <li>@include('storefront.partials.twin-icon', ['k' => 'guard']){{ __('Trusted rental records') }}</li>
       <li>@include('storefront.partials.twin-icon', ['k' => 'backup_power']){{ __('Property upgrade financing') }}</li>
+      <li>@include('storefront.partials.twin-icon', ['k' => 'growth']){{ __('Earn more. Worth more.') }}</li>
     </ul>
     <div class="tw-actions">
       <a class="tw-btn tw-btn--amber" href="{{ url('/') }}">{{ __('Own property? See how it works') }}</a>
