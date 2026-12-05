@@ -96,8 +96,10 @@ class VacancyStorefrontController extends Controller
             'ownerName'      => $owner ? $this->ownerName($owner) : __('the owner'),
             'propertyName'   => $property->name,
             'location'       => $location,
-            'headline'       => __('Vacant units available for rent'),
-            'subheadline'    => __('Browse the available units, see the details and apply in minutes.'),
+            // The property's digital twin: the building is the headline, vacancies are one section.
+            'headline'       => $property->name,
+            'subheadline'    => __('See what\'s available, what\'s around and how to apply.'),
+            'twin'           => $this->twin($property, $units),
             'groups'         => $groups,
             'totalUnits'     => $units->count(),
             'notifyScope'    => [
@@ -169,6 +171,50 @@ class VacancyStorefrontController extends Controller
         return redirect($back)
             ->with('storefront_notified', true)
             ->with('notify_email', $validated['email'] ?? null);
+    }
+
+    /**
+     * Public facts for the property's twin page (twin-page spec, 2026-12-05). PUBLIC-SAFE ONLY:
+     * occupancy is an aggregate, rents/bedrooms come from AVAILABLE units alone, and nothing says who
+     * lives where or who has paid. Shown on every plan and standing — the page never goes dark.
+     */
+    private function twin(Property $property, $units): array
+    {
+        $thumb = trim($property->thumbnail_image ?? '');
+        $detail = $property->propertyDetail;
+
+        $beds = $units->pluck('bedroom')->map(fn ($b) => (int) $b)->filter(fn ($b) => $b > 0);
+        $bedRange = null;
+        if ($beds->isNotEmpty()) {
+            $bedRange = $beds->min() === $beds->max()
+                ? trans_choice(':count bedroom|:count bedrooms', $beds->min(), ['count' => $beds->min()])
+                : __(':min–:max bedrooms', ['min' => $beds->min(), 'max' => $beds->max()]);
+        }
+
+        $address = trim((string) optional($detail)->address);
+        $directions = null;
+        if ($address !== '') {
+            $query = implode(', ', array_filter([$property->name, $address, optional($detail)->city_id]));
+            $directions = 'https://www.google.com/maps/search/?api=1&query=' . rawurlencode($query);
+        } elseif (preg_match('#^https?://#i', (string) optional($detail)->map_link)) {
+            $directions = $detail->map_link;
+        }
+
+        $nearby = Schema::hasTable('information')
+            ? \App\Models\Information::where('property_id', $property->id)->orderBy('id')->limit(30)
+                ->get(['name', 'distance', 'additional_information', 'contact_number'])
+            : collect();
+
+        return [
+            'photo'      => ($thumb !== '' && ! str_contains($thumb, 'no-image')) ? $thumb : null,
+            'homes'      => \App\Models\PropertyUnit::where('property_id', $property->id)->count(),
+            'available'  => $units->count(),
+            'bedRange'   => $bedRange,
+            'about'      => trim((string) $property->description) ?: null,
+            'address'    => $address ?: null,
+            'directions' => $directions,
+            'nearby'     => $nearby,
+        ];
     }
 
     private function ownerName(User $owner): string

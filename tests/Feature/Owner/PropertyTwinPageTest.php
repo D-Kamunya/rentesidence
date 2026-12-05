@@ -1,0 +1,82 @@
+<?php
+
+namespace Tests\Feature\Owner;
+
+use App\Http\Controllers\Storefront\VacancyStorefrontController;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Tests\TestCase;
+
+/**
+ * The property's digital twin (twin-page spec, 2026-12-05): the property is the headline, occupancy
+ * is only ever an aggregate, and bedroom/rent facts come from AVAILABLE units alone.
+ */
+class PropertyTwinPageTest extends TestCase
+{
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['database.connections.twin_sqlite' => ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '', 'foreign_key_constraints' => false]]);
+        config(['database.default' => 'twin_sqlite']);
+        DB::purge('twin_sqlite');
+        \Illuminate\Database\Eloquent\Model::unguard();
+
+        Schema::create('users', function ($t) { $t->id(); $t->string('first_name')->nullable(); $t->string('last_name')->nullable(); $t->tinyInteger('role')->default(1); $t->softDeletes(); $t->timestamps(); });
+        Schema::create('properties', function ($t) { $t->id(); $t->unsignedBigInteger('owner_user_id'); $t->string('name'); $t->text('description')->nullable(); $t->unsignedBigInteger('thumbnail_image_id')->nullable(); $t->softDeletes(); $t->timestamps(); });
+        Schema::create('property_details', function ($t) { $t->id(); $t->unsignedBigInteger('property_id'); $t->string('city_id')->nullable(); $t->string('state_id')->nullable(); $t->text('address')->nullable(); $t->text('map_link')->nullable(); $t->softDeletes(); $t->timestamps(); });
+        Schema::create('property_units', function ($t) { $t->id(); $t->unsignedBigInteger('property_id'); $t->string('unit_name')->nullable(); $t->integer('bedroom')->nullable(); $t->decimal('general_rent', 14, 2)->default(0); $t->timestamp('listing_hidden_until')->nullable(); $t->softDeletes(); $t->timestamps(); });
+        Schema::create('property_unit_images', function ($t) { $t->id(); $t->unsignedBigInteger('unit_id'); $t->softDeletes(); $t->timestamps(); });
+        Schema::create('file_managers', function ($t) { $t->id(); $t->string('origin_type')->nullable(); $t->unsignedBigInteger('origin_id')->nullable(); $t->string('folder_name')->nullable(); $t->string('file_name')->nullable(); $t->softDeletes(); $t->timestamps(); });
+        Schema::create('tenants', function ($t) { $t->id(); $t->unsignedBigInteger('unit_id')->nullable(); $t->tinyInteger('status')->default(1); $t->softDeletes(); $t->timestamps(); });
+        Schema::create('house_hunt_applications', function ($t) { $t->id(); $t->unsignedBigInteger('property_unit_id'); $t->tinyInteger('status')->default(2); $t->timestamp('hold_expires_at')->nullable(); $t->softDeletes(); $t->timestamps(); });
+        Schema::create('information', function ($t) { $t->id(); $t->unsignedBigInteger('property_id'); $t->unsignedBigInteger('owner_user_id')->nullable(); $t->string('name'); $t->string('distance')->nullable(); $t->string('additional_information')->nullable(); $t->string('contact_number')->nullable(); $t->softDeletes(); $t->timestamps(); });
+
+        DB::table('users')->insert(['id' => 10, 'first_name' => 'Ann', 'last_name' => 'Owner', 'role' => USER_ROLE_OWNER]);
+        DB::table('properties')->insert(['id' => 1, 'owner_user_id' => 10, 'name' => 'Riverside', 'description' => 'Quiet court near the river.']);
+        DB::table('property_details')->insert(['property_id' => 1, 'city_id' => 'nairobi', 'address' => '12 River Road']);
+        DB::table('property_units')->insert([
+            ['id' => 1, 'property_id' => 1, 'unit_name' => 'A1', 'bedroom' => 1, 'general_rent' => 15000],
+            ['id' => 2, 'property_id' => 1, 'unit_name' => 'A2', 'bedroom' => 2, 'general_rent' => 22000],
+            ['id' => 3, 'property_id' => 1, 'unit_name' => 'PH', 'bedroom' => 5, 'general_rent' => 90000], // occupied
+        ]);
+        DB::table('tenants')->insert(['unit_id' => 3, 'status' => TENANT_STATUS_ACTIVE]);
+        DB::table('information')->insert([
+            ['property_id' => 1, 'name' => 'City Hospital', 'distance' => '400m', 'contact_number' => '020 111 222'],
+            ['property_id' => 2, 'name' => 'Someone else\'s police post', 'distance' => null, 'contact_number' => null],
+        ]);
+    }
+
+    private function twin(): array
+    {
+        return app(VacancyStorefrontController::class)->property(1)->getData();
+    }
+
+    public function test_the_property_is_the_headline_and_occupancy_is_only_an_aggregate(): void
+    {
+        $d = $this->twin();
+        $this->assertSame('Riverside', $d['headline']);
+        $this->assertSame(3, $d['twin']['homes']);
+        $this->assertSame(2, $d['twin']['available']);
+        $this->assertSame('1–2 bedrooms', $d['twin']['bedRange']); // the occupied 5-bed never shows
+        $this->assertSame('Quiet court near the river.', $d['twin']['about']);
+        $this->assertStringContainsString('google.com/maps/search', $d['twin']['directions']);
+        $this->assertSame(['City Hospital'], $d['twin']['nearby']->pluck('name')->all());
+    }
+
+    public function test_a_full_or_hidden_property_still_has_a_page(): void
+    {
+        DB::table('property_units')->whereIn('id', [1, 2])->update(['listing_hidden_until' => now()->addDays(3)]);
+        $d = $this->twin();
+        $this->assertSame(0, $d['twin']['available']);
+        $this->assertNull($d['twin']['bedRange']);
+        $this->assertSame(3, $d['twin']['homes']);
+    }
+
+    public function test_directions_fall_back_to_a_web_map_link_only(): void
+    {
+        DB::table('property_details')->update(['address' => null, 'map_link' => 'javascript:alert(1)']);
+        $this->assertNull($this->twin()['twin']['directions']);
+        DB::table('property_details')->update(['map_link' => 'https://maps.example/x']);
+        $this->assertSame('https://maps.example/x', $this->twin()['twin']['directions']);
+    }
+}

@@ -1,6 +1,6 @@
 @extends('owner.layouts.app')
 
-@php $pageTitle = __('Share Vacancies'); @endphp
+@php $pageTitle = __('Property pages & QR'); @endphp
 
 @section('content')
 <div class="main-content">

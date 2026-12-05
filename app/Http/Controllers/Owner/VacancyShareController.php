@@ -92,7 +92,7 @@ class VacancyShareController extends Controller
             $property = Property::where('owner_user_id', $owner->id)->findOrFail($propertyId);
             $url      = route('storefront.property', $property->id);
             $title    = $property->name;
-            $subtitle = __('Scan to see the available units');
+            $subtitle = __('Scan to see :property: homes available and how to apply', ['property' => $property->name]);
         } else {
             $token = $owner->ensureStorefrontToken();
             abort_if($token === null, 404);
