@@ -26,7 +26,7 @@ class OwnerStandingNotifier
 
         $this->send($owner,
             __('Your :plan plan has ended', ['plan' => $plan]),
-            __('Your :plan plan ended and hasn\'t been renewed. Your account keeps running until :until; after that it pauses — no new invoices, bookings or listings until you renew or switch plan. Tenants can always pay invoices already issued.', ['plan' => $plan, 'until' => $until]),
+            __('Your :plan plan ended and hasn\'t been renewed. Your account keeps running until :until; after that it pauses — no new invoices or bookings until you renew or switch plan. Your homes stay on show and applications wait for you. Tenants can always pay invoices already issued.', ['plan' => $plan, 'until' => $until]),
             __(':app: your :plan plan has ended. Renew within :days days to keep invoicing and bookings running, or switch to Transaction (no upfront payment): :url', [
                 'app' => $this->app(), 'plan' => $plan, 'days' => $days, 'url' => $this->renewUrl()]));
     }
@@ -38,7 +38,7 @@ class OwnerStandingNotifier
 
         $this->send($owner,
             trans_choice('{1} 1 day left before your account pauses|[2,*] :count days left before your account pauses', $days, ['count' => $days]),
-            __('Your plan hasn\'t been renewed yet. On :until your account pauses: auto-invoicing, bookings, new listings and your marketplace stop until you renew or switch plan. Your data stays safe and tenants can still pay invoices already issued.', ['until' => $until]),
+            __('Your plan hasn\'t been renewed yet. On :until your account pauses: auto-invoicing, bookings and your marketplace stop until you renew or switch plan. Your homes stay on show and applications wait for you. Your data stays safe and tenants can still pay invoices already issued.', ['until' => $until]),
             __(':app: :days day(s) left before your account pauses. Renew or switch to Transaction (no upfront payment): :url', [
                 'app' => $this->app(), 'days' => $days, 'url' => $this->renewUrl()]));
     }
@@ -47,7 +47,7 @@ class OwnerStandingNotifier
     {
         $this->send($owner,
             __('Your account is paused'),
-            __('Your plan wasn\'t renewed, so your account is paused: no new invoices, bookings, listings or marketplace orders. Everything you have is safe and viewable, tenants can still pay invoices already issued, and tickets, notices and withdrawals keep working. Renew, or switch to the Transaction plan (no upfront payment), to carry on — nothing is back-billed for the paused months.'),
+            __('Your plan wasn\'t renewed, so your account is paused: no new invoices, bookings or marketplace orders. Your homes stay on show and new applications wait for you. Everything you have is safe and viewable, tenants can still pay invoices already issued, and tickets, notices and withdrawals keep working. Renew, or switch to the Transaction plan (no upfront payment), to carry on — nothing is back-billed for the paused months.'),
             __(':app: your account is paused because your plan wasn\'t renewed. Renew or switch to Transaction (no upfront payment) to carry on: :url', [
                 'app' => $this->app(), 'url' => $this->renewUrl()]));
     }

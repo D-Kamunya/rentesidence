@@ -41,12 +41,9 @@ class VacancyStorefrontController extends Controller
 
         abort_if(! $owner, 404);
 
-        // Paused owner → the empty "notify me" state (the QR/link stays live; prospects can still
-        // leave their email and are told when homes open up again).
-        $paused = app(\App\Services\OwnerStandingService::class)->isPaused((int) $owner->id);
-        $grouped = $paused
-            ? collect()
-            : $this->propertyService->getVacantUnitsGroupedForOwner($owner->id);
+        // A paused owner's vacancies stay on show and keep taking applications (they wait for the
+        // owner's renewal) — the QR on the wall never goes dark (twin/placard sitting, 2026-12-05).
+        $grouped = $this->propertyService->getVacantUnitsGroupedForOwner($owner->id);
 
         $groups = $grouped->map(fn ($units) => (object) [
             'property' => $units->first()->property,
@@ -55,7 +52,6 @@ class VacancyStorefrontController extends Controller
 
         return view('storefront.show', [
             'scope'          => 'owner',
-            'notTakingApplications' => $paused,
             'ownerName'      => $this->ownerName($owner),
             'propertyName'   => null,
             'location'       => null,
@@ -82,10 +78,7 @@ class VacancyStorefrontController extends Controller
 
         abort_if(! $property, 404);
 
-        $paused = app(\App\Services\OwnerStandingService::class)->isPaused((int) $property->owner_user_id);
-        $units = $paused
-            ? collect()
-            : $this->propertyService->getVacantUnitsForProperty($property->id);
+        $units = $this->propertyService->getVacantUnitsForProperty($property->id);
 
         $groups = collect();
         if ($units->isNotEmpty()) {
@@ -100,7 +93,6 @@ class VacancyStorefrontController extends Controller
 
         return view('storefront.show', [
             'scope'          => 'property',
-            'notTakingApplications' => $paused,
             'ownerName'      => $owner ? $this->ownerName($owner) : __('the owner'),
             'propertyName'   => $property->name,
             'location'       => $location,

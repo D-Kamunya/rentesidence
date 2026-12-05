@@ -91,8 +91,8 @@
       @php $vshPaused = app(\App\Services\OwnerStandingService::class)->isPaused((int) auth()->id()); @endphp
       @if ($vshPaused)
         <div class="cs-paused-note" role="status">
-          <strong>{{ __('Your account is paused, so these pages aren\'t taking applications right now.') }}</strong>
-          {{ __('Your vacancies are off House Hunt, and anyone scanning a QR or opening a link sees “Not taking applications online right now” with a form to be told when homes open up — so posters and links already out there keep catching interest. Renew or switch plan and everything goes live again at once.') }}
+          <strong>{{ __('Your account is paused, but these pages stay live.') }}</strong>
+          {{ __('Your vacancies stay on House Hunt and on every QR and link, and people can still apply. Their applications wait for you: renew or switch plan to see who applied and book them in one click. Instant booking is off until then.') }}
           <div class="mt-2"><a href="{{ route('owner.subscription.index') }}" class="vsh-btn-renew">{{ __('Renew or switch plan') }}</a></div>
         </div>
       @endif

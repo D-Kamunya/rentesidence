@@ -143,22 +143,52 @@ class OwnerStandingService
     }
 
     /**
+     * Applications keep coming in while paused, but the ones that arrived AFTER the pause began are
+     * locked: the owner sees that they exist (unit, property, date), never who applied, until they
+     * renew. Applications from before the pause were already visible, so they stay visible.
+     * Returns the pause start for a paused owner, null otherwise (= nothing is locked).
+     */
+    public function applicationsLockedSince(int $ownerId): ?Carbon
+    {
+        $s = $this->standing($ownerId);
+        return $s['state'] === self::PAUSED ? $s['grace_ends_at'] : null;
+    }
+
+    /** Is this application hidden from its owner right now? */
+    public function isApplicationLocked(\App\Models\HouseHuntApplication $app, int $ownerId): bool
+    {
+        $since = $this->applicationsLockedSince($ownerId);
+        return $since !== null
+            && (int) $app->status === (int) HOUSE_HUNT_APPLICATION_PENDING
+            && $app->created_at && $app->created_at->gte($since);
+    }
+
+    /**
      * Captured demand → renewal nudge (locked 2026-12-04): the people who asked to hear about homes
      * at this owner's properties (storefront "notify me" / House Watch captures) since $since —
      * the moment the account paused. Counts distinct PEOPLE (by email, else phone), never rows, so a
      * prospect who signs up twice counts once. Owner-scope captures (the all-properties page) count
      * in the total but belong to no single property.
      *
-     * @return array{total:int, properties:list<array{name:string, count:int}>}
+     * Also counts the APPLICATIONS waiting behind the pause lock (same window, pending only).
+     *
+     * @return array{total:int, properties:list<array{name:string, count:int}>, applications:int}
      */
     public function capturedDemand(int $ownerId, Carbon $since, int $limit = 3): array
     {
-        $none = ['total' => 0, 'properties' => []];
+        $none = ['total' => 0, 'properties' => [], 'applications' => 0];
         try {
+            $propertyIds = \App\Models\Property::where('owner_user_id', $ownerId)->pluck('id')->all();
+            $applications = (! $propertyIds || ! Schema::hasTable('house_hunt_applications')) ? 0
+                : (int) \App\Models\HouseHuntApplication::where('status', HOUSE_HUNT_APPLICATION_PENDING)
+                    ->where('created_at', '>=', $since)
+                    ->whereHas('propertyUnit', fn ($q) => $q->whereIn('property_id', $propertyIds))
+                    ->count();
+            $none['applications'] = $applications;
+
             if (! Schema::hasTable('vacancy_notify_requests')) {
                 return $none;
             }
-            $propertyIds = \App\Models\Property::where('owner_user_id', $ownerId)->pluck('id')->all();
             $person = 'COALESCE(LOWER(email), contact_number)';
 
             $base = fn () => \Illuminate\Support\Facades\DB::table('vacancy_notify_requests')
@@ -179,7 +209,7 @@ class OwnerStandingService
                 ->map(fn ($r) => ['name' => (string) ($names[$r->scope_property_id] ?? __('Your property')), 'count' => (int) $r->n])
                 ->values()->all();
 
-            return ['total' => $total, 'properties' => $properties];
+            return ['total' => $total, 'properties' => $properties, 'applications' => $applications];
         } catch (\Throwable $e) {
             report($e);
             return $none; // a nudge never breaks the dashboard

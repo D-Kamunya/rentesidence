@@ -191,8 +191,7 @@ class PropertyService
      
             ->whereNull('tenants.id')
             ->whereNotNull('properties.id')
-            // Paused owners (plan not renewed, grace over) aren't taking applications.
-            ->whereNotIn('properties.owner_user_id', \App\Services\OwnerStandingService::pausedOwnerIdsQuery())
+            // Paused owners' homes stay listed: applications wait for the owner's renewal.
      
             ->select(
                 'properties.id as property_id',

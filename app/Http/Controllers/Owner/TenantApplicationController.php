@@ -37,12 +37,25 @@ class TenantApplicationController extends Controller
             ->latest()
             ->get();
 
+        // Paused: applications that arrived after the pause began are LOCKED. They never reach the
+        // view as models (no name/phone can leak through a card or a modal); the owner gets a
+        // summary — unit, property, date — and a renew button. Renewal shows them all at once.
+        $standing = app(\App\Services\OwnerStandingService::class);
+        [$locked, $applications] = $applications->partition(fn ($a) => $standing->isApplicationLocked($a, (int) $ownerId));
+        $lockedSummary = $locked->map(fn ($a) => [
+            'unit'       => $a->propertyUnit?->unit_name ?? __('Unit'),
+            'property'   => $a->propertyUnit?->property?->name ?? '',
+            'applied_at' => $a->created_at,
+        ])->values();
+        $applications = $applications->values();
+
         $agreementsAvailable = $this->service->agreementsAvailable();
         $templates = $agreementsAvailable ? app(AgreementService::class)->templatesFor($ownerId) : collect();
 
         return view('owner.tenants.tenant-applications.index', [
             'pageTitle'           => __('Tenant Applications'),
             'applications'        => $applications,
+            'lockedSummary'       => $lockedSummary,
             'agreementsAvailable' => $agreementsAvailable,
             'templates'           => $templates,
             'holdDays'            => $this->service->holdDays(),
@@ -161,6 +174,12 @@ class TenantApplicationController extends Controller
     public function destroy(Request $request, int $id)
     {
         try {
+            // Rejecting is allowed while paused, but never blind: a locked applicant can't be
+            // rejected by an owner who can't see who they are.
+            $app = HouseHuntApplication::find($id);
+            if ($app && app(\App\Services\OwnerStandingService::class)->isApplicationLocked($app, (int) auth()->id())) {
+                return $this->error([], __('Renew or switch plan to see this application before deciding on it.'));
+            }
             $this->service->drop((int) auth()->id(), $id);
             return $this->success([], __('Application rejected and removed successfully.'));
         } catch (\Throwable $e) {

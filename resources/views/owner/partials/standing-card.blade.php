@@ -30,23 +30,32 @@
                 {{ trans_choice('{1} Your :plan plan has ended — 1 day to renew|[2,*] Your :plan plan has ended — :count days to renew', $csStanding['days_left'], ['plan' => $csPlanName, 'count' => $csStanding['days_left']]) }}
             </h4>
             <p style="font-size:14px;color:#6b4a12;margin:0 0 14px;">
-                {{ __('Everything keeps running until :date. After that your account pauses: auto-invoicing, new bookings, listings and your marketplace stop until you renew or switch plan. Tenants can always pay invoices already issued.', ['date' => $csUntil]) }}
+                {{ __('Everything keeps running until :date. After that your account pauses: auto-invoicing, new bookings and your marketplace stop until you renew or switch plan. Your homes stay on show and new applications wait for you. Tenants can always pay invoices already issued.', ['date' => $csUntil]) }}
             </p>
         @else
             <h4 style="font-size:17px;font-weight:600;color:#A32D2D;margin:0 0 6px;">{{ __('Your account is paused') }}</h4>
             <p style="font-size:14px;color:#6b2a2a;margin:0 0 10px;">
-                {{ __('Your plan wasn\'t renewed, so new invoices, bookings, listings and marketplace orders are on hold. Your data is safe and viewable; tenants can still pay invoices already issued; tickets, notices, utility tokens and withdrawals keep working. Nothing is back-billed for paused months.') }}
+                {{ __('Your plan wasn\'t renewed, so new invoices, bookings and marketplace orders are on hold. Your homes stay on show and new applications wait for you. Your data is safe and viewable; tenants can still pay invoices already issued; tickets, notices, utility tokens and withdrawals keep working. Nothing is back-billed for paused months.') }}
             </p>
             @php
                 $csDemand = app(\App\Services\OwnerStandingService::class)
                     ->capturedDemand((int) auth()->id(), $csStanding['grace_ends_at'] ?? now());
             @endphp
-            @if ($csDemand['total'] > 0)
+            @if ($csDemand['applications'] > 0 || $csDemand['total'] > 0)
                 <div class="cs-standing-demand" style="background:#fff;border:1px solid #F2C6C6;border-left:4px solid #A32D2D;border-radius:10px;padding:14px 16px;margin:0 0 12px;font-size:13.5px;color:#374151;">
-                    <div style="font-weight:600;font-size:14.5px;color:#1f2937;margin-bottom:4px;">
-                        {{ trans_choice('{1} 1 person asked about homes at your properties while you were paused|[2,*] :count people asked about homes at your properties while you were paused', $csDemand['total'], ['count' => $csDemand['total']]) }}
-                    </div>
-                    @if (count($csDemand['properties']))
+                    @if ($csDemand['applications'] > 0)
+                        <div style="font-weight:600;font-size:14.5px;color:#1f2937;margin-bottom:4px;">
+                            {{ trans_choice('{1} 1 person applied for a home while you were paused|[2,*] :count people applied for homes while you were paused', $csDemand['applications'], ['count' => $csDemand['applications']]) }}
+                        </div>
+                        @if ($csDemand['total'] > 0)
+                            <div style="margin-bottom:4px;">{{ trans_choice('{1} And 1 more person asked to hear when a home opens up.|[2,*] And :count more people asked to hear when a home opens up.', $csDemand['total'], ['count' => $csDemand['total']]) }}</div>
+                        @endif
+                    @else
+                        <div style="font-weight:600;font-size:14.5px;color:#1f2937;margin-bottom:4px;">
+                            {{ trans_choice('{1} 1 person asked about homes at your properties while you were paused|[2,*] :count people asked about homes at your properties while you were paused', $csDemand['total'], ['count' => $csDemand['total']]) }}
+                        </div>
+                    @endif
+                    @if ($csDemand['total'] > 0 && count($csDemand['properties']))
                         <div style="margin-bottom:4px;">
                             @foreach ($csDemand['properties'] as $p)
                                 <span style="white-space:nowrap;">{{ $p['name'] }} <strong>({{ $p['count'] }})</strong></span>@if (! $loop->last) · @endif
@@ -54,7 +63,12 @@
                         </div>
                     @endif
                     <div style="color:#6b7280;">
-                        {{ __('They found your listings (QR poster or shared link) and left their details, but couldn\'t apply because your listings are on hold. Renew to put your homes back on show; anyone who left an email is alerted when you have a home available.') }}
+                        @if ($csDemand['applications'] > 0)
+                            {{ __('Their details are kept safe until you renew. Then you can see who they are and book them in one click.') }}
+                            <a href="{{ route('owner.tenant.applications.index') }}" style="color:#185FA5;font-weight:600;">{{ __('See what\'s waiting') }}</a>
+                        @else
+                            {{ __('They left their details to hear when a home opens up. Your homes stay on show while you\'re paused; renew to book applicants in one click.') }}
+                        @endif
                     </div>
                 </div>
             @endif

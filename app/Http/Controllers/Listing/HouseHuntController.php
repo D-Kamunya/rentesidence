@@ -219,8 +219,9 @@ class HouseHuntController extends Controller
             ->orderBy('id')
             ->get();
 
-        // A paused owner's property isn't taking applications (live check, not the snapshot).
-        if ($units->isEmpty() || app(\App\Services\OwnerStandingService::class)->isPaused((int) $units->first()->property?->owner_user_id)) {
+        // A paused owner's homes stay on show and keep taking applications (they wait, locked, for
+        // the owner's renewal) — the page never goes dark (twin/placard sitting, 2026-12-05).
+        if ($units->isEmpty()) {
             abort(404, 'Property not found or has no vacant units.');
         }
 
@@ -247,14 +248,11 @@ class HouseHuntController extends Controller
                 return $this->error([], 'You have already applied for this unit.');
             }
 
-            // The owner's account is paused (plan not renewed) → no new applications. Neutral wording:
-            // the applicant doesn't need the owner's billing details.
+            // A paused owner still receives applications: they wait (locked, identities hidden) until
+            // the owner renews. Instant booking is skipped. The applicant is never told about billing.
             $unitOwnerId = (int) \App\Models\PropertyUnit::join('properties', 'properties.id', '=', 'property_units.property_id')
                 ->where('property_units.id', $request->property_unit_id)->value('properties.owner_user_id');
-            if ($unitOwnerId && app(\App\Services\OwnerStandingService::class)->isPaused($unitOwnerId)) {
-                DB::rollBack();
-                return $this->error([], __('This home isn\'t taking applications right now. Ask to be notified when it opens up.'));
-            }
+            $ownerPaused = $unitOwnerId && app(\App\Services\OwnerStandingService::class)->isPaused($unitOwnerId);
 
             // Reserved: an approved applicant is signing for this unit — no new applications
             // until that hold lapses (then it relists on its own).
@@ -278,9 +276,20 @@ class HouseHuntController extends Controller
                 'permanent_city_id'    => $request->permanent_city_id,
                 'permanent_zip_code'   => $request->permanent_zip_code,
                 'preferred_move_in'    => $request->preferred_move_in ?: null,
+                // Internal only (placard economics) — never shown to the owner per applicant.
+                'source'               => in_array($request->input('source'), ['storefront', 'house_hunt'], true) ? $request->input('source') : null,
+                'similar_homes_opt_in' => $request->boolean('similar_homes_opt_in'),
             ]);
 
             DB::commit();
+
+            // Guests are offered a free account on the success screen (never created for them).
+            $join = auth()->guest() ? ['join_url' => route('tenant.join', ['for' => 'moving', 'email' => $application->email])] : [];
+
+            if ($ownerPaused) {
+                $this->notifyOwnerOfApplication($application, null, true);
+                return $this->success(['id' => $application->id] + $join, __(APPLICATION_SENT_SUCCESSFULLY));
+            }
 
             // Instant book: on an instant-book property the application approves itself and drives
             // the same sign → pay → active pipeline. Anything off leaves it PENDING for the owner,
@@ -289,14 +298,14 @@ class HouseHuntController extends Controller
 
             if ($instant['booked']) {
                 $this->notifyOwnerOfInstantBooking($application);
-                return $this->success($application, __('You are approved! Check your email and SMS: sign your tenancy agreement, then pay the move-in amount to secure the unit. It is reserved for you meanwhile.'));
+                return $this->success(['id' => $application->id] + $join, __('You are approved! Check your email and SMS: sign your tenancy agreement, then pay the move-in amount to secure the unit. It is reserved for you meanwhile.'));
             }
 
             // Tell the owner a tenant applied — otherwise the application sits unseen behind a nav
             // badge. In-app + email are free; never let a notification failure break the submit.
             $this->notifyOwnerOfApplication($application, $instant['reason']);
 
-            return $this->success($application, __(APPLICATION_SENT_SUCCESSFULLY));
+            return $this->success(['id' => $application->id] + $join, __(APPLICATION_SENT_SUCCESSFULLY));
         } catch (Exception $e) {
             DB::rollBack();
             return $this->error([], getErrorMessage($e, $e->getMessage()));
@@ -348,12 +357,16 @@ class HouseHuntController extends Controller
      * Notify the property owner (in-app + email) that a new tenant application arrived. $instantReason
      * = why an instant-book property's application was left for them to review (null otherwise).
      */
-    private function notifyOwnerOfApplication(HouseHuntApplication $application, ?string $instantReason = null): void
+    private function notifyOwnerOfApplication(HouseHuntApplication $application, ?string $instantReason = null, bool $locked = false): void
     {
         try {
             $unit = PropertyUnit::with('property')->find($application->property_unit_id);
             $owner = $unit && $unit->property ? User::find($unit->property->owner_user_id) : null;
             if (! $owner) {
+                return;
+            }
+            if ($locked) {
+                $this->notifyPausedOwnerOfApplication($owner, $unit);
                 return;
             }
 
@@ -395,5 +408,36 @@ class HouseHuntController extends Controller
         } catch (\Throwable $e) {
             Log::channel('sms-mail')->info('House-hunt owner notify failed: ' . $e->getMessage());
         }
+    }
+
+    /**
+     * A paused owner hears about EVERY applicant at once (so nobody waits in silence), but never who
+     * they are: no name, email or phone in the bell, the email or the SMS. Renewing unlocks them.
+     */
+    private function notifyPausedOwnerOfApplication(User $owner, PropertyUnit $unit): void
+    {
+        $unitLabel = $unit->unit_name ?? ('Unit ' . $unit->id);
+        $propName  = $unit->property->name ?? '';
+        $renewUrl  = route('owner.subscription.index', ['current_plan' => 'no']);
+        $title     = __('New applicant for :unit at :property', ['unit' => $unitLabel, 'property' => $propName]);
+        $body      = __('Someone applied for :unit at :property. Your account is paused, so their details are kept safe for you: renew to see who they are and book them in one click.', ['unit' => $unitLabel, 'property' => $propName]);
+
+        $systemSenderId = (int) (User::where('role', USER_ROLE_ADMIN)->min('id') ?? $owner->id);
+        addNotification($title, $body, $renewUrl, null, $owner->id, $systemSenderId);
+
+        $this->sendCs([$owner->email], $title, [
+            'eyebrow' => __('New application'),
+            'title'   => $title,
+            'blocks'  => [
+                ['type' => 'text', 'html' => e($body)],
+                ['type' => 'button', 'label' => __('Renew or switch plan'), 'url' => $renewUrl],
+            ],
+            'footnote' => __('Your homes stay on show while your account is paused, and applications wait for you.'),
+        ]);
+
+        app(\App\Services\TenantApplicationService::class)->smsOwner((int) $owner->id,
+            __(':app: someone applied for :unit at :property. Renew to see who and book them.', [
+                'app' => getOption('app_name') ?: 'Centresidence', 'unit' => $unitLabel, 'property' => $propName,
+            ]));
     }
 }

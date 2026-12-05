@@ -385,7 +385,7 @@ class OwnerStandingTest extends TestCase
 
     public function test_captured_demand_is_zero_without_captures_or_table(): void
     {
-        $this->assertSame(['total' => 0, 'properties' => []], $this->svc()->capturedDemand(self::OWNER, now()->subDays(3)));
+        $this->assertSame(['total' => 0, 'properties' => [], 'applications' => 0], $this->svc()->capturedDemand(self::OWNER, now()->subDays(3)));
         $this->demandTable();
         $this->units(80);
         $this->assertSame(0, $this->svc()->capturedDemand(self::OWNER, now()->subDays(3))['total']);
