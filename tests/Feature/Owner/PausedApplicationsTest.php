@@ -243,6 +243,8 @@ class PausedApplicationsTest extends TestCase
         $this->assertSame('B4', $data['lockedSummary'][0]['unit']);
         $this->assertSame('Riverside', $data['lockedSummary'][0]['property']);
         $this->assertStringNotContainsString('Hidden', json_encode($data['lockedSummary']));
+        // The blurred cards are drawn from this alone, so nothing personal can be added to it.
+        $this->assertSame(['unit', 'property', 'applied_at'], array_keys($data['lockedSummary'][0]));
     }
 
     public function test_a_locked_applicant_cannot_be_rejected_blind_but_can_after_renewal(): void
