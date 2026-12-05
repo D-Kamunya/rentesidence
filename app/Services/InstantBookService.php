@@ -215,6 +215,16 @@ class InstantBookService
      * @return array{booked:bool, reason:?string}  reason = why it was left for the owner (null when
      *         booked, or when the property isn't on instant book at all).
      */
+    /**
+     * Should the public pages ADVERTISE instant booking for this property? The property's switch is
+     * on AND its owner isn't paused (a paused owner never auto-books, so promising it would be false).
+     */
+    public static function advertised(int $propertyId): bool
+    {
+        $p = Property::query()->where('id', $propertyId)->first(['id', 'owner_user_id', 'instant_book']);
+        return $p && $p->instant_book && ! app(OwnerStandingService::class)->isPaused((int) $p->owner_user_id);
+    }
+
     public function attempt(HouseHuntApplication $app): array
     {
         try {

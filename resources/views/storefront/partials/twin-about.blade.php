@@ -1,36 +1,43 @@
-{{-- Digital twin: what this property IS. Public info only; rendered on every plan and standing. --}}
-<style>
-  .tw-herofoot{display:flex;flex-wrap:wrap;align-items:center;gap:14px;margin-top:18px}
-  .tw-directions{display:inline-block;color:#fff !important;font-weight:650;font-size:14px;border:1px solid rgba(255,255,255,.45);border-radius:999px;padding:8px 16px}
-  .tw-directions:hover{background:rgba(255,255,255,.12)}
-  .tw-powered{display:inline-flex;align-items:center;gap:7px;color:rgba(255,255,255,.75);font-size:12.5px}
-  .tw-powered img{height:18px}
-  .tw-sec{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:22px 24px;margin:28px 0 0;box-shadow:var(--shadow-sm)}
-  .tw-sec h2,.tw-sechead h2{font-family:var(--serif);font-size:22px;font-weight:600;margin:0 0 10px;color:var(--stone-900)}
-  .tw-sec p{margin:0;color:var(--stone-700);font-size:15px;line-height:1.65;white-space:pre-line}
-  .tw-sechead{display:flex;flex-wrap:wrap;align-items:baseline;gap:12px;margin:34px 0 16px;scroll-margin-top:120px}
-  .tw-sechead h2{margin:0}
-  .tw-sechead span{color:var(--stone-500);font-size:14px}
-  .tw-chips{display:flex;flex-wrap:wrap;gap:9px;margin:0;padding:0;list-style:none}
-  .tw-chips li{background:var(--cs-blue-tint);color:var(--cs-blue);border-radius:999px;padding:7px 14px;font-size:13.5px;font-weight:600}
-  .tw-rules{margin:0;padding-left:20px;color:var(--stone-700);font-size:15px;line-height:1.8}
-</style>
-@if($twin['about'] || $twin['address'])
-  <section class="tw-sec">
-    <h2>{{ __('About :property', ['property' => $propertyName]) }}</h2>
-    @if($twin['about'])<p>{{ $twin['about'] }}</p>@endif
-    @if($twin['address'])<p style="margin-top:{{ $twin['about'] ? '10px' : '0' }};color:var(--stone-500)">{{ $twin['address'] }}</p>@endif
-  </section>
-@endif
+{{-- Digital twin: what this property IS. Public info only; rendered on every plan and standing.
+     Always looks complete: with nothing written, the story falls back to the facts we know. --}}
+@php $twPage = app(\App\Services\PropertyPageService::class); @endphp
+<section class="tw-block">
+  <div class="tw-card tw-about">
+    <div class="tw-about__story">
+      <span class="tw-eyebrow">{{ __('The property') }}</span>
+      <h2>{{ __('About :property', ['property' => $propertyName]) }}</h2>
+      <p class="tw-lead">{{ $twin['about'] ?: ($twin['location']
+            ? __(':property is a rental property in :location. See what\'s available below, or leave your details and we\'ll tell you when a home opens up.', ['property' => $propertyName, 'location' => $twin['location']])
+            : __('See what\'s available at :property below, or leave your details and we\'ll tell you when a home opens up.', ['property' => $propertyName])) }}</p>
+      @if($twin['address'] || $twin['location'])
+        <div class="tw-about__addr">@include('storefront.partials.twin-icon', ['k' => 'place'])<span>{{ $twin['address'] ?: $twin['location'] }}@if($twin['address'] && $twin['location']) · {{ $twin['location'] }}@endif</span></div>
+      @endif
+    </div>
+    <div class="tw-stats">
+      <div class="tw-stat"><b>{{ $twin['homes'] }}</b><span>{{ trans_choice('Home|Homes', $twin['homes']) }}</span></div>
+      <div class="tw-stat"><b>{{ $twin['available'] }}</b><span>{{ __('Available now') }}</span></div>
+      <div class="tw-stat"><b>{{ $twin['features'] ? count($twin['features']) : ($twin['nearby']->count() ?: '24/7') }}</b><span>{{ $twin['features'] ? __('Features') : ($twin['nearby']->count() ? __('Places nearby') : __('Apply online')) }}</span></div>
+      <div class="tw-stat"><b>{{ $twin['bedRange'] ? preg_replace('/\s*bedrooms?$/i', '', $twin['bedRange']) : __('Online') }}</b><span>{{ $twin['bedRange'] ? __('Bedrooms free') : __('Applications') }}</span></div>
+    </div>
+  </div>
+</section>
+
 @if($twin['features'])
-  <section class="tw-sec">
+  <section class="tw-block">
+    <span class="tw-eyebrow">{{ __('What you get') }}</span>
     <h2>{{ __('Features & facilities') }}</h2>
-    <ul class="tw-chips">@foreach($twin['features'] as $f)<li>{{ $f }}</li>@endforeach</ul>
+    <ul class="tw-tiles">
+      @foreach($twin['features'] as $f)
+        <li class="tw-tile"><span class="tw-ico">@include('storefront.partials.twin-icon', ['k' => $twPage->featureKey($f)])</span>{{ $f }}</li>
+      @endforeach
+    </ul>
   </section>
 @endif
+
 @if($twin['rules'])
-  <section class="tw-sec">
+  <section class="tw-block">
+    <span class="tw-eyebrow">{{ __('Good to know') }}</span>
     <h2>{{ __('House rules') }}</h2>
-    <ul class="tw-rules">@foreach($twin['rules'] as $r)<li>{{ $r }}</li>@endforeach</ul>
+    <ol class="tw-rules">@foreach($twin['rules'] as $r)<li>{{ $r }}</li>@endforeach</ol>
   </section>
 @endif

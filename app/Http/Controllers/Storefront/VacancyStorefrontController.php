@@ -50,8 +50,22 @@ class VacancyStorefrontController extends Controller
             'units'    => $units,
         ])->values();
 
+        // The same specifics as each property page, plus one shared contact card at the bottom.
+        $page = app(\App\Services\PropertyPageService::class);
+        $shared = $page->sharedContact(Property::where('owner_user_id', $owner->id)->get(), (int) $owner->id);
+        $propertyInfo = $groups->mapWithKeys(fn ($g) => [$g->property->id => [
+            'about'    => \Illuminate\Support\Str::limit(trim((string) $g->property->description), 220) ?: null,
+            'features' => array_slice($page->features($g->property), 0, 6),
+            'homes'    => \App\Models\PropertyUnit::where('property_id', $g->property->id)->count(),
+            // Only when there's no shared card: this property's own choice.
+            'contact'  => $shared ? null : $page->contact($g->property),
+            'url'      => route('storefront.property', $g->property->id),
+        ]])->all();
+
         return view('storefront.show', [
             'scope'          => 'owner',
+            'propertyInfo'   => $propertyInfo,
+            'sharedContact'  => $shared,
             'ownerName'      => $this->ownerName($owner),
             'propertyName'   => null,
             'location'       => null,
@@ -222,8 +236,7 @@ class VacancyStorefrontController extends Controller
         }
 
         $nearby = Schema::hasTable('information')
-            ? \App\Models\Information::where('property_id', $property->id)->orderBy('id')->limit(30)
-                ->get(['name', 'distance', 'additional_information', 'contact_number'])
+            ? \App\Models\Information::with('fileAttach')->where('property_id', $property->id)->orderBy('id')->limit(30)->get()
             : collect();
 
         return [
@@ -233,6 +246,7 @@ class VacancyStorefrontController extends Controller
             'bedRange'   => $bedRange,
             'about'      => trim((string) $property->description) ?: null,
             'address'    => $address ?: null,
+            'location'   => $this->propertyLocation($property),
             'directions' => $directions,
             'nearby'     => $nearby,
             'features'   => app(\App\Services\PropertyPageService::class)->features($property),

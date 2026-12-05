@@ -55,6 +55,7 @@ Hero Section Images
 
 const stack = document.querySelector('.property-stack');
 
+if (stack) {
 stack.addEventListener('mousemove', (e) => {
     const { offsetWidth: width, offsetHeight: height } = stack;
     const { offsetX: x, offsetY: y } = e;
@@ -69,6 +70,7 @@ stack.addEventListener('mousemove', (e) => {
 stack.addEventListener('mouseleave', () => {
     stack.style.transform = `rotateX(0deg) rotateY(0deg)`; // Reset
 });
+}
 
 
 /*---------------------------------
@@ -79,12 +81,13 @@ const track = document.querySelector('.testimonial-track');
 const cards = document.querySelectorAll('.testimonial-card');
 
 let index = 0;
-let cardWidth = cards[0].offsetWidth + 16; // card + margin
+let cardWidth = cards.length ? cards[0].offsetWidth + 16 : 0; // card + margin
 let visibleCards = 3;
 
   const pauseBtn = document.getElementById('pauseScroll');
   const resumeBtn = document.getElementById('resumeScroll');
 
+  if (pauseBtn && resumeBtn && track) {
   pauseBtn.addEventListener('click', () => {
     track.style.animationPlayState = 'paused';
   });
@@ -92,6 +95,7 @@ let visibleCards = 3;
   resumeBtn.addEventListener('click', () => {
     track.style.animationPlayState = 'running';
   });
+  }
 
   /*---------------------------------
 How it works toggle buttons script
@@ -122,6 +126,8 @@ document.addEventListener("DOMContentLoaded", function () {
         }, 400);
     }
 
+    if (!tenantBtn || !agentBtn) return;
+
     tenantBtn.addEventListener("click", () => {
         showCards(tenantCards, agentCards, tenantBtn, agentBtn);
     });
@@ -144,6 +150,8 @@ document.addEventListener("DOMContentLoaded", function () {
             priceFilter.style.display = "none";
         }
     }
+
+    if (!listingType || !priceFilter) return;
 
     // Run on page load & whenever changed
     togglePriceFilter();

@@ -17,6 +17,8 @@
       <div class="page-content-wrapper bg-white p-3 p-md-4 radius-20 pgx">
         <style>
           .pgx form{max-width:760px}
+          .pgx-back-btn{display:inline-block;border:1px solid #185FA5;color:#185FA5;border-radius:9px;padding:8px 14px;font-size:13px;font-weight:700;margin-bottom:16px}
+          .pgx-back-btn:hover{background:#EEF4FB;color:#134d86}
           .pgx h5{font-size:16px;margin:22px 0 4px}
           .pgx .pgx-help{color:#6B7280;font-size:13px;margin:0 0 10px}
           .pgx-features{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}
@@ -31,6 +33,7 @@
           <div class="alert alert-danger">{{ $errors->first() }}</div>
         @endif
 
+        <a class="pgx-back-btn" href="{{ route('owner.vacancy.share') }}">← {{ __('Back to Property pages & QR') }}</a>
         <p class="pgx-help">{{ __('This is what anyone scanning your QR or opening your link sees.') }}
           <a href="{{ $url }}" target="_blank" rel="noopener">{{ __('Preview the page') }} →</a></p>
 
