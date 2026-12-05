@@ -42,9 +42,12 @@
     }
     function block(e) { e.preventDefault(); e.stopImmediatePropagation(); say(); }
 
-    // Capture phase: runs before the page's own jQuery/Bootstrap handlers, so nothing opens or posts.
-    document.addEventListener('click', function (e) { if (lockedEl(e.target)) block(e); }, true);
-    document.addEventListener('submit', function (e) { if (lockedForm(e.target)) block(e); }, true);
+    // WINDOW capture phase: the very first stop of every event. Bootstrap 5 delegates its data-api
+    // (data-bs-toggle="modal") with a CAPTURE listener on document, registered before this script — so a
+    // document-level guard ran second and the "greyed" button still opened its modal. Window capture
+    // always runs before anything registered on document, so nothing opens or posts.
+    window.addEventListener('click', function (e) { if (lockedEl(e.target)) block(e); }, true);
+    window.addEventListener('submit', function (e) { if (lockedForm(e.target)) block(e); }, true);
 
     function paint() {
         var mark = function (el) { if (el && !el.classList.contains('cs-paused-locked')) { el.classList.add('cs-paused-locked'); el.setAttribute('title', C.title); el.setAttribute('aria-disabled', 'true'); } };
