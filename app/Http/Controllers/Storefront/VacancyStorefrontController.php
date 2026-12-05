@@ -142,14 +142,31 @@ class VacancyStorefrontController extends Controller
             'contact_number.required_without' => __('Please give us an email or a phone number so we can reach you.'),
         ]);
 
+        // Never trust the posted scope ids: the owner of a property capture comes from the property
+        // itself, and an owner capture must name a real owner. Otherwise it's a plain area watch.
+        $scopeType = $validated['scope_type'] ?? 'general';
+        $scopeOwnerId = null;
+        $scopePropertyId = null;
+        if (! empty($validated['scope_property_id'])
+            && ($scopedProperty = Property::find($validated['scope_property_id']))) {
+            $scopeType = 'property';
+            $scopePropertyId = $scopedProperty->id;
+            $scopeOwnerId = $scopedProperty->owner_user_id;
+        } elseif ($scopeType === 'owner' && ! empty($validated['scope_owner_user_id'])
+            && User::where('id', $validated['scope_owner_user_id'])->where('role', USER_ROLE_OWNER)->exists()) {
+            $scopeOwnerId = (int) $validated['scope_owner_user_id'];
+        } else {
+            $scopeType = 'general';
+        }
+
         if (Schema::hasTable('vacancy_notify_requests')) {
             VacancyNotifyRequest::create([
                 'name'                => $validated['name'] ?? null,
                 'email'               => $validated['email'] ?? null,
                 'contact_number'      => $validated['contact_number'] ?? null,
-                'scope_type'          => $validated['scope_type'] ?? 'general',
-                'scope_owner_user_id' => $validated['scope_owner_user_id'] ?? null,
-                'scope_property_id'   => $validated['scope_property_id'] ?? null,
+                'scope_type'          => $scopeType,
+                'scope_owner_user_id' => $scopeOwnerId,
+                'scope_property_id'   => $scopePropertyId,
                 'area_city'           => $validated['area_city'] ?? null,
                 'area_state'          => $validated['area_state'] ?? null,
             ]);

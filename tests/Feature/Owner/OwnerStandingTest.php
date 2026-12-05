@@ -342,4 +342,99 @@ class OwnerStandingTest extends TestCase
         DB::table('owner_packages')->where('end_date', '>', now()->subDays(3))->delete();
         $this->assertSame([], app(\App\Services\OwnerAdvisor\OwnerAdvisorService::class)->suggestionsFor(self::OWNER));
     }
+
+    // ── Captured demand → renewal nudge ──────────────────────────────────────────────────────
+
+    private function demandTable(): void
+    {
+        Schema::create('vacancy_notify_requests', function ($t) {
+            $t->id(); $t->string('name')->nullable(); $t->string('email')->nullable(); $t->string('contact_number')->nullable();
+            $t->string('scope_type', 20)->default('general'); $t->unsignedBigInteger('scope_owner_user_id')->nullable(); $t->unsignedBigInteger('scope_property_id')->nullable();
+            $t->string('area_city')->nullable(); $t->string('area_state')->nullable();
+            $t->unsignedBigInteger('converted_user_id')->nullable(); $t->timestamp('converted_at')->nullable(); $t->timestamp('notified_at')->nullable();
+            $t->timestamps();
+        });
+    }
+
+    private function capture(array $row, $at): void
+    {
+        DB::table('vacancy_notify_requests')->insert($row + ['created_at' => $at, 'updated_at' => $at]);
+    }
+
+    public function test_captured_demand_counts_distinct_people_since_the_pause_per_property(): void
+    {
+        $this->demandTable();
+        $this->units(80);                                                        // property 1 "Block A"
+        DB::table('properties')->insert(['id' => 2, 'owner_user_id' => self::OWNER, 'name' => 'Riverside']);
+        DB::table('properties')->insert(['id' => 3, 'owner_user_id' => 99, 'name' => 'Someone else']);
+        $since = now()->subDays(3);
+
+        $this->capture(['email' => 'a@x.test', 'scope_type' => 'property', 'scope_owner_user_id' => self::OWNER, 'scope_property_id' => 1], now()->subDay());
+        $this->capture(['email' => 'A@x.test', 'scope_type' => 'property', 'scope_owner_user_id' => self::OWNER, 'scope_property_id' => 1], now()->subHours(2)); // same person twice
+        $this->capture(['contact_number' => '0711000000', 'scope_type' => 'property', 'scope_owner_user_id' => self::OWNER, 'scope_property_id' => 1], now()->subDay());
+        $this->capture(['email' => 'b@x.test', 'scope_type' => 'property', 'scope_owner_user_id' => self::OWNER, 'scope_property_id' => 2], now()->subDay());
+        $this->capture(['email' => 'c@x.test', 'scope_type' => 'owner', 'scope_owner_user_id' => self::OWNER], now()->subDay());       // all-properties page
+        $this->capture(['email' => 'old@x.test', 'scope_type' => 'property', 'scope_owner_user_id' => self::OWNER, 'scope_property_id' => 1], now()->subDays(10)); // before the pause
+        $this->capture(['email' => 'z@x.test', 'scope_type' => 'property', 'scope_owner_user_id' => self::OWNER, 'scope_property_id' => 3], now()->subDay()); // forged owner on another's property
+        $this->capture(['email' => 'g@x.test', 'scope_type' => 'general'], now()->subDay());
+
+        $d = $this->svc()->capturedDemand(self::OWNER, $since);
+        $this->assertSame(4, $d['total']); // a, 0711…, b, c
+        $this->assertSame([['name' => 'Block A', 'count' => 2], ['name' => 'Riverside', 'count' => 1]], $d['properties']);
+    }
+
+    public function test_captured_demand_is_zero_without_captures_or_table(): void
+    {
+        $this->assertSame(['total' => 0, 'properties' => []], $this->svc()->capturedDemand(self::OWNER, now()->subDays(3)));
+        $this->demandTable();
+        $this->units(80);
+        $this->assertSame(0, $this->svc()->capturedDemand(self::OWNER, now()->subDays(3))['total']);
+    }
+
+    public function test_notify_ignores_a_forged_owner_id_and_takes_the_owner_from_the_property(): void
+    {
+        $this->demandTable();
+        $this->units(10);
+        DB::table('users')->insert(['id' => 99, 'first_name' => 'Other', 'role' => USER_ROLE_OWNER]);
+
+        $post = fn (array $in) => app(\App\Http\Controllers\Storefront\VacancyStorefrontController::class)
+            ->notify(Request::create('/storefront/notify', 'POST', $in));
+        $post(['email' => 'p@x.test', 'scope_type' => 'property', 'scope_owner_user_id' => 99, 'scope_property_id' => 1]);
+        $post(['email' => 'q@x.test', 'scope_type' => 'owner', 'scope_owner_user_id' => 1]);   // the admin, not an owner
+        $post(['email' => 'r@x.test', 'scope_type' => 'property', 'scope_property_id' => 555]); // no such property
+
+        $rows = DB::table('vacancy_notify_requests')->orderBy('id')->get(['scope_type', 'scope_owner_user_id', 'scope_property_id']);
+        $this->assertCount(3, $rows);
+        $this->assertEquals(['property', self::OWNER, 1], array_values((array) $rows[0]));
+        $this->assertEquals(['general', null, null], array_values((array) $rows[1]));
+        $this->assertEquals(['general', null, null], array_values((array) $rows[2]));
+    }
+
+    public function test_the_paused_card_shows_the_captured_demand_nudge(): void
+    {
+        $this->demandTable();
+        $this->units(80);
+        $this->plan(now()->subDays(10)->toDateTimeString()); // paused since ~4 days ago
+        $this->capture(['email' => 'a@x.test', 'scope_type' => 'property', 'scope_owner_user_id' => self::OWNER, 'scope_property_id' => 1], now()->subDay());
+        $this->capture(['email' => 'b@x.test', 'scope_type' => 'property', 'scope_owner_user_id' => self::OWNER, 'scope_property_id' => 1], now()->subDay());
+        $this->capture(['email' => 'early@x.test', 'scope_type' => 'property', 'scope_owner_user_id' => self::OWNER, 'scope_property_id' => 1], now()->subDays(8)); // in grace
+
+        $this->actingAs(User::find(self::OWNER));
+        OwnerStandingService::forget();
+        $html = view('owner.partials.standing-card')->render();
+        $this->assertStringContainsString('2 people asked about homes at your properties while you were paused', $html);
+        $this->assertStringContainsString('Block A', $html);
+    }
+
+    public function test_the_paused_card_has_no_nudge_without_demand(): void
+    {
+        $this->demandTable();
+        $this->units(80);
+        $this->plan(now()->subDays(10)->toDateTimeString());
+        $this->actingAs(User::find(self::OWNER));
+        OwnerStandingService::forget();
+        $html = view('owner.partials.standing-card')->render();
+        $this->assertStringContainsString('Your account is paused', $html);
+        $this->assertStringNotContainsString('while you were paused', $html);
+    }
 }
