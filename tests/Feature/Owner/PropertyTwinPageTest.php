@@ -45,8 +45,9 @@ class PropertyTwinPageTest extends TestCase
         ]);
         DB::table('tenants')->insert(['unit_id' => 3, 'status' => TENANT_STATUS_ACTIVE]);
         DB::table('information')->insert([
-            ['property_id' => 1, 'name' => 'City Hospital', 'distance' => '400m', 'contact_number' => '020 111 222'],
-            ['property_id' => 2, 'name' => 'Someone else\'s police post', 'distance' => null, 'contact_number' => null],
+            ['property_id' => 1, 'owner_user_id' => 10, 'name' => 'City Hospital', 'distance' => '400m', 'contact_number' => '020 111 222'],
+            ['property_id' => 2, 'owner_user_id' => 20, 'name' => 'Someone else\'s police post', 'distance' => null, 'contact_number' => null],
+            ['property_id' => 1, 'owner_user_id' => 20, 'name' => 'Planted by another owner', 'distance' => null, 'contact_number' => null],
         ]);
     }
 
@@ -267,7 +268,7 @@ class PropertyTwinPageTest extends TestCase
             'description' => 'A quiet, well-kept court two minutes from the river road.',
             'features' => json_encode(['cctv', 'parking', 'lift']), 'house_rules' => 'No loud music',
         ]);
-        DB::table('information')->insert([['property_id' => 1, 'name' => 'School'], ['property_id' => 1, 'name' => 'Market']]);
+        DB::table('information')->insert([['property_id' => 1, 'owner_user_id' => 10, 'name' => 'School'], ['property_id' => 1, 'owner_user_id' => 10, 'name' => 'Market']]);
         $s = $this->strength();
         $this->assertSame(65, $s['percent']);
         $this->assertSame(['Add a building photo', 'Photograph your vacant units'], array_column($s['missing'], 'label')); // biggest first
@@ -295,5 +296,37 @@ class PropertyTwinPageTest extends TestCase
         DB::table('property_units')->insert(['id' => 60, 'property_id' => 6]);
         $thin = app(\App\Services\PropertyPageService::class)->thinPages(10);
         $this->assertSame(['Riverside'], $thin->pluck('name')->all());
+    }
+
+    // ── Paused owners can keep enriching their page; nearby places stay the owner's own ───────
+
+    public function test_photos_and_nearby_places_stay_open_while_paused(): void
+    {
+        foreach (['owner.property.unit-image.store', 'owner.property.unit-image.category', 'owner.property.unit-image.caption',
+                  'owner.property.thumbnailImage.update', 'owner.information.store'] as $route) {
+            $this->assertTrue(\App\Http\Middleware\EnforceOwnerStanding::allowed($route), $route);
+        }
+        // …but not the rest of property management.
+        $this->assertFalse(\App\Http\Middleware\EnforceOwnerStanding::allowed('owner.property.unit.store'));
+    }
+
+    public function test_an_owner_cannot_add_a_nearby_place_to_another_owners_property(): void
+    {
+        DB::table('properties')->insert(['id' => 6, 'owner_user_id' => 20, 'name' => 'Not mine']);
+        $this->actingAs(\App\Models\User::find(10));
+        $svc = app(\App\Services\InformationService::class);
+
+        $res = $svc->store(\Illuminate\Http\Request::create('/x', 'POST', ['property_id' => 6, 'name' => 'Spam', 'distance' => '1m']));
+        $this->assertFalse((bool) $res->getData(true)['status']);
+        $this->assertSame(0, DB::table('information')->where('name', 'Spam')->count());
+
+        $res = $svc->store(\Illuminate\Http\Request::create('/x', 'POST', ['property_id' => 1, 'name' => 'Clinic', 'distance' => '2km']));
+        $this->assertTrue((bool) $res->getData(true)['status']);
+    }
+
+    public function test_the_page_ignores_nearby_places_planted_by_someone_else(): void
+    {
+        $names = $this->twin()['twin']['nearby']->pluck('name')->all();
+        $this->assertSame(['City Hospital'], $names);
     }
 }
