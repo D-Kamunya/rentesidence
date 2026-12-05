@@ -33,7 +33,7 @@
 <script src="{{ asset('frontend/assets/js/menu.js') }}"></script>
 
 <!-- Custom scripts for this template -->
-<script src="{{ asset('frontend/assets/js/custom.js') }}"></script>
+<script src="{{ asset('frontend/assets/js/custom.js') }}?v={{ @filemtime(public_path('frontend/assets/js/custom.js')) }}"></script>
 @stack('script')
 
 <script>

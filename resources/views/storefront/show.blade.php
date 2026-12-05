@@ -277,7 +277,7 @@
           $ibCache = [];
           // Property-scope page: the hero is that property's — show its instant-booking chip there too.
           $heroIb = ($scope ?? '') === 'property' && !empty($notifyScope['scope_property_id'])
-              && ($ibCache[$notifyScope['scope_property_id']] = (bool) \App\Models\Property::where('id', $notifyScope['scope_property_id'])->value('instant_book'));
+              && ($ibCache[$notifyScope['scope_property_id']] = \App\Services\InstantBookService::advertised((int) $notifyScope['scope_property_id']));
       @endphp
       <span class="sf-eyebrow">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>
@@ -321,7 +321,7 @@
       @if($twin)
         <div class="tw-herofoot">
           @if($twin['directions'])
-            <a class="tw-directions" href="{{ $twin['directions'] }}" target="_blank" rel="noopener">{{ __('Get directions') }} →</a>
+            <a class="tw-directions-btn" href="{{ $twin['directions'] }}" target="_blank" rel="noopener">{{ __('Get directions') }} →</a>
           @endif
           <span class="tw-powered"><img src="{{ asset('assets/images/cs-icon.png') }}" alt="" onerror="this.style.display='none'">{{ __('Powered by :app', ['app' => getOption('app_name') ?: 'Centresidence']) }}</span>
         </div>
@@ -343,6 +343,7 @@
       </div>
     @endif
 
+    @include('storefront.partials.twin-styles')
     @if($twin)
       @include('storefront.partials.twin-about')
     @endif
@@ -379,19 +380,23 @@
                 </h3>
                 @if($loc)<span class="sf-propbanner__loc">{{ $loc }}</span>@endif
                 <span class="sf-propbanner__meta">{{ $vCount }} {{ trans_choice('vacancy|vacancies', $vCount) }} {{ __('available') }}</span>
-                @if($ibCache[$property->id] ??= (bool) \App\Models\Property::where('id', $property->id)->value('instant_book'))
+                @if($ibCache[$property->id] ??= \App\Services\InstantBookService::advertised((int) $property->id))
                   <span class="cs-ib-chip sf-ib"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12L13 2z"/></svg>{{ __('Instant booking') }}</span>
                 @endif
               </div>
             </div>
+            @include('storefront.partials.twin-property-summary', ['info' => ($propertyInfo ?? [])[$property->id] ?? null, 'name' => $property->name])
           @else
             {{-- Property page: the building is already the hero, so this is simply its "Available now" section. --}}
             <div class="tw-sechead" id="available">
+              <span class="tw-eyebrow">{{ __('Ready to move in') }}</span>
               <h2>{{ __('Available now') }}</h2>
-              <span>{{ $group->units->count() }} {{ trans_choice('vacancy|vacancies', $group->units->count()) }}</span>
-              @if($ibCache[$property->id] ??= (bool) \App\Models\Property::where('id', $property->id)->value('instant_book'))
-                <span class="cs-ib-chip"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12L13 2z"/></svg>{{ __('Instant booking') }}</span>
-              @endif
+              <div class="tw-sechead__meta">
+                <span class="tw-sechead__count">{{ $group->units->count() }} {{ trans_choice('vacancy|vacancies', $group->units->count()) }}</span>
+                @if($ibCache[$property->id] ??= \App\Services\InstantBookService::advertised((int) $property->id))
+                  <span class="cs-ib-chip"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12L13 2z"/></svg>{{ __('Instant booking') }}</span>
+                @endif
+              </div>
             </div>
           @endif
 
@@ -469,7 +474,7 @@
                   @php
                       // One lookup per property for the whole page (instant-book is a property switch).
                       $ibCache = $ibCache ?? [];
-                      $unitInstant = $ibCache[$unit->property_id] ??= (bool) \App\Models\Property::where('id', $unit->property_id)->value('instant_book');
+                      $unitInstant = $ibCache[$unit->property_id] ??= \App\Services\InstantBookService::advertised((int) $unit->property_id);
                   @endphp
                   @if($unit->holdingApplication)
                   {{-- An approved applicant is signing for it — relists by itself if the hold lapses. --}}
@@ -538,7 +543,12 @@
     @endif
 
     @if($twin)
-      @include('storefront.partials.twin-footer')
+      @include('storefront.partials.twin-nearby', ['nearby' => $twin['nearby']])
+      @include('storefront.partials.twin-people', ['contact' => $twin['contact'],
+          'footnote' => __('This page belongs to :property. :app provides the software; the owner runs the property.', ['property' => $propertyName, 'app' => getOption('app_name') ?: 'Centresidence'])])
+    @else
+      @include('storefront.partials.twin-people', ['contact' => $sharedContact ?? null,
+          'footnote' => __('These homes are listed by :owner. :app provides the software; the owner runs the properties.', ['owner' => $ownerName, 'app' => getOption('app_name') ?: 'Centresidence'])])
     @endif
   </div>
 

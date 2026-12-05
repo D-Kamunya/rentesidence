@@ -401,4 +401,15 @@ class PausedApplicationsTest extends TestCase
     {
         $this->assertTrue(\App\Http\Middleware\EnforceOwnerStanding::allowed('owner.vacancy.unit-listing'));
     }
+
+    public function test_instant_booking_is_never_advertised_while_paused(): void
+    {
+        $this->activate();
+        $this->assertTrue(InstantBookService::advertised(1));
+        $this->assertFalse(InstantBookService::advertised(2)); // switch off
+
+        DB::table('owner_packages')->delete();
+        $this->pause();
+        $this->assertFalse(InstantBookService::advertised(1));
+    }
 }

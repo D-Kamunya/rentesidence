@@ -112,6 +112,44 @@ class PropertyPageService
         return array_merge($ticked, $other);
     }
 
+    /** Icon key for a feature label (checklist items have their own icon; "other" gets a tick). */
+    public function featureKey(string $label): string
+    {
+        $key = array_search($label, $this->featureOptions(), true);
+        return $key === false ? 'other' : $key;
+    }
+
+    /** Rough category of a nearby place, used for its picture when the owner added no photo. */
+    public function nearbyKind(string $name): string
+    {
+        foreach ([
+            'health'    => 'hospital|clinic|pharmac|chemist|medical|health|dispensary',
+            'safety'    => 'police|fire|security',
+            'school'    => 'school|college|university|academy|kindergarten|nursery',
+            'shopping'  => 'market|shop|mall|super|store|kiosk|bank|atm',
+            'transport' => 'bus|stage|station|matatu|road|highway|airport|railway|taxi',
+            'worship'   => 'church|mosque|temple|chapel|cathedral',
+        ] as $kind => $words) {
+            if (preg_match('/(' . $words . ')/i', $name)) {
+                return $kind;
+            }
+        }
+        return 'place';
+    }
+
+    /**
+     * The one contact card for the all-properties page. Shown ONLY when every one of the owner's
+     * properties publishes the owner's own number: if they hid it (or chose a caretaker) anywhere,
+     * the shared card stays off and each property shows its own choice instead.
+     */
+    public function sharedContact($properties, int $ownerId): ?array
+    {
+        if ($properties->isEmpty() || $properties->contains(fn ($p) => ($p->public_contact ?: self::CONTACT_OWNER) !== self::CONTACT_OWNER)) {
+            return null;
+        }
+        return $this->card(User::find($ownerId), __('Landlord'), __('your homes'));
+    }
+
     /** @return list<string> one rule per line */
     public function rules(Property $property): array
     {
@@ -140,6 +178,12 @@ class PropertyPageService
             self::CONTACT_CARETAKER => $this->caretaker($property),
             default                 => null,
         };
+        return $this->card($user, $choice === self::CONTACT_CARETAKER ? __('Caretaker') : __('Landlord'), (string) $property->name);
+    }
+
+    /** @return array{label:string, name:string, phone:string, tel:string, whatsapp:string}|null */
+    private function card(?User $user, string $label, string $subject): ?array
+    {
         $phone = trim((string) $user?->contact_number);
         if ($phone === '') {
             return null;
@@ -149,11 +193,11 @@ class PropertyPageService
         $intl = str_starts_with($digits, '0') ? '254' . substr($digits, 1) : $digits;
 
         return [
-            'label'    => $choice === self::CONTACT_CARETAKER ? __('Caretaker') : __('Landlord'),
+            'label'    => $label,
             'name'     => trim(($user->first_name ?? '') . ' ' . ($user->last_name ?? '')),
             'phone'    => $phone,
             'tel'      => preg_replace('/[^0-9+]/', '', $phone),
-            'whatsapp' => 'https://wa.me/' . $intl . '?text=' . rawurlencode(__('Hello, I saw :property and I\'d like to ask about it.', ['property' => $property->name])),
+            'whatsapp' => 'https://wa.me/' . $intl . '?text=' . rawurlencode(__('Hello, I saw :property and I\'d like to ask about it.', ['property' => $subject])),
         ];
     }
 

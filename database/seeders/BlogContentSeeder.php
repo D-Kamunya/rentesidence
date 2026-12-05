@@ -39,6 +39,28 @@ class BlogContentSeeder extends Seeder
         $this->seedBatch('blog_content_batch_v5', $this->batch5($catId), $authorId);
         $this->seedBatch('blog_content_batch_v6', $this->batch6($catId), $authorId);
         $this->seedBatch('blog_content_batch_v7', $this->batch7($catId), $authorId);
+        $this->seedBatch('blog_content_batch_v8', $this->batch8($catId), $authorId);
+    }
+
+    /** Release post — every property gets its own live page behind a permanent QR (2026-12-05). */
+    private function batch8(array $catId): array
+    {
+        return [
+            [
+                'category_id'      => $catId['tenants-leasing'],
+                'title'            => 'One QR at your gate. A whole page for your property.',
+                'excerpt'          => 'Each property now has its own live page: name, photos, features, what is available, what is nearby and how to apply. The code on the wall never changes.',
+                'meta_description' => 'Kenyan landlords can give every rental property its own live page behind one permanent QR code: vacancies, features, house rules, nearby places, online applications and scan counts.',
+                'meta_keywords'    => 'rental property QR code Kenya, property web page for landlords, vacancy poster QR, house hunting online Kenya, to let signs',
+                'body'             =>
+                    "<p>A painted <em>To Let</em> sign says one thing, and it is often out of date. A QR code at the gate can say everything, and stay current without anyone repainting it.</p>"
+                    . "<h3>Your property is the headline</h3><p>Scanning the code opens a page for <strong>that building</strong>: its name and photo, how many homes it has, what is available now, the features it offers, your house rules and the places nearby. The landlord stays the landlord; Centresidence is the software behind the page.</p>"
+                    . "<h3>The code never changes, the page does</h3><p>Print it once. When a home is let it leaves the page, and when it falls vacant it returns. When nothing is free, visitors leave their details and hear from you when something opens.</p>"
+                    . "<h3>Applications, not missed calls</h3><p>House hunters apply from their phone in a couple of minutes. You can also choose whether the page shows your phone number, your caretaker's, or none.</p>"
+                    . "<h3>See that it is working</h3><p>Your dashboard shows how many times each property's code was scanned this month. We count scans only; we do not record who scanned.</p>"
+                    . "<h3>Start in a few minutes</h3><p>Add a building photo, tick your features, then print the poster from <strong>Property pages &amp; QR</strong>. <a href=\"/\">See how Centresidence works for landlords</a>.</p>",
+            ],
+        ];
     }
 
     /** Release post — one M-Pesa account per property, picked automatically (2026-12-05). */
