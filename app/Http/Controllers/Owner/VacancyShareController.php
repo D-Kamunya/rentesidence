@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Owner;
 
 use App\Http\Controllers\Controller;
 use App\Models\Property;
+use App\Models\PropertyUnit;
 use App\Services\PropertyService;
 use SimpleSoftwareIO\QrCode\Facades\QrCode;
 
@@ -34,8 +35,15 @@ class VacancyShareController extends Controller
             ->orderBy('id')
             ->get();
 
-        $cards = $properties->map(function (Property $property) use ($vacantByProperty) {
+        $hiddenByProperty = PropertyUnit::whereHas('property', fn ($q) => $q->where('owner_user_id', $owner->id))
+            ->whereDoesntHave('activeTenant')
+            ->where('listing_hidden_until', '>', now())
+            ->orderBy('id')->get()->groupBy('property_id');
+
+        $cards = $properties->map(function (Property $property) use ($vacantByProperty, $hiddenByProperty) {
             $vacant        = $vacantByProperty->get($property->id) ?? collect();
+            // Vacant units the owner hid ("taken") — still vacant in the books, off every listing.
+            $hidden        = $hiddenByProperty->get($property->id) ?? collect();
             $missingPhotos = $vacant->filter(fn ($u) => $u->images->isEmpty());
 
             // Two photo levels: the BUILDING photo (property thumbnail) vs each UNIT's interior photos.
@@ -47,6 +55,8 @@ class VacancyShareController extends Controller
             return (object) [
                 'property'            => $property,
                 'vacant_count'        => $vacant->count(),
+                'listed_units'        => $vacant,
+                'hidden_units'        => $hidden,
                 'missing_photos'      => $missingPhotos->count(),
                 'has_building_photo'  => $hasBuilding,
                 'url'                 => $url,
@@ -103,6 +113,31 @@ class VacancyShareController extends Controller
             'property' => $property,
             'appName'  => getOption('app_name') ?: 'Centresidence',
         ]);
+    }
+
+    /**
+     * "Taken? Hide" (action=hide) keeps one vacant unit off every public listing for
+     * PropertyUnit::LISTING_HIDE_DAYS days, after which it relists by itself; "Show again"
+     * (action=show) lists it now. Only the unit's own owner can do this (IDOR guard).
+     */
+    public function unitListing(\Illuminate\Http\Request $request, int $unit)
+    {
+        $request->validate(['action' => 'required|in:hide,show']);
+
+        $row = PropertyUnit::whereKey($unit)
+            ->whereHas('property', fn ($q) => $q->where('owner_user_id', auth()->id()))
+            ->first();
+        abort_if(! $row, 404);
+
+        $hide = $request->input('action') === 'hide';
+        // A plain UPDATE: no model save, so the unit's saving hooks (deposit policy) don't re-run.
+        PropertyUnit::whereKey($row->id)->update([
+            'listing_hidden_until' => $hide ? now()->addDays(PropertyUnit::LISTING_HIDE_DAYS) : null,
+        ]);
+
+        return redirect()->route('owner.vacancy.share')->with('success', $hide
+            ? __(':unit is hidden from your listings until :date. Show it again any time.', ['unit' => $row->unit_name, 'date' => now()->addDays(PropertyUnit::LISTING_HIDE_DAYS)->format('j M')])
+            : __(':unit is back on your listings.', ['unit' => $row->unit_name]));
     }
 
     private function qr(string $url): string

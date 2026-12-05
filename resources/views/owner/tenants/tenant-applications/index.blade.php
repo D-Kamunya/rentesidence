@@ -405,6 +405,25 @@ select.ta-form-control {
                     </div>
                 </div>
 
+                {{-- Paused: applications that arrived after the pause, waiting behind the lock. Only the
+                     unit, property and date are known here — never who applied. --}}
+                @if(isset($lockedSummary) && $lockedSummary->isNotEmpty())
+                <div class="ta-locked" role="status" style="border:1px solid #F2C6C6;border-left:4px solid #A32D2D;background:#FDF3F3;border-radius:12px;padding:16px 18px;margin-bottom:22px;">
+                    <p style="font-size:15.5px;font-weight:600;color:#1f2937;margin:0 0 4px;">
+                        {{ trans_choice('{1} 1 application is waiting for you|[2,*] :count applications are waiting for you', $lockedSummary->count(), ['count' => $lockedSummary->count()]) }}
+                    </p>
+                    <p style="font-size:13.5px;color:#6b2a2a;margin:0 0 10px;">
+                        {{ __('They arrived while your account is paused, so their details are kept safe until you renew. Then you can review them and book in one click.') }}
+                    </p>
+                    <ul style="margin:0 0 12px 18px;padding:0;font-size:13.5px;color:#374151;">
+                        @foreach($lockedSummary as $l)
+                            <li>{{ $l['unit'] }}@if($l['property']) {{ __('at') }} {{ $l['property'] }}@endif <span style="color:#6b7280;">· {{ __('applied :date', ['date' => optional($l['applied_at'])->format('j M')]) }}</span></li>
+                        @endforeach
+                    </ul>
+                    <a href="{{ route('owner.subscription.index', ['current_plan' => 'no']) }}" class="btn ta-locked-btn" style="background:#185FA5;color:#fff;border-radius:9px;padding:8px 14px;font-size:13px;font-weight:600;">{{ __('Renew or switch plan') }}</a>
+                </div>
+                @endif
+
                 {{-- Cards Grid --}}
                 <div class="row g-4" id="applicationsGrid">
 
@@ -1074,6 +1093,7 @@ select.ta-form-control {
                         {{-- ── END MODALS ───────────────────────────────────── --}}
 
                     @empty
+                        @if(! isset($lockedSummary) || $lockedSummary->isEmpty())
                         <div class="col-12">
                             <div class="ta-empty">
                                 <div class="ta-empty-icon">
@@ -1086,6 +1106,7 @@ select.ta-form-control {
                                 <p>{{ __('Tenant applications for your properties will appear here.') }}</p>
                             </div>
                         </div>
+                        @endif
                     @endforelse
 
                 </div>{{-- /#applicationsGrid --}}

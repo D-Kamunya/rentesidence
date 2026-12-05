@@ -27,6 +27,9 @@ class HouseHuntApplication extends Model
         'permanent_zip_code',
         'preferred_move_in',
         'status',
+        'source',
+        'similar_homes_opt_in',
+        'similar_homes_sent_at',
     ];
 
     public function propertyUnit()
@@ -100,5 +103,7 @@ class HouseHuntApplication extends Model
         'hold_expires_at' => 'datetime',
         'paid_at' => 'datetime',
         'preferred_move_in' => 'date',
+        'similar_homes_opt_in' => 'boolean',
+        'similar_homes_sent_at' => 'datetime',
     ];
 }

@@ -114,6 +114,11 @@ Route::group(['prefix' => 'owner', 'as' => 'owner.', 'middleware' => ['auth', 'o
     // Printable QR poster for the premises wall / gate (portfolio-level, or one property with {property}).
     Route::get('vacancy-poster/{property?}', [\App\Http\Controllers\Owner\VacancyShareController::class, 'poster'])
         ->whereNumber('property')->name('vacancy.poster');
+    // "Taken? Hide" / "Show again" for one vacant unit on every public listing (self-expiring).
+    // Open while paused (EnforceOwnerStanding allow-list): a paused owner can't add the tenant who
+    // filled it, so hiding is how they keep their page honest.
+    Route::post('vacancy-share/unit/{unit}/listing', [\App\Http\Controllers\Owner\VacancyShareController::class, 'unitListing'])
+        ->whereNumber('unit')->name('vacancy.unit-listing');
 
     Route::group(['prefix' => 'property', 'as' => 'property.'], function () {
         // Vacancy PHOTO MANAGER — mobile-first building + per-unit photo surface (the "Add photos" nudge target).

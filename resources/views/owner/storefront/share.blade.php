@@ -71,6 +71,15 @@
         .vsh-pill--none{background:#F1F0EC;color:#6B7280}
         .vsh-pill--warn{background:#FDF1DD;color:#9A5B00;margin-left:6px}
         .vsh-prop__links{display:flex;gap:8px;margin-top:16px}
+        .vsh-units{margin-top:12px;border-top:1px solid var(--line);padding-top:10px;font-size:13px}
+        .vsh-units summary{cursor:pointer;font-weight:700;color:var(--cs-blue)}
+        .vsh-units__help{color:#6b7280;margin:6px 0 8px;font-size:12.5px;line-height:1.45}
+        .vsh-unit{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px dashed var(--line);margin:0}
+        .vsh-unit:last-child{border-bottom:0}
+        .vsh-unit small{color:#6b7280}
+        .vsh-unit--hidden span{color:#9ca3af}
+        .vsh-unit__btn{background:#fff;border:1px solid var(--line);color:var(--cs-blue);border-radius:8px;padding:5px 10px;font-size:12.5px;font-weight:600;cursor:pointer;white-space:nowrap}
+        .vsh-unit__btn:hover{background:#EEF4FB}
         .vsh-prop__links .vsh-btn{flex:1 1 0;justify-content:center;padding:10px 10px;font-size:13px;white-space:nowrap}
         .vsh-nudge{background:#FDF6EA;border:1px solid #F4E3C4;border-radius:10px;padding:10px 12px;margin-top:10px;
           font-size:12.5px;color:#7A5200;line-height:1.5}
@@ -91,8 +100,8 @@
       @php $vshPaused = app(\App\Services\OwnerStandingService::class)->isPaused((int) auth()->id()); @endphp
       @if ($vshPaused)
         <div class="cs-paused-note" role="status">
-          <strong>{{ __('Your account is paused, so these pages aren\'t taking applications right now.') }}</strong>
-          {{ __('Your vacancies are off House Hunt, and anyone scanning a QR or opening a link sees “Not taking applications online right now” with a form to be told when homes open up — so posters and links already out there keep catching interest. Renew or switch plan and everything goes live again at once.') }}
+          <strong>{{ __('Your account is paused, but these pages stay live.') }}</strong>
+          {{ __('Your vacancies stay on House Hunt and on every QR and link, and people can still apply. Their applications wait for you: renew or switch plan to see who applied and book them in one click. Instant booking is off until then.') }}
           <div class="mt-2"><a href="{{ route('owner.subscription.index') }}" class="vsh-btn-renew">{{ __('Renew or switch plan') }}</a></div>
         </div>
       @endif
@@ -190,6 +199,29 @@
                     <i class="ri-printer-line"></i> {{ __('Poster') }}
                   </a>
                 </div>
+
+                {{-- Keep the page honest: a unit filled offline (or under repair) can be hidden from every
+                     listing. Self-expiring, so a forgotten hide never takes a home off for good. --}}
+                @if($card->listed_units->isNotEmpty() || $card->hidden_units->isNotEmpty())
+                  <details class="vsh-units" @if($card->hidden_units->isNotEmpty()) open @endif>
+                    <summary>{{ __('Manage what\'s listed') }}@if($card->hidden_units->isNotEmpty()) · {{ trans_choice(':count hidden|:count hidden', $card->hidden_units->count(), ['count' => $card->hidden_units->count()]) }}@endif</summary>
+                    <p class="vsh-units__help">{{ __('Unit already taken, or not ready to show? Hide it from your page, House Hunt and alerts. It comes back by itself after :days days.', ['days' => \App\Models\PropertyUnit::LISTING_HIDE_DAYS]) }}</p>
+                    @foreach($card->listed_units as $u)
+                      <form class="vsh-unit" method="POST" action="{{ route('owner.vacancy.unit-listing', $u->id) }}">
+                        @csrf <input type="hidden" name="action" value="hide">
+                        <span>{{ $u->unit_name }} <small>· {{ __('listed') }}</small></span>
+                        <button type="submit" class="vsh-unit__btn">{{ __('Taken? Hide') }}</button>
+                      </form>
+                    @endforeach
+                    @foreach($card->hidden_units as $u)
+                      <form class="vsh-unit vsh-unit--hidden" method="POST" action="{{ route('owner.vacancy.unit-listing', $u->id) }}">
+                        @csrf <input type="hidden" name="action" value="show">
+                        <span>{{ $u->unit_name }} <small>· {{ __('hidden until :date', ['date' => $u->listing_hidden_until->format('j M')]) }}</small></span>
+                        <button type="submit" class="vsh-unit__btn">{{ __('Show again') }}</button>
+                      </form>
+                    @endforeach
+                  </details>
+                @endif
 
                 @if($card->vacant_count > 0 && (! $card->has_building_photo || $card->missing_photos > 0))
                   <div class="vsh-nudge">
