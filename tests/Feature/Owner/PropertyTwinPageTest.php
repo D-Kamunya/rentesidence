@@ -22,7 +22,7 @@ class PropertyTwinPageTest extends TestCase
         \Illuminate\Database\Eloquent\Model::unguard();
 
         Schema::create('users', function ($t) { $t->id(); $t->string('first_name')->nullable(); $t->string('last_name')->nullable(); $t->string('contact_number')->nullable(); $t->tinyInteger('role')->default(1); $t->softDeletes(); $t->timestamps(); });
-        Schema::create('properties', function ($t) { $t->id(); $t->unsignedBigInteger('owner_user_id'); $t->string('name'); $t->text('description')->nullable(); $t->unsignedBigInteger('thumbnail_image_id')->nullable(); $t->unsignedBigInteger('maintainer_id')->nullable(); $t->text('features')->nullable(); $t->string('features_other')->nullable(); $t->text('house_rules')->nullable(); $t->string('public_contact', 12)->default('owner'); $t->string('public_code', 12)->nullable()->unique(); $t->softDeletes(); $t->timestamps(); });
+        Schema::create('properties', function ($t) { $t->id(); $t->unsignedBigInteger('owner_user_id'); $t->string('name'); $t->text('description')->nullable(); $t->unsignedBigInteger('thumbnail_image_id')->nullable(); $t->unsignedBigInteger('maintainer_id')->nullable(); $t->text('features')->nullable(); $t->string('features_other')->nullable(); $t->text('house_rules')->nullable(); $t->string('public_contact', 12)->default('owner'); $t->string('public_code', 12)->nullable()->unique(); $t->tinyInteger('status')->nullable(); $t->softDeletes(); $t->timestamps(); });
         Schema::create('property_details', function ($t) { $t->id(); $t->unsignedBigInteger('property_id'); $t->string('city_id')->nullable(); $t->string('state_id')->nullable(); $t->text('address')->nullable(); $t->text('map_link')->nullable(); $t->softDeletes(); $t->timestamps(); });
         Schema::create('property_units', function ($t) { $t->id(); $t->unsignedBigInteger('property_id'); $t->string('unit_name')->nullable(); $t->integer('bedroom')->nullable(); $t->decimal('general_rent', 14, 2)->default(0); $t->timestamp('listing_hidden_until')->nullable(); $t->softDeletes(); $t->timestamps(); });
         Schema::create('property_unit_images', function ($t) { $t->id(); $t->unsignedBigInteger('unit_id'); $t->softDeletes(); $t->timestamps(); });
@@ -242,5 +242,54 @@ class PropertyTwinPageTest extends TestCase
         $c = $this->twin()['twin']['contact'];
         $this->assertNull($c['whatsapp']);            // no broken WhatsApp button…
         $this->assertSame('071438900589798', $c['tel']); // …Call still shows
+    }
+
+    // ── Page strength ─────────────────────────────────────────────────────────────────────────
+
+    private function strength(int $id = 1): array
+    {
+        return app(\App\Services\PropertyPageService::class)->strength(\App\Models\Property::where('id', $id)->get())[$id];
+    }
+
+    public function test_page_strength_grows_with_what_the_owner_adds(): void
+    {
+        DB::table('properties')->update(['description' => 'short']);
+        $s = $this->strength();
+        $this->assertSame(10, $s['percent']);                 // only the working contact
+        $this->assertFalse($s['strong']);
+        $this->assertContains('Add nearby places (1 of 3)', array_column($s['missing'], 'label'));
+
+        DB::table('properties')->where('id', 1)->update([
+            'description' => 'A quiet, well-kept court two minutes from the river road.',
+            'features' => json_encode(['cctv', 'parking', 'lift']), 'house_rules' => 'No loud music',
+        ]);
+        DB::table('information')->insert([['property_id' => 1, 'name' => 'School'], ['property_id' => 1, 'name' => 'Market']]);
+        $s = $this->strength();
+        $this->assertSame(65, $s['percent']);
+        $this->assertSame(['Add a building photo', 'Photograph your vacant units'], array_column($s['missing'], 'label')); // biggest first
+
+        // Photos on every vacant unit tips it over the line.
+        DB::table('property_unit_images')->insert([['unit_id' => 1], ['unit_id' => 2]]);
+        $this->assertTrue($this->strength()['strong']);
+    }
+
+    public function test_hiding_contacts_counts_as_a_choice_but_a_broken_number_does_not(): void
+    {
+        DB::table('users')->where('id', 10)->update(['contact_number' => '12345']);
+        $this->assertContains('Fix who people can contact', array_column($this->strength()['missing'], 'label'));
+
+        DB::table('properties')->where('id', 1)->update(['public_contact' => 'none']);
+        $this->assertNotContains('Fix who people can contact', array_column($this->strength()['missing'], 'label'));
+    }
+
+    public function test_only_live_thin_pages_are_prompted(): void
+    {
+        DB::table('properties')->insert([
+            ['id' => 5, 'owner_user_id' => 10, 'name' => 'No units yet'],
+            ['id' => 6, 'owner_user_id' => 20, 'name' => 'Not mine'],
+        ]);
+        DB::table('property_units')->insert(['id' => 60, 'property_id' => 6]);
+        $thin = app(\App\Services\PropertyPageService::class)->thinPages(10);
+        $this->assertSame(['Riverside'], $thin->pluck('name')->all());
     }
 }

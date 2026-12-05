@@ -83,13 +83,12 @@
   .tw-brand{position:relative;overflow:hidden;border-radius:26px;margin:22px 0 56px;background-color:#06101F;background-size:cover;background-position:center right;box-shadow:var(--shadow)}
   .tw-brand::before{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(5,11,22,.95) 0%,rgba(5,11,22,.86) 42%,rgba(5,11,22,.45) 72%,rgba(5,11,22,.2) 100%)}
   .tw-brand__inner{position:relative;padding:40px 42px;max-width:700px;color:#fff}
-  .tw-brand__lockup{display:flex;align-items:center;gap:13px;margin-bottom:24px}
-  .tw-brand__lockup img{height:48px}
-  .tw-brand__lockup b{display:block;font-size:23px;font-weight:800;line-height:1.1;text-transform:lowercase}
-  .tw-brand__lockup small{display:block;font-size:10px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#9FC3EA;margin-top:3px}
+  .tw-brand__title{display:flex;align-items:center;gap:16px;margin-top:6px}
+  .tw-brand__title img{height:58px;flex:none}
   .sf .tw-brand .tw-eyebrow{color:#F3B24C}
   .sf .tw-brand h2{font-family:var(--serif);font-size:clamp(27px,3.4vw,38px);line-height:1.15;font-weight:700;color:#fff;margin:0}
-  .sf .tw-brand p{margin:14px 0 0;font-size:15.5px;line-height:1.7;color:rgba(255,255,255,.84)}
+  .sf .tw-brand .tw-brand__lead{margin:18px 0 0;font-family:var(--serif);font-size:21px;font-weight:600;line-height:1.35;color:#FFD9A0}
+  .sf .tw-brand p{margin:10px 0 0;font-size:15.5px;line-height:1.7;color:rgba(255,255,255,.84)}
   .tw-brand__pillars{display:flex;flex-wrap:wrap;gap:9px;margin:20px 0 22px;padding:0;list-style:none}
   .tw-brand__pillars li{display:flex;align-items:center;gap:8px;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.08);border-radius:99px;padding:8px 14px;font-size:13px;font-weight:650}
   .tw-brand__pillars svg{width:16px;height:16px;color:#F3B24C}
@@ -107,6 +106,9 @@
     .tw-stats{padding:18px}
     .tw-person{padding:24px 20px}
     .tw-brand__inner{padding:30px 22px}
+    .tw-brand__title{gap:12px}
+    .tw-brand__title img{height:44px}
+    .tw-brand .tw-actions .tw-btn{flex:1 1 100%}
     .tw-brand::before{background:linear-gradient(180deg,rgba(5,11,22,.92),rgba(5,11,22,.86))}
     .tw-people{grid-template-columns:1fr}
     .sf .tw-tiles{grid-template-columns:1fr 1fr;gap:10px}

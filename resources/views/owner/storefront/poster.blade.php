@@ -28,7 +28,11 @@
         .step .n{flex:none;width:26px;height:26px;border-radius:50%;background:#E7F0F9;color:#185FA5;font-size:13px;font-weight:800;display:grid;place-items:center;}
         .step b{color:#1B1E22;}
         .foot{margin-top:26px;padding-top:16px;border-top:1px solid #eee;font-size:12px;color:#9aa2ad;}
-        @media print{ body{background:#fff;} .toolbar{display:none;} .sheet{box-shadow:none;margin:0 auto;border-radius:0;max-width:100%;} }
+        .thin{max-width:620px;margin:0 auto 18px;background:#FFF8EC;border:1px solid #F3E2C0;border-radius:14px;padding:16px 20px;text-align:left}
+        .thin h3{margin:0 0 4px;font-size:16px;color:#5C4712}
+        .thin p{margin:0;font-size:13.5px;color:#6b5a2e}
+        .thin a{color:#185FA5}
+        @media print{ body{background:#fff;} .toolbar,.thin{display:none !important;} .sheet{box-shadow:none;margin:0 auto;border-radius:0;max-width:100%;} }
     </style>
 </head>
 <body>
@@ -36,6 +40,19 @@
         <button type="button" class="print" onclick="window.print()">{{ __('Print') }}</button>
         <a href="{{ route('owner.vacancy.share') }}" class="back">{{ __('Back') }}</a>
     </div>
+
+    @if(!empty($thin) || !empty($thinCount))
+    <div class="thin" role="status">
+        @if(!empty($thin))
+            <h3>{{ __('Before you print: your page is :percent% complete', ['percent' => $thin['percent']]) }}</h3>
+            <p>{{ __('You can print now, the code never changes. But this is what people will see when they scan it.') }}</p>
+            @include('owner.partials.page-strength', ['s' => $thin])
+        @else
+            <h3>{{ trans_choice('{1} Before you print: 1 property page is still thin|[2,*] Before you print: :count property pages are still thin', $thinCount, ['count' => $thinCount]) }}</h3>
+            <p>{{ __('You can print now, the code never changes.') }} <a href="{{ route('owner.vacancy.share') }}">{{ __('See what each page needs') }}</a></p>
+        @endif
+    </div>
+    @endif
 
     <div class="sheet">
         <div class="top">

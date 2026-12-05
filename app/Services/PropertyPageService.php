@@ -2,7 +2,9 @@
 
 namespace App\Services;
 
+use App\Models\Information;
 use App\Models\Property;
+use App\Models\PropertyUnit;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -78,6 +80,89 @@ class PropertyPageService
             ->where('day', '>=', now()->startOfMonth()->toDateString())
             ->groupBy('property_id')->selectRaw('property_id, SUM(scans) as n')
             ->pluck('n', 'property_id')->map(fn ($n) => (int) $n)->all();
+    }
+
+    /** Below this a page counts as thin: the owner is prompted (dashboard, after saving, before printing). */
+    public const STRONG = 70;
+    private const ABOUT_MIN = 40;
+    private const NEARBY_TARGET = 3;
+
+    /**
+     * "Page strength" per property: what the public page still needs, each item linking to where it's
+     * fixed. Weights add up to 100. Queries are batched so a large portfolio stays cheap.
+     *
+     * @return array<int, array{percent:int, strong:bool, missing:list<array{label:string, url:string}>}>
+     */
+    public function strength($properties): array
+    {
+        $properties = collect($properties);
+        $ids = $properties->pluck('id')->all();
+        if (! $ids) {
+            return [];
+        }
+        $units = PropertyUnit::whereIn('property_id', $ids)->with(['images', 'activeTenant'])->get()->groupBy('property_id');
+        $nearby = Schema::hasTable('information')
+            ? Information::whereIn('property_id', $ids)->groupBy('property_id')->selectRaw('property_id, COUNT(*) as n')->pluck('n', 'property_id')
+            : collect();
+
+        $out = [];
+        foreach ($properties as $p) {
+            $mine = $units->get($p->id) ?? collect();
+            $vacant = $mine->reject(fn ($u) => $u->activeTenant);
+            $unitPhotos = $mine->contains(fn ($u) => $u->images->isNotEmpty())
+                && ! $vacant->contains(fn ($u) => $u->images->isEmpty());
+            $thumb = trim((string) $p->thumbnail_image);
+            $n = (int) ($nearby[$p->id] ?? 0);
+            $choice = $p->public_contact ?: self::CONTACT_OWNER;
+            // Hiding contacts is a deliberate, complete choice; otherwise the number must work.
+            $contactOk = $choice === self::CONTACT_NONE || ! empty($this->contact($p)['whatsapp']);
+
+            $edit = route('owner.vacancy.page.edit', $p->id);
+            $photos = route('owner.property.photos', $p->id);
+            $items = [
+                [20, $thumb !== '' && ! str_contains($thumb, 'no-image'), __('Add a building photo'), $photos],
+                [15, $unitPhotos, __('Photograph your vacant units'), $photos],
+                [15, mb_strlen(trim((string) $p->description)) >= self::ABOUT_MIN, __('Describe the property'), $edit],
+                [15, count($this->features($p)) >= 3, __('Tick at least 3 features'), $edit],
+                [10, count($this->rules($p)) >= 1, __('Add house rules'), $edit],
+                [15, $n >= self::NEARBY_TARGET, __('Add nearby places (:n of :target)', ['n' => min($n, self::NEARBY_TARGET), 'target' => self::NEARBY_TARGET]), route('owner.information.index')],
+                [10, $contactOk, __('Fix who people can contact'), $edit],
+            ];
+
+            // Biggest gaps first (stable for equal weights).
+            usort($items, fn ($a, $b) => $b[0] <=> $a[0]);
+
+            $percent = 0;
+            $missing = [];
+            foreach ($items as [$weight, $done, $label, $url]) {
+                if ($done) {
+                    $percent += $weight;
+                } else {
+                    $missing[] = ['label' => $label, 'url' => $url];
+                }
+            }
+            $out[$p->id] = ['percent' => $percent, 'strong' => $percent >= self::STRONG, 'missing' => $missing];
+        }
+
+        return $out;
+    }
+
+    /** The owner's live properties whose page is still thin, weakest first. */
+    public function thinPages(int $ownerId): \Illuminate\Support\Collection
+    {
+        // "Published" = it has units and isn't deactivated. (The draft status isn't reliable: finished
+        // properties that are live on the public pages can still carry it.)
+        $properties = Property::with('fileAttachThumbnail')->where('owner_user_id', $ownerId)
+            ->where(fn ($q) => $q->whereNull('status')->orWhere('status', '!=', PROPERTY_STATUS_DEACTIVATE))
+            ->whereHas('propertyUnits')
+            ->get();
+        $strength = $this->strength($properties);
+
+        return $properties
+            ->map(fn ($p) => ['id' => $p->id, 'name' => $p->name] + $strength[$p->id])
+            ->reject(fn ($row) => $row['strong'])
+            ->sortBy('percent')
+            ->values();
     }
 
     /** The fixed checklist. Keys are stored; labels can be reworded freely. */
