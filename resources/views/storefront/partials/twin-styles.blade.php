@@ -86,8 +86,10 @@
   .tw-brand__title{display:flex;align-items:center;gap:16px;margin-top:6px}
   .tw-brand__title img{height:58px;flex:none}
   .sf .tw-brand .tw-eyebrow{color:#F3B24C}
-  .sf .tw-brand h2{font-family:var(--serif);font-size:clamp(27px,3.4vw,38px);line-height:1.15;font-weight:700;color:#fff;margin:0}
-  .sf .tw-brand .tw-brand__lead{margin:18px 0 0;font-family:var(--serif);font-size:21px;font-weight:600;line-height:1.35;color:#FFD9A0}
+  .sf .tw-brand h2{font-family:var(--serif);font-size:clamp(22px,2.6vw,28px);line-height:1.15;font-weight:700;color:#fff;margin:0}
+  .sf .tw-brand .tw-brand__tagline{margin:18px 0 0;font-family:var(--serif);font-size:clamp(30px,4.4vw,48px);line-height:1.08;font-weight:700;letter-spacing:-.01em;color:#fff}
+  .sf .tw-brand .tw-brand__tagline span{color:#5CA0E6}
+  .sf .tw-brand .tw-brand__lead{margin:16px 0 0;font-family:var(--serif);font-size:20px;font-weight:600;line-height:1.35;color:#FFD9A0}
   .sf .tw-brand p{margin:10px 0 0;font-size:15.5px;line-height:1.7;color:rgba(255,255,255,.84)}
   .tw-brand__pillars{display:flex;flex-wrap:wrap;gap:9px;margin:20px 0 22px;padding:0;list-style:none}
   .tw-brand__pillars li{display:flex;align-items:center;gap:8px;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.08);border-radius:99px;padding:8px 14px;font-size:13px;font-weight:650}

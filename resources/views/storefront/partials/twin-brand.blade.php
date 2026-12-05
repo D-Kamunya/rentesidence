@@ -8,6 +8,8 @@
       <img src="{{ asset('assets/images/cs-icon.png') }}" alt="" onerror="this.style.display='none'">
       <h2>{{ __('Powered by :app', ['app' => $twApp]) }}</h2>
     </div>
+    {{-- Our identity, the loudest line on the card. --}}
+    <p class="tw-brand__tagline">{{ __('Real Estate. Simplified.') }} <span>{{ __('Connected.') }}</span></p>
     <p class="tw-brand__lead">{{ __('Property, running on financial rails.') }}</p>
     <p>{{ __('Rent that moves by M-Pesa and is recorded to the shilling. Payment history that builds trust. Financing for upgrades that help a property earn more and be worth more.') }}</p>
     <ul class="tw-brand__pillars">
