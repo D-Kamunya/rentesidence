@@ -36,7 +36,9 @@ class HouseHuntController extends Controller
         // ($rentals is a paginator — collect() of it would give its JSON parts, so take its items.)
         $rentalItems = method_exists($rentals, 'items') ? $rentals->items() : $rentals;
         $instantIds = \App\Models\Property::whereIn('id', collect($rentalItems)->pluck('property_id')->filter()->all() ?: [0])
-            ->where('instant_book', true)->pluck('id')->flip();
+            ->where('instant_book', true)
+            ->whereNotIn('owner_user_id', \App\Services\OwnerStandingService::pausedOwnerIdsQuery())
+            ->pluck('id')->flip();
 
         foreach ($rentals as $property) {
             // Rent range is already available from the grouped query via

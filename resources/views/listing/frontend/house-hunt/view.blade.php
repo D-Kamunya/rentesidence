@@ -187,7 +187,7 @@
         {{ $property['city_id'] ?? '' }}{{ (!empty($property['city_id']) && !empty($property['state_id'])) ? ', ' : '' }}{{ $property['state_id'] ?? '' }}
       </span>
     </div>
-    @php $heroInstant = (bool) \App\Models\Property::where('id', $property['id'])->value('instant_book'); @endphp
+    @php $heroInstant = \App\Services\InstantBookService::advertised((int) $property['id']); @endphp
     <div class="hd-hero__badges">
       @if($heroInstant)<span class="cs-ib-chip"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12L13 2z"/></svg>{{ __('Instant booking') }}</span>@endif
       <span class="hd-hero__badge">{{ $units->count() }} {{ __('vacant units') }}</span>
@@ -207,7 +207,7 @@
 
     {{-- Unit cards --}}
     <div class="hd-units">
-      @php $instantBook = (bool) \App\Models\Property::where('id', $property['id'])->value('instant_book'); @endphp
+      @php $instantBook = \App\Services\InstantBookService::advertised((int) $property['id']); @endphp
       @forelse ($units as $unit)
         @php
             $unitImages = $unit->images;

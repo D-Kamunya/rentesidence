@@ -199,4 +199,31 @@ class PropertyTwinPageTest extends TestCase
             $this->assertSame(404, $e->getStatusCode());
         }
     }
+
+    // ── The all-properties page: one shared contact card ──────────────────────────────────────
+
+    private function shared(): ?array
+    {
+        return app(\App\Services\PropertyPageService::class)->sharedContact(\App\Models\Property::where('owner_user_id', 10)->get(), 10);
+    }
+
+    public function test_the_shared_contact_shows_only_when_no_property_chose_otherwise(): void
+    {
+        DB::table('properties')->insert(['id' => 2, 'owner_user_id' => 10, 'name' => 'Hillview']);
+        $this->assertSame('0712 345 678', $this->shared()['phone']);
+
+        foreach (['none', 'caretaker'] as $choice) {
+            DB::table('properties')->where('id', 2)->update(['public_contact' => $choice]);
+            $this->assertNull($this->shared(), "hidden or redirected on one property ($choice) keeps the shared card off");
+        }
+    }
+
+    public function test_nearby_places_without_a_photo_get_a_matching_cover(): void
+    {
+        $p = app(\App\Services\PropertyPageService::class);
+        $this->assertSame('health', $p->nearbyKind('City Hospital'));
+        $this->assertSame('safety', $p->nearbyKind('Central Police Post'));
+        $this->assertSame('school', $p->nearbyKind('Hill Academy'));
+        $this->assertSame('place', $p->nearbyKind('The old fig tree'));
+    }
 }
