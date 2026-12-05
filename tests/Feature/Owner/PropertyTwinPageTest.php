@@ -61,7 +61,9 @@ class PropertyTwinPageTest extends TestCase
         $this->assertSame('Riverside', $d['headline']);
         $this->assertSame(3, $d['twin']['homes']);
         $this->assertSame(2, $d['twin']['available']);
-        $this->assertSame('1–2 bedrooms', $d['twin']['bedRange']); // the occupied 5-bed never shows
+        $this->assertSame('1–2 bed', $d['twin']['bedRange']); // the occupied 5-bed never shows
+        // The two extra figures are clear, distinct facts; rent comes from available units only.
+        $this->assertSame([['value' => '1–2 bed', 'label' => 'Homes open now'], ['value' => 'KES 15,000', 'label' => 'Monthly rent from']], $d['twin']['stats']);
         $this->assertSame('Quiet court near the river.', $d['twin']['about']);
         $this->assertStringContainsString('google.com/maps/search', $d['twin']['directions']);
         $this->assertSame(['City Hospital'], $d['twin']['nearby']->pluck('name')->all());
@@ -73,6 +75,8 @@ class PropertyTwinPageTest extends TestCase
         $d = $this->twin();
         $this->assertSame(0, $d['twin']['available']);
         $this->assertNull($d['twin']['bedRange']);
+        $labels = array_column($d['twin']['stats'], 'label');
+        $this->assertSame($labels, array_unique($labels)); // never the same card twice
         $this->assertSame(3, $d['twin']['homes']);
     }
 

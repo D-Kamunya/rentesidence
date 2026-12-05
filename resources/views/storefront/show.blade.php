@@ -293,7 +293,7 @@
         @if($twin)
           <div class="sf-info">
             <span class="sf-info__ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg></span>
-            <span class="sf-info__txt"><span class="sf-info__k">{{ __('At a glance') }}</span><span class="sf-info__v">{{ trans_choice(':count home|:count homes', $twin['homes'], ['count' => $twin['homes']]) }}@if($twin['bedRange']) · {{ $twin['bedRange'] }}@endif</span></span>
+            <span class="sf-info__txt"><span class="sf-info__k">{{ __('At a glance') }}</span><span class="sf-info__v">{{ trans_choice(':count home|:count homes', $twin['homes'], ['count' => $twin['homes']]) }}@if($twin['bedRange']) · {{ __(':range open', ['range' => $twin['bedRange']]) }}@endif</span></span>
           </div>
         @elseif(!empty($propertyName))
           <div class="sf-info">
