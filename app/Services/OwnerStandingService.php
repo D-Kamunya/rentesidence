@@ -143,6 +143,50 @@ class OwnerStandingService
     }
 
     /**
+     * Captured demand → renewal nudge (locked 2026-12-04): the people who asked to hear about homes
+     * at this owner's properties (storefront "notify me" / House Watch captures) since $since —
+     * the moment the account paused. Counts distinct PEOPLE (by email, else phone), never rows, so a
+     * prospect who signs up twice counts once. Owner-scope captures (the all-properties page) count
+     * in the total but belong to no single property.
+     *
+     * @return array{total:int, properties:list<array{name:string, count:int}>}
+     */
+    public function capturedDemand(int $ownerId, Carbon $since, int $limit = 3): array
+    {
+        $none = ['total' => 0, 'properties' => []];
+        try {
+            if (! Schema::hasTable('vacancy_notify_requests')) {
+                return $none;
+            }
+            $propertyIds = \App\Models\Property::where('owner_user_id', $ownerId)->pluck('id')->all();
+            $person = 'COALESCE(LOWER(email), contact_number)';
+
+            $base = fn () => \Illuminate\Support\Facades\DB::table('vacancy_notify_requests')
+                ->where('created_at', '>=', $since)
+                ->where(fn ($q) => $q
+                    ->when($propertyIds, fn ($q) => $q->whereIn('scope_property_id', $propertyIds))
+                    ->orWhere(fn ($q) => $q->whereNull('scope_property_id')->where('scope_owner_user_id', $ownerId)));
+
+            $total = (int) $base()->selectRaw("COUNT(DISTINCT {$person}) as n")->value('n');
+            if ($total === 0) {
+                return $none;
+            }
+
+            $names = \App\Models\Property::whereIn('id', $propertyIds)->pluck('name', 'id');
+            $properties = $base()->whereNotNull('scope_property_id')
+                ->selectRaw("scope_property_id, COUNT(DISTINCT {$person}) as n")
+                ->groupBy('scope_property_id')->orderByDesc('n')->limit($limit)->get()
+                ->map(fn ($r) => ['name' => (string) ($names[$r->scope_property_id] ?? __('Your property')), 'count' => (int) $r->n])
+                ->values()->all();
+
+            return ['total' => $total, 'properties' => $properties];
+        } catch (\Throwable $e) {
+            report($e);
+            return $none; // a nudge never breaks the dashboard
+        }
+    }
+
+    /**
      * The honest "which plan is cheaper for you" guide on the paused screen. Reuses the Upgrade
      * Advisor's maths for Transaction (fee % of the active rent roll) and the plan catalogue for
      * Subscription (the cheapest active subscription plan whose unit cap fits).
