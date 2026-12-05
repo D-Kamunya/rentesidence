@@ -52,7 +52,7 @@
                 <div class="step"><span class="n">2</span><span>{{ __('Tap the link that appears.') }}</span></div>
                 <div class="step"><span class="n">3</span><span><b>{{ __('Browse the available homes and apply online') }}</b> — {{ __('no app to install.') }}</span></div>
             </div>
-            <p class="foot">{{ __('This code always shows the current vacancies. Post it once — it stays up to date.') }}</p>
+            <p class="foot">{{ __('The code never changes, the page does. Post it once and it stays up to date.') }}</p>
         </div>
     </div>
 </body>

@@ -119,6 +119,12 @@ Route::group(['prefix' => 'owner', 'as' => 'owner.', 'middleware' => ['auth', 'o
     // filled it, so hiding is how they keep their page honest.
     Route::post('vacancy-share/unit/{unit}/listing', [\App\Http\Controllers\Owner\VacancyShareController::class, 'unitListing'])
         ->whereNumber('unit')->name('vacancy.unit-listing');
+    // What the property's public page says (features, rules, who to contact). Open while paused:
+    // the page stays live then, so the owner must be able to keep it right and hide their number.
+    Route::get('vacancy-page/{property}', [\App\Http\Controllers\Owner\VacancyShareController::class, 'pageEdit'])
+        ->whereNumber('property')->name('vacancy.page.edit');
+    Route::post('vacancy-page/{property}', [\App\Http\Controllers\Owner\VacancyShareController::class, 'pageUpdate'])
+        ->whereNumber('property')->name('vacancy.page.update');
 
     Route::group(['prefix' => 'property', 'as' => 'property.'], function () {
         // Vacancy PHOTO MANAGER — mobile-first building + per-unit photo surface (the "Add photos" nudge target).

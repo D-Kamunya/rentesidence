@@ -1,6 +1,6 @@
 @extends('owner.layouts.app')
 
-@php $pageTitle = __('Share Vacancies'); @endphp
+@php $pageTitle = __('Property pages & QR'); @endphp
 
 @section('content')
 <div class="main-content">
@@ -71,6 +71,8 @@
         .vsh-pill--none{background:#F1F0EC;color:#6B7280}
         .vsh-pill--warn{background:#FDF1DD;color:#9A5B00;margin-left:6px}
         .vsh-prop__links{display:flex;gap:8px;margin-top:16px}
+        .vsh-scans{font-size:12.5px;color:#6B7280;margin:-2px 0 8px}
+        .vsh-pagelink{display:inline-block;margin-top:10px;font-size:13px;font-weight:700;color:var(--cs-blue)}
         .vsh-units{margin-top:12px;border-top:1px solid var(--line);padding-top:10px;font-size:13px}
         .vsh-units summary{cursor:pointer;font-weight:700;color:var(--cs-blue)}
         .vsh-units__help{color:#6b7280;margin:6px 0 8px;font-size:12.5px;line-height:1.45}
@@ -94,7 +96,7 @@
       </style>
 
       <p class="vsh-intro">
-        {{ __('Every vacant unit you have is already a live, shareable web page — no setup, no teardown. Post the QR on the premises or share the link when someone asks “what do you have available?”. It always shows your current vacancies, and when you have none it quietly collects interested tenants for you.') }}
+        {{ __('Each property has its own live page: its name and photo, what\'s available now, what\'s nearby and how to apply. Post its QR on the premises, or share the link when someone asks “what do you have available?”. The code never changes, the page does, and when nothing is free it collects interested tenants for you.') }}
       </p>
 
       @php $vshPaused = app(\App\Services\OwnerStandingService::class)->isPaused((int) auth()->id()); @endphp
@@ -116,13 +118,8 @@
           <div class="vsh-qr">{!! $ownerQr !!}</div>
           <div class="vsh-owner__body">
             <p class="eyebrow">{{ __('Your vacancies — all properties') }}</p>
-            @if ($vshPaused)
-              <h4>{{ $totalVacant }} {{ trans_choice('vacant unit|vacant units', $totalVacant) }} {{ __('— on hold while paused') }}</h4>
-              <p>{{ __('This link still works: visitors see you\'re not taking applications online right now and can leave their number to hear when homes open up.') }}</p>
-            @else
               <h4>{{ $totalVacant }} {{ trans_choice('vacant unit|vacant units', $totalVacant) }} {{ __('live right now') }}</h4>
               <p>{{ __('This one link covers every property you manage. Share it anywhere — WhatsApp, your bio, a flyer — and tenants can browse and apply themselves.') }}</p>
-            @endif
             <div class="vsh-linkrow">
               <span class="vsh-link" id="ownerLink">{{ $ownerUrl }}</span>
               <button type="button" class="vsh-btn vsh-btn--light" onclick="vshCopy('{{ $ownerUrl }}')">
@@ -173,6 +170,7 @@
                   <div class="vsh-qr">{!! $card->qr !!}</div>
                   <div class="vsh-prop__body">
                     <h5>{{ $card->property->name }}</h5>
+                    <div class="vsh-scans">{{ $card->scans > 0 ? trans_choice('QR scanned :count time this month|QR scanned :count times this month', $card->scans, ['count' => $card->scans]) : __('No QR scans yet this month') }}</div>
                     @if($card->vacant_count > 0)
                       <span class="vsh-pill vsh-pill--live">● {{ $card->vacant_count }} {{ trans_choice('vacancy|vacancies', $card->vacant_count) }}</span>
                     @else
@@ -199,6 +197,7 @@
                     <i class="ri-printer-line"></i> {{ __('Poster') }}
                   </a>
                 </div>
+                <a class="vsh-pagelink" href="{{ route('owner.vacancy.page.edit', $card->property->id) }}">✎ {{ __('Edit what your page says') }}</a>
 
                 {{-- Keep the page honest: a unit filled offline (or under repair) can be hidden from every
                      listing. Self-expiring, so a forgotten hide never takes a home off for good. --}}

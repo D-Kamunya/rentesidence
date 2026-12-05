@@ -81,7 +81,7 @@
                         </li>
                         <li class="{{ @$subNavVacancyShareMMActiveClass }}">
                             <a href="{{ route('owner.vacancy.share') }}"
-                                class="{{ @$subNavVacancyShareActiveClass }}">{{ __('Share Vacancies') }}</a>
+                                class="{{ @$subNavVacancyShareActiveClass }}">{{ __('Property pages & QR') }}</a>
                         </li>
                         <li class="{{ @$subNavPropertyPhotosMMActiveClass }}">
                             <a href="{{ route('owner.property.photos-overview') }}"

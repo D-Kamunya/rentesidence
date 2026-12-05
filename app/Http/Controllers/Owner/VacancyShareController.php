@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Owner;
 use App\Http\Controllers\Controller;
 use App\Models\Property;
 use App\Models\PropertyUnit;
+use App\Services\PropertyPageService;
 use App\Services\PropertyService;
 use SimpleSoftwareIO\QrCode\Facades\QrCode;
 
@@ -40,7 +41,10 @@ class VacancyShareController extends Controller
             ->where('listing_hidden_until', '>', now())
             ->orderBy('id')->get()->groupBy('property_id');
 
-        $cards = $properties->map(function (Property $property) use ($vacantByProperty, $hiddenByProperty) {
+        $page = app(PropertyPageService::class);
+        $scans = $page->scansThisMonth($properties->pluck('id')->all());
+
+        $cards = $properties->map(function (Property $property) use ($vacantByProperty, $hiddenByProperty, $page, $scans) {
             $vacant        = $vacantByProperty->get($property->id) ?? collect();
             // Vacant units the owner hid ("taken") — still vacant in the books, off every listing.
             $hidden        = $hiddenByProperty->get($property->id) ?? collect();
@@ -60,7 +64,10 @@ class VacancyShareController extends Controller
                 'missing_photos'      => $missingPhotos->count(),
                 'has_building_photo'  => $hasBuilding,
                 'url'                 => $url,
-                'qr'                  => $this->qr($url),
+                // The QR (like the poster) carries the short code, so its scans are counted; Copy and
+                // Preview keep the direct link.
+                'qr'                  => $this->qr($page->shortUrl($property)),
+                'scans'               => $scans[$property->id] ?? 0,
             ];
         });
 
@@ -90,9 +97,9 @@ class VacancyShareController extends Controller
 
         if ($propertyId) {
             $property = Property::where('owner_user_id', $owner->id)->findOrFail($propertyId);
-            $url      = route('storefront.property', $property->id);
+            $url      = app(PropertyPageService::class)->shortUrl($property);
             $title    = $property->name;
-            $subtitle = __('Scan to see the available units');
+            $subtitle = __('Scan to see :property: homes available and how to apply', ['property' => $property->name]);
         } else {
             $token = $owner->ensureStorefrontToken();
             abort_if($token === null, 404);
@@ -138,6 +145,37 @@ class VacancyShareController extends Controller
         return redirect()->route('owner.vacancy.share')->with('success', $hide
             ? __(':unit is hidden from your listings until :date. Show it again any time.', ['unit' => $row->unit_name, 'date' => now()->addDays(PropertyUnit::LISTING_HIDE_DAYS)->format('j M')])
             : __(':unit is back on your listings.', ['unit' => $row->unit_name]));
+    }
+
+    /** The owner's editor for what their property's public page says. */
+    public function pageEdit(int $property, PropertyPageService $page)
+    {
+        $row = Property::where('owner_user_id', auth()->id())->findOrFail($property);
+
+        return view('owner.storefront.page-edit', [
+            'property'  => $row,
+            'options'   => $page->featureOptions(),
+            'selected'  => (array) json_decode((string) $row->features, true),
+            'caretaker' => $page->caretaker($row),
+            'ownerPhone' => trim((string) auth()->user()->contact_number),
+            'url'       => route('storefront.property', $row->id),
+        ]);
+    }
+
+    public function pageUpdate(\Illuminate\Http\Request $request, int $property, PropertyPageService $page)
+    {
+        $row = Property::where('owner_user_id', auth()->id())->findOrFail($property);
+        $data = $request->validate([
+            'description'    => 'nullable|string|max:1500',
+            'features'       => 'nullable|array',
+            'features.*'     => 'string|in:' . implode(',', array_keys($page->featureOptions())),
+            'features_other' => 'nullable|string|max:300',
+            'house_rules'    => 'nullable|string|max:2000',
+            'public_contact' => 'required|in:' . implode(',', PropertyPageService::CONTACTS),
+        ]);
+        $page->save($row, $data);
+
+        return redirect()->route('owner.vacancy.page.edit', $row->id)->with('success', __('Your property page is updated.'));
     }
 
     private function qr(string $url): string

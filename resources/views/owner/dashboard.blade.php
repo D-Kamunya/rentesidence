@@ -543,7 +543,7 @@
                                     <a href="{{ route('owner.invoice.index') }}" class="qa__tile dh-btn"><i class="ri-file-list-3-line"></i>{{ __('Generate invoices') }}</a>
                                     <a href="{{ route('owner.ticket.index') }}" class="qa__tile dh-btn"><i class="ri-tools-line"></i>{{ __('Maintenance') }}</a>
                                     <a href="{{ route('owner.tenant.create') }}" class="qa__tile dh-btn"><i class="ri-user-add-line"></i>{{ __('Add tenant') }}</a>
-                                    <a href="{{ route('owner.vacancy.share') }}" class="qa__tile dh-btn"><i class="ri-qr-code-line"></i>{{ __('Share vacancies') }}</a>
+                                    <a href="{{ route('owner.vacancy.share') }}" class="qa__tile dh-btn"><i class="ri-qr-code-line"></i>{{ __('Property pages') }}</a>
                                     <a href="{{ route('owner.noticeboard.index') }}" class="qa__tile dh-btn"><i class="ri-pushpin-line"></i>{{ __('Notice board') }}</a>
                                     @if ($hasReachedLimit)
                                         <a href="{{ route('owner.subscription.index', ['current_plan' => 'no']) }}" class="qa__tile qa__tile--up dh-btn" title="{{ __('You\'ve used all :total units. Upgrade to add more.', ['total' => $totalUnits]) }}"><i class="ri-flashlight-line"></i>{{ __('Upgrade to add') }}</a>

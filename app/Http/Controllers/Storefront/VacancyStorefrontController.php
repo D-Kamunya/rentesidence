@@ -71,6 +71,27 @@ class VacancyStorefrontController extends Controller
         ]);
     }
 
+    /**
+     * The printed QR's address (/p/{code}): count the scan, send them to the property page. One level
+     * of indirection on purpose, so a plate on a wall can be re-pointed without reprinting. The owner
+     * opening their own code, and obvious bots, aren't counted.
+     */
+    public function short(Request $request, string $code, \App\Services\PropertyPageService $page)
+    {
+        abort_unless(Schema::hasColumn('properties', 'public_code'), 404);
+        $property = Property::where('public_code', strtoupper($code))->first();
+        abort_if(! $property, 404);
+
+        $isOwner = auth()->check() && (int) auth()->id() === (int) $property->owner_user_id;
+        $isBot = (bool) preg_match('/bot|crawl|spider|preview|facebookexternalhit/i', (string) $request->userAgent());
+        if (! $isOwner && ! $isBot) {
+            $page->recordScan((int) $property->id);
+        }
+
+        // 302: never cached as permanent, so re-pointing takes effect at once.
+        return redirect()->route('storefront.property', $property->id, 302);
+    }
+
     /** Property-scope: one building. Does NOT 404 on no vacancies — the QR must stay live. */
     public function property($propertyId)
     {
@@ -96,8 +117,10 @@ class VacancyStorefrontController extends Controller
             'ownerName'      => $owner ? $this->ownerName($owner) : __('the owner'),
             'propertyName'   => $property->name,
             'location'       => $location,
-            'headline'       => __('Vacant units available for rent'),
-            'subheadline'    => __('Browse the available units, see the details and apply in minutes.'),
+            // The property's digital twin: the building is the headline, vacancies are one section.
+            'headline'       => $property->name,
+            'subheadline'    => __('See what\'s available, what\'s around and how to apply.'),
+            'twin'           => $this->twin($property, $units),
             'groups'         => $groups,
             'totalUnits'     => $units->count(),
             'notifyScope'    => [
@@ -169,6 +192,53 @@ class VacancyStorefrontController extends Controller
         return redirect($back)
             ->with('storefront_notified', true)
             ->with('notify_email', $validated['email'] ?? null);
+    }
+
+    /**
+     * Public facts for the property's twin page (twin-page spec, 2026-12-05). PUBLIC-SAFE ONLY:
+     * occupancy is an aggregate, rents/bedrooms come from AVAILABLE units alone, and nothing says who
+     * lives where or who has paid. Shown on every plan and standing — the page never goes dark.
+     */
+    private function twin(Property $property, $units): array
+    {
+        $thumb = trim($property->thumbnail_image ?? '');
+        $detail = $property->propertyDetail;
+
+        $beds = $units->pluck('bedroom')->map(fn ($b) => (int) $b)->filter(fn ($b) => $b > 0);
+        $bedRange = null;
+        if ($beds->isNotEmpty()) {
+            $bedRange = $beds->min() === $beds->max()
+                ? trans_choice(':count bedroom|:count bedrooms', $beds->min(), ['count' => $beds->min()])
+                : __(':min–:max bedrooms', ['min' => $beds->min(), 'max' => $beds->max()]);
+        }
+
+        $address = trim((string) optional($detail)->address);
+        $directions = null;
+        if ($address !== '') {
+            $query = implode(', ', array_filter([$property->name, $address, optional($detail)->city_id]));
+            $directions = 'https://www.google.com/maps/search/?api=1&query=' . rawurlencode($query);
+        } elseif (preg_match('#^https?://#i', (string) optional($detail)->map_link)) {
+            $directions = $detail->map_link;
+        }
+
+        $nearby = Schema::hasTable('information')
+            ? \App\Models\Information::where('property_id', $property->id)->orderBy('id')->limit(30)
+                ->get(['name', 'distance', 'additional_information', 'contact_number'])
+            : collect();
+
+        return [
+            'photo'      => ($thumb !== '' && ! str_contains($thumb, 'no-image')) ? $thumb : null,
+            'homes'      => \App\Models\PropertyUnit::where('property_id', $property->id)->count(),
+            'available'  => $units->count(),
+            'bedRange'   => $bedRange,
+            'about'      => trim((string) $property->description) ?: null,
+            'address'    => $address ?: null,
+            'directions' => $directions,
+            'nearby'     => $nearby,
+            'features'   => app(\App\Services\PropertyPageService::class)->features($property),
+            'rules'      => app(\App\Services\PropertyPageService::class)->rules($property),
+            'contact'    => app(\App\Services\PropertyPageService::class)->contact($property),
+        ];
     }
 
     private function ownerName(User $owner): string
