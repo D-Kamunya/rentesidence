@@ -107,7 +107,10 @@
                         <div class="subscription-banner__content">
                             <div class="subscription-banner__message">
                                 @if($state === 'none')
-                                    @if($freeTerms && $freeTerms['over'])
+                                    @if(($subscriptionState['standing']['state'] ?? null) === 'paused')
+                                        <span class="subscription-banner__title">{{ __('Account paused') }}</span>
+                                        <span class="subscription-banner__subtitle">{{ __('You have :u units; Free covers :c. New invoices and bookings are on hold. Your homes stay listed. Choose a plan or switch to Transaction to carry on.', ['u' => $freeTerms['units'] ?? ownerUnitCount(auth()->id()), 'c' => $freeTerms['cap'] ?? freeTierUnitCap()]) }}</span>
+                                    @elseif($freeTerms && $freeTerms['over'])
                                         <span class="subscription-banner__title">{{ __('Over the Free plan’s limit') }}</span>
                                         <span class="subscription-banner__subtitle">{{ __('You have :u units; Free covers :c. Choose a plan to keep adding units.', ['u' => $freeTerms['units'], 'c' => $freeTerms['cap']]) }}</span>
                                     @else

@@ -153,7 +153,7 @@ class SubscriptionService
             'plan_state' => $plan['state'],
             'free_terms' => in_array($plan['state'], ['expired', 'none'], true) ? $this->freeTerms($userId) : null,
             // Over-cap lapse: active | grace (days_left, grace_ends_at) | paused — OwnerStandingService.
-            'standing'   => $plan['state'] === 'expired' ? app(OwnerStandingService::class)->standing((int) $userId) : null,
+            'standing'   => in_array($plan['state'], ['expired', 'none'], true) ? app(OwnerStandingService::class)->standing((int) $userId) : null,
             'infra'      => $infra,
             // readonly signal — cadence-aware, so it can be true even when the banner
             // reads 'expired' (a lapsed monthly owner with unpaid bundled infra).
