@@ -37,6 +37,27 @@
             <p style="font-size:14px;color:#6b2a2a;margin:0 0 10px;">
                 {{ __('Your plan wasn\'t renewed, so new invoices, bookings, listings and marketplace orders are on hold. Your data is safe and viewable; tenants can still pay invoices already issued; tickets, notices, utility tokens and withdrawals keep working. Nothing is back-billed for paused months.') }}
             </p>
+            @php
+                $csDemand = app(\App\Services\OwnerStandingService::class)
+                    ->capturedDemand((int) auth()->id(), $csStanding['grace_ends_at'] ?? now());
+            @endphp
+            @if ($csDemand['total'] > 0)
+                <div class="cs-standing-demand" style="background:#fff;border:1px solid #F2C6C6;border-left:4px solid #A32D2D;border-radius:10px;padding:14px 16px;margin:0 0 12px;font-size:13.5px;color:#374151;">
+                    <div style="font-weight:600;font-size:14.5px;color:#1f2937;margin-bottom:4px;">
+                        {{ trans_choice('{1} 1 person asked about homes at your properties while you were paused|[2,*] :count people asked about homes at your properties while you were paused', $csDemand['total'], ['count' => $csDemand['total']]) }}
+                    </div>
+                    @if (count($csDemand['properties']))
+                        <div style="margin-bottom:4px;">
+                            @foreach ($csDemand['properties'] as $p)
+                                <span style="white-space:nowrap;">{{ $p['name'] }} <strong>({{ $p['count'] }})</strong></span>@if (! $loop->last) · @endif
+                            @endforeach
+                        </div>
+                    @endif
+                    <div style="color:#6b7280;">
+                        {{ __('They found your listings (QR poster or shared link) and left their details, but couldn\'t apply because your listings are on hold. Renew to put your homes back on show; anyone who left an email is alerted when you have a home available.') }}
+                    </div>
+                </div>
+            @endif
             @if ($csGuide)
                 <div style="background:#fff;border:1px solid #eee;border-radius:10px;padding:14px 16px;margin:0 0 14px;font-size:13.5px;color:#374151;">
                     <div style="font-weight:600;margin-bottom:6px;">{{ __('Which plan costs you less?') }}</div>
