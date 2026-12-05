@@ -137,7 +137,7 @@
         <div class="csab__wrap">
             <div class="csab__cta">
                 <h2>{{ __('See the modern way on your own units') }}</h2>
-                <p>{{ __('Join the Kenyan landlords collecting rent the simple way with Centresidence. Free for your first 30 units — no card, start with one building.') }}</p>
+                <p><strong>{{ __('Earn more. Worth more.') }}</strong> {{ __('Join the Kenyan landlords collecting rent the simple way with Centresidence. Free for your first 30 units — no card, start with one building.') }}</p>
                 <a href="{{ $startUrl }}" class="csab__btn csab__btn--primary">{{ __('Get started free') }}</a>
             </div>
         </div>

@@ -12,7 +12,7 @@
                             <h1 class="cs-title">{{ $pageTitle }}</h1>
                             <ol class="cs-crumb"><li><a href="{{ route('owner.dashboard') }}">{{ __('Dashboard') }}</a></li><li>›</li><li>{{ $pageTitle }}</li></ol>
                         </div>
-                        <button type="button" class="cs-btn cs-btn--primary" id="add" data-paused-lock
+                        <button type="button" class="cs-btn cs-btn--primary" id="add"
                             title="{{ __('Add New Information') }}">
                             <i class="ri-add-line"></i> {{ __('Add New Information') }}
                         </button>

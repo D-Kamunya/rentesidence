@@ -54,6 +54,10 @@ class EnforceOwnerStanding
         'owner.products.destroy',
         // keeping the public page honest: hide a unit that was filled offline (can't add the tenant while paused)
         'owner.vacancy.unit-listing', 'owner.vacancy.page.update',
+        // the public page stays live while paused, so the owner may keep enriching it: photos (building
+        // + units, room tags, captions) and nearby places. More applications → more reason to renew.
+        'owner.property.unit-image.store', 'owner.property.unit-image.category', 'owner.property.unit-image.caption',
+        'owner.property.thumbnailImage.update', 'owner.information.store',
     ];
 
     public function handle(Request $request, Closure $next)

@@ -291,7 +291,7 @@
     <section class="final">
         <div class="wrap">
             <h2>{{ __('Stop chasing rent. Start this evening.') }}</h2>
-            <p>{{ __('Your first 30 units are free. Set it up once, and let the rent come to you.') }}</p>
+            <p><strong>{{ __('Earn more. Worth more.') }}</strong> {{ __('Your first 30 units are free. Set it up once, and let the rent come to you.') }}</p>
             <div class="cta-row" style="justify-content:center">
                 <a href="{{ $startUrl }}" class="btn btn--primary">{{ __('Start free') }} →</a>
                 <a href="{{ $signInUrl }}" class="btn btn--ghost">{{ __('I already have an account') }}</a>
