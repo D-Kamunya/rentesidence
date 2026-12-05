@@ -197,6 +197,7 @@
                     <i class="ri-printer-line"></i> {{ __('Poster') }}
                   </a>
                 </div>
+                @include('owner.partials.page-strength', ['s' => $card->strength])
                 <a class="vsh-pagelink" href="{{ route('owner.vacancy.page.edit', $card->property->id) }}">✎ {{ __('Edit what your page says') }}</a>
 
                 {{-- Keep the page honest: a unit filled offline (or under repair) can be hidden from every

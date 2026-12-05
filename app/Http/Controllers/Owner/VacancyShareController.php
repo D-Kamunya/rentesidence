@@ -43,8 +43,9 @@ class VacancyShareController extends Controller
 
         $page = app(PropertyPageService::class);
         $scans = $page->scansThisMonth($properties->pluck('id')->all());
+        $strength = $page->strength($properties);
 
-        $cards = $properties->map(function (Property $property) use ($vacantByProperty, $hiddenByProperty, $page, $scans) {
+        $cards = $properties->map(function (Property $property) use ($vacantByProperty, $hiddenByProperty, $page, $scans, $strength) {
             $vacant        = $vacantByProperty->get($property->id) ?? collect();
             // Vacant units the owner hid ("taken") — still vacant in the books, off every listing.
             $hidden        = $hiddenByProperty->get($property->id) ?? collect();
@@ -68,6 +69,7 @@ class VacancyShareController extends Controller
                 // Preview keep the direct link.
                 'qr'                  => $this->qr($page->shortUrl($property)),
                 'scans'               => $scans[$property->id] ?? 0,
+                'strength'            => $strength[$property->id],
             ];
         });
 
@@ -112,7 +114,16 @@ class VacancyShareController extends Controller
 
         $qr = QrCode::format('svg')->size(520)->margin(0)->errorCorrection('M')->generate($url);
 
+        // Before it goes on a wall: say what the page behind the code still needs (never blocks printing).
+        $page = app(PropertyPageService::class);
+        $thin = $property
+            ? collect([$page->strength([$property])[$property->id]])->reject(fn ($s) => $s['strong'])->first()
+            : null;
+        $thinCount = $property ? 0 : $page->thinPages((int) $owner->id)->count();
+
         return view('owner.storefront.poster', [
+            'thin'      => $thin,
+            'thinCount' => $thinCount,
             'qrSvg'    => $qr,
             'url'      => $url,
             'title'    => $title,

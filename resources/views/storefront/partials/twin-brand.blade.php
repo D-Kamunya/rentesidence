@@ -3,12 +3,12 @@
 @php $twApp = getOption('app_name') ?: 'Centresidence'; @endphp
 <section class="tw-brand" style="background-image:url('{{ asset('assets/images/storefront-cover.jpg') }}')">
   <div class="tw-brand__inner">
-    <div class="tw-brand__lockup">
-      <img src="{{ asset('assets/images/cs-icon.png') }}" alt="" onerror="this.style.display='none'">
-      <span><b>{{ $twApp }}</b><small>{{ __('Real Estate. Simplified. Connected.') }}</small></span>
-    </div>
     <span class="tw-eyebrow">{{ __('The real-estate fintech behind this page') }}</span>
-    <h2>{{ __('Property, running on financial rails.') }}</h2>
+    <div class="tw-brand__title">
+      <img src="{{ asset('assets/images/cs-icon.png') }}" alt="" onerror="this.style.display='none'">
+      <h2>{{ __('Powered by :app', ['app' => $twApp]) }}</h2>
+    </div>
+    <p class="tw-brand__lead">{{ __('Property, running on financial rails.') }}</p>
     <p>{{ __('Rent that moves by M-Pesa and is recorded to the shilling. Payment history that builds trust. Financing that helps buildings upgrade.') }}</p>
     <ul class="tw-brand__pillars">
       <li>@include('storefront.partials.twin-icon', ['k' => 'pay']){{ __('Payments & receipts') }}</li>

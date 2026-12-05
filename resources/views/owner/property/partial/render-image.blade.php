@@ -421,7 +421,7 @@
                 </svg>
                 {{ __('Back') }}
             </button>
-            <a href="{{ route('owner.property.allProperty') }}" class="action-button theme-btn flex-1 text-center">
+            <a href="{{ route('owner.property.allProperty', isset($property) ? ['added' => $property->id] : []) }}" class="action-button theme-btn flex-1 text-center">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:4px;">
                     <path d="M22 11.08V12a10 10 0 11-5.93-9.14"/>
                     <polyline points="22 4 12 14.01 9 11.01"/>
