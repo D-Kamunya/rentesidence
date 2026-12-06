@@ -240,8 +240,8 @@ class TicketService
     {
         DB::beginTransaction();
         try {
-            $ownerUserId = auth()->user()->role == USER_ROLE_OWNER ? auth()->id() : auth()->user()->owner_user_id;
-            $ticket = Ticket::where('owner_user_id', $ownerUserId)->findOrFail($request->ticket_id);
+            // SECURITY: tenant → own unit's tickets; maintainer → assigned properties (was the whole landlord account).
+            $ticket = \App\Support\OwnerScope::forRole(Ticket::query(), 'owner_user_id', 'property_id', 'unit_id')->findOrFail($request->ticket_id);
 
             if (in_array($ticket->status, [TICKET_STATUS_CLOSE, TICKET_STATUS_RESOLVED])) {
                 $ticket->status = TICKET_STATUS_REOPEN;
@@ -281,8 +281,7 @@ class TicketService
     {
         DB::beginTransaction();
         try {
-            $ownerUserId = auth()->user()->role == USER_ROLE_OWNER ? auth()->id() : auth()->user()->owner_user_id;
-            $ticket = Ticket::where('owner_user_id', $ownerUserId)->findOrFail($request->id);
+            $ticket = \App\Support\OwnerScope::forRole(Ticket::query(), 'owner_user_id', 'property_id', 'unit_id')->findOrFail($request->id);
             $ticket->status = $request->status;
             $ticket->save();
             DB::commit();
@@ -299,7 +298,7 @@ class TicketService
     public function delete($id)
     {
         try {
-            $ticket = Ticket::where('owner_user_id', auth()->user()->owner_user_id)->findOrFail($id);
+            $ticket = \App\Support\OwnerScope::forRole(Ticket::query(), 'owner_user_id', 'property_id', 'unit_id')->findOrFail($id);
             $ticket->delete();
             return redirect()->back()->with('success', __(DELETED_SUCCESSFULLY));
         } catch (Exception $e) {
@@ -310,7 +309,7 @@ class TicketService
     public function deleteById($id)
     {
         try {
-            $ticket = Ticket::where('owner_user_id', auth()->user()->owner_user_id)->findOrFail($id);
+            $ticket = \App\Support\OwnerScope::forRole(Ticket::query(), 'owner_user_id', 'property_id', 'unit_id')->findOrFail($id);
             $ticket->delete();
             return $this->success([], __(DELETED_SUCCESSFULLY));
         } catch (Exception $e) {

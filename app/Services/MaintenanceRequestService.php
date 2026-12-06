@@ -105,8 +105,8 @@ class MaintenanceRequestService
         } else {
             $userId = auth()->user()->owner_user_id;
         }
-        $maintenance = MaintenanceRequest::query()
-            ->where('owner_user_id', $userId)
+        // SECURITY: tenant → own unit's requests; maintainer → assigned properties.
+        $maintenance = \App\Support\OwnerScope::forRole(MaintenanceRequest::query(), 'owner_user_id', 'property_id', 'unit_id')
             ->findOrFail($id);
         return $maintenance?->makeHidden(['created_at', 'updated_at', 'deleted_at']);
     }
@@ -226,8 +226,7 @@ class MaintenanceRequestService
     {
         DB::beginTransaction();
         try {
-            $ownerUserId = auth()->user()->role == USER_ROLE_OWNER ? auth()->id() : auth()->user()->owner_user_id;
-            $maintenance = MaintenanceRequest::where('owner_user_id', $ownerUserId)->findOrFail($request->id);
+            $maintenance = \App\Support\OwnerScope::forRole(MaintenanceRequest::query(), 'owner_user_id', 'property_id', 'unit_id')->findOrFail($request->id);
             $maintenance->status = in_array($request->status, [MAINTENANCE_REQUEST_STATUS_COMPLETE, MAINTENANCE_REQUEST_STATUS_INPROGRESS, MAINTENANCE_REQUEST_STATUS_PENDING]) ? $request->status : MAINTENANCE_REQUEST_STATUS_PENDING;
             $maintenance->amount = $request->amount;
             $maintenance->save();

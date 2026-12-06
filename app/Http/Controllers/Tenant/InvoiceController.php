@@ -126,7 +126,8 @@ class InvoiceController extends Controller
 
     public function details($id)
     {
-        $data['invoice'] = $this->invoiceService->getById($id);
+        // SECURITY: the tenant's OWN invoice (getById only checked the landlord → other tenants' invoices).
+        $data['invoice'] = $this->invoiceService->getByIdCheckTenantAuthId($id);
         $data['items'] = $this->invoiceService->getItemsByInvoiceId($id);
         $data['owner'] = $this->invoiceService->ownerInfo(auth()->user()->owner_user_id);
         $data['tenant'] = $this->tenantService->getDetailsById($data['invoice']->tenant_id);
