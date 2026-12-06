@@ -111,7 +111,7 @@ class InformationService
 
     public function getById($id)
     {
-        return Information::findOrFail($id);
+        return Information::where('owner_user_id', \App\Support\OwnerScope::ownerId())->findOrFail($id);
     }
 
     public function getInfo($id)
@@ -119,6 +119,12 @@ class InformationService
         $information = Information::query()
             ->join('properties', 'information.property_id', '=', 'properties.id')
             ->select('properties.name as property_name', 'information.*')
+            // SECURITY: owner → own records; tenant → their own property; maintainer → assigned properties.
+            ->where('information.owner_user_id', \App\Support\OwnerScope::ownerId())
+            ->when((int) auth()->user()->role === USER_ROLE_TENANT,
+                fn ($q) => $q->where('information.property_id', auth()->user()->tenant?->property_id ?? 0))
+            ->when((int) auth()->user()->role === USER_ROLE_MAINTAINER,
+                fn ($q) => $q->whereIn('information.property_id', auth()->user()->maintainer?->properties?->pluck('id')->all() ?? []))
             ->findOrFail($id);
         return $information?->makeHidden(['created_at', 'updated_at', 'deleted_at', 'owner_user_id']);
     }

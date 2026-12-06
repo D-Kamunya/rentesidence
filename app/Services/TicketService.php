@@ -191,7 +191,8 @@ class TicketService
         try {
             $id = $request->get('id', '');
             if ($id != '') {
-                $ticket = Ticket::findOrFail($request->id);
+                // SECURITY: only the author can edit their ticket.
+                $ticket = Ticket::where('user_id', auth()->id())->findOrFail($request->id);
             } else {
                 $ticket = new Ticket();
             }

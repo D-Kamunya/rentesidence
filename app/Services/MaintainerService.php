@@ -126,11 +126,13 @@ class MaintainerService
             $maintainer->user_id = $user->id;
             if (isset($request->property_id) && count($request->property_id) > 0) {
                 Property::where('maintainer_id', $maintainer->user_id)
+                    ->where('owner_user_id', auth()->id())
                     ->update(['maintainer_id' =>  null]);
-                foreach ($request->property_id as $propertyId) {
-                    Property::where('id', $propertyId)
-                        ->update(['maintainer_id' =>  $maintainer->user_id]);
-                }
+                // SECURITY: only this owner's properties can be handed to their maintainer (a posted
+                // id used to give the maintainer login access to ANOTHER owner's property).
+                Property::where('owner_user_id', auth()->id())
+                    ->whereIn('id', array_filter((array) $request->property_id, 'is_numeric'))
+                    ->update(['maintainer_id' =>  $maintainer->user_id]);
             }
             $maintainer->owner_user_id = auth()->id();
             $maintainer->save();
@@ -190,7 +192,7 @@ class MaintainerService
 
     public function getById($id)
     {
-        return Maintainer::findOrFail($id);
+        return Maintainer::where('owner_user_id', auth()->id())->findOrFail($id);
     }
 
     public function getInfo($id)

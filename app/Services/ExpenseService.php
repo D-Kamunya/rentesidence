@@ -71,6 +71,11 @@ class ExpenseService
     {
         DB::beginTransaction();
         try {
+            // SECURITY: an expense can only point at this owner's property/unit and expense type.
+            \App\Support\OwnerScope::assertPlacement($request->property_id, $request->property_unit_id, (int) auth()->id());
+            if ($request->expense_type_id && ! \App\Models\ExpenseType::where('owner_user_id', auth()->id())->whereKey($request->expense_type_id)->exists()) {
+                throw new Exception(__('Expense type not found'));
+            }
             $id = $request->get('id', '');
             if ($id != '') {
                 $expense = Expense::where('owner_user_id', auth()->id())->findOrFail($request->id);

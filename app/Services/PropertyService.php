@@ -330,7 +330,19 @@ class PropertyService
         return Property::where('owner_user_id', auth()->id())->findOrFail($id);
     }
 
+    /** The logged-in owner's property, with its detail columns (owner pages). */
     public function getDetailsById($id)
+    {
+        return $this->detailsQuery($id, (int) auth()->id());
+    }
+
+    /** Any property's details, for PUBLIC pages that already decided the property may be shown. */
+    public function getPublicDetailsById($id)
+    {
+        return $this->detailsQuery($id, null);
+    }
+
+    private function detailsQuery($id, ?int $ownerUserId)
     {
         $data = Property::query()
             ->leftJoin('property_details', 'properties.id', '=', 'property_details.property_id')
@@ -354,6 +366,7 @@ class PropertyService
             users.last_name,
             owners.first_name as owner_first_name,
             owners.last_name as owner_last_name')
+            ->when($ownerUserId !== null, fn ($q) => $q->where('properties.owner_user_id', $ownerUserId))
             ->groupBy('properties.id')
             ->findOrFail($id);
         return $data?->makeHidden(['updated_at', 'created_at', 'deleted_at']);
@@ -587,8 +600,10 @@ class PropertyService
                 throw new \Exception(__('Please provide unit data before proceeding.'));
             }
 
+            // SECURITY: an existing unit must be one of this property's own units (a posted id
+            // used to load ANY owner's unit and move it into this property).
             $property_unit = isset($request->unit_id)
-                ? PropertyUnit::find((int) $request->unit_id)
+                ? PropertyUnit::where('property_id', $property->id)->find((int) $request->unit_id)
                 : new PropertyUnit();
 
             if (!$property_unit && isset($request->unit_id)) {
@@ -696,7 +711,8 @@ class PropertyService
 
             for ($i = 0; $i < count($unitsData['unit_name']); $i++) {
                 $unitId = $unitsData['id'][$i] ?? null;
-                $property_unit = $unitId ? PropertyUnit::find($unitId) : new PropertyUnit();
+                // SECURITY: only this property's own units can be edited from its form.
+                $property_unit = $unitId ? PropertyUnit::where('property_id', $property->id)->find($unitId) : new PropertyUnit();
 
                 if (!$property_unit && $unitId) {
                     throw new \Exception(__('Selected Unit not found'));
@@ -790,7 +806,8 @@ class PropertyService
             $property = Property::where('owner_user_id', auth()->id())->findOrFail($request->property_id);
 
             for ($i = 0; $i < count($request->propertyUnit['id']); $i++) {
-                $property_unit = PropertyUnit::find($request->propertyUnit['id'][$i]);
+                // SECURITY: rent terms can only be set on this property's own units.
+                $property_unit = PropertyUnit::where('property_id', $property->id)->findOrFail($request->propertyUnit['id'][$i]);
                 $property_unit->general_rent = $request->propertyUnit['general_rent'][$i] ?? 0;
                 $property_unit->security_deposit_type = $request->propertyUnit['security_deposit_type'][$i] ?? 0;
                 $property_unit->security_deposit = $request->propertyUnit['security_deposit'][$i] ?? 0;
@@ -1083,7 +1100,9 @@ class PropertyService
                 'file_managers.file_name',
                 'file_managers.folder_name'
             )
-            ->where('property_units.property_id', $id);
+            ->where('property_units.property_id', $id)
+            // SECURITY: only the caller's own property (its tenants' names/emails are in this payload).
+            ->whereIn('property_units.property_id', Property::where('owner_user_id', auth()->id())->select('id'));
 
         if ($activeTenants) {
             $propertyUnits->where('tenants.status', TENANT_STATUS_ACTIVE);

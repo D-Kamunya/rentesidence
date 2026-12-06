@@ -50,7 +50,7 @@ class MaintenanceIssueService
 
     public function getInfo($id)
     {
-        return MaintenanceIssue::findOrFail($id);
+        return MaintenanceIssue::where('owner_user_id', auth()->id())->findOrFail($id);
     }
 
     public function delete($id)

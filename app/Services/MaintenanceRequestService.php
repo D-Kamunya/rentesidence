@@ -131,6 +131,12 @@ class MaintenanceRequestService
             $authUser = auth()->user();
             if ($authUser->role == USER_ROLE_OWNER) {
                 $userId = $authUser->id;
+                // SECURITY: the owner can only file against their own property/unit/issue (a foreign
+                // property id notified another owner + their maintainer and landed in their list).
+                \App\Support\OwnerScope::assertPlacement($request->property_id, $request->unit_id, (int) $userId);
+                if ($request->issue_id && ! \App\Models\MaintenanceIssue::where('owner_user_id', $userId)->whereKey($request->issue_id)->exists()) {
+                    throw new Exception(__('Issue not found'));
+                }
             } else {
                 $userId = $authUser->owner_user_id;
                 if ($authUser->tenant->property_id != $request->property_id || $authUser->tenant->unit_id != $request->unit_id) {
@@ -205,6 +211,10 @@ class MaintenanceRequestService
             ->join('maintenance_issues', 'maintenance_requests.issue_id', '=', 'maintenance_issues.id')
             ->select('maintenance_requests.*', 'properties.name as property_name', 'maintenance_issues.name as issue_name', 'property_units.unit_name')
             ->where('maintenance_requests.id', $id)
+            // SECURITY: owner → own requests; maintainer → only their assigned properties.
+            ->where('maintenance_requests.owner_user_id', \App\Support\OwnerScope::ownerId())
+            ->when((int) auth()->user()->role === USER_ROLE_MAINTAINER,
+                fn ($q) => $q->whereIn('maintenance_requests.property_id', auth()->user()->maintainer?->properties?->pluck('id')->all() ?? []))
             ->firstOrFail();
 
         $maintenance->attach = $maintenance->attach;
