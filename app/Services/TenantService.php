@@ -842,12 +842,20 @@ class TenantService
 
     public function updateUnitTenant($unit)
     {
-        $tenants = Tenant::where('unit_id', $unit->id)->get();
+        // Only the CURRENT tenancy follows the unit's new terms (active, or a draft about to move
+        // in). Closed tenancies are history: their rent/deposit stay what they actually were —
+        // rewriting them corrupted past rent on every unit edit.
+        $tenants = Tenant::where('unit_id', $unit->id)
+            ->whereIn('status', [TENANT_STATUS_ACTIVE, TENANT_STATUS_DRAFT])
+            ->get();
 
         if ($tenants->isEmpty()) {
             return;
         }
-        
+
+        // No recognised rent type on the unit → keep each tenant's own due date (was an
+        // undefined-variable crash that failed the whole unit save).
+        $due_date = null;
         if ($unit->rent_type == PROPERTY_UNIT_RENT_TYPE_MONTHLY) {
             $due_date = $unit->monthly_due_day;
         } elseif ($unit->rent_type == PROPERTY_UNIT_RENT_TYPE_YEARLY) {
@@ -861,7 +869,7 @@ class TenantService
                 'property_id' => $unit->property_id,
                 'unit_id' => $unit->id,
                 'rent_type' => $unit->rent_type,
-                'due_date' => $due_date,
+                'due_date' => $due_date ?? $tenant->due_date,
                 'lease_start_date' => $unit->lease_start_date,
                 'lease_end_date' => $unit->lease_end_date,
                 'general_rent' => $unit->general_rent,
