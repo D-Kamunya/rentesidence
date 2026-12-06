@@ -160,7 +160,25 @@ class MpesaCallbackAuthenticityTest extends TestCase
             }
             parse_str((string) parse_url($request['CallBackURL'], PHP_URL_QUERY), $q);
 
-            return ($q['token'] ?? null) === self::SECRET && $q['id'] === '5' && $q['type'] === 'credit:agreement';
+            return ($q['token'] ?? null) === self::SECRET && $q['id'] === '5' && $q['type'] === 'credit:agreement'
+                && $request['AccountReference'] === 'CREDITS';
         });
+    }
+
+    /** What the payer reads in the STK prompt for a till: short (Daraja max 12), neutral, never "management". */
+    public function test_till_account_reference_is_a_short_neutral_label(): void
+    {
+        $svc = app(\App\Services\Payment\MpesaStkService::class);
+        $cases = [
+            'RentPayment' => 'RENT', 'ProductOrder' => 'MARKETPLACE', 'subscription' => 'SUBSCRIPTION',
+            'creditsms' => 'CREDITS', 'Utility tokens' => 'TOKENS', 'Early settlement CF-1' => 'REPAYMENT',
+            'Module down-payment CF-1' => 'DOWN PAYMENT', 'Module infrastructure bill' => 'BILL', 'something else' => 'PAYMENT',
+        ];
+        foreach ($cases as $purpose => $label) {
+            $ref = $svc->stkAccountReference($purpose);
+            $this->assertSame($label, $ref, $purpose);
+            $this->assertLessThanOrEqual(12, strlen($ref));
+            $this->assertStringNotContainsStringIgnoringCase('management', $ref);
+        }
     }
 }
