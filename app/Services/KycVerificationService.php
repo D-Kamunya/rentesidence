@@ -125,11 +125,12 @@ class KycVerificationService
         try {
             $id = $request->get('id', '');
             if ($id != '') {
-                $kycVerification = KycVerification::findOrFail($request->id);
+                // SECURITY: a tenant can only re-submit their OWN document.
+                $kycVerification = KycVerification::where('tenant_id', auth()->user()->tenant->id ?? 0)->findOrFail($request->id);
                 $frontFile = FileManager::where('origin_type', 'App\Models\KycVerification')->where('id', $kycVerification->front_id)->first();
                 $backFile = FileManager::where('origin_type', 'App\Models\KycVerification')->where('id', $kycVerification->back_id)->first();
             } else {
-                $kycConfig = KycConfig::find($request->kyc_config_id);
+                $kycConfig = KycConfig::where('owner_user_id', auth()->user()->owner_user_id)->findOrFail($request->kyc_config_id);
                 if ($kycConfig->is_both == ACTIVE) {
                     if (!$request->hasFile('front') || !$request->hasFile('back')) {
                         throw new Exception('Front Side and Back Side File is Required');
@@ -205,13 +206,17 @@ class KycVerificationService
             ->join('properties', 'tenants.property_id', '=', 'properties.id')
             ->join('property_units', 'tenants.unit_id', '=', 'property_units.id')
             ->select('kyc_verifications.*', 'kyc_configs.name as config_name', 'kyc_configs.is_both', 'users.first_name', 'users.last_name', 'properties.name as property_name', 'property_units.unit_name')
+            // SECURITY: owner → their tenants' documents; tenant → only their own.
+            ->where('kyc_verifications.owner_user_id', \App\Support\OwnerScope::ownerId())
+            ->when((int) auth()->user()->role === USER_ROLE_TENANT,
+                fn ($q) => $q->where('kyc_verifications.tenant_id', auth()->user()->tenant->id ?? 0))
             ->findOrFail($id);
         return $kycVerification?->makeHidden(['created_at', 'updated_at', 'deleted_at']);
     }
 
     public function getConfigInfo($id)
     {
-        $kycConfig = KycConfig::findOrFail($id);
+        $kycConfig = KycConfig::where('owner_user_id', \App\Support\OwnerScope::ownerId())->findOrFail($id);
         return $kycConfig?->makeHidden(['created_at', 'updated_at', 'deleted_at', 'owner_user_id']);
     }
 

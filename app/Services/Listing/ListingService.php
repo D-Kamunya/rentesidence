@@ -129,6 +129,7 @@ class ListingService
         $contact = ListingContact::query()
             ->join('listings', 'listing_contacts.listing_id', '=', 'listings.id')
             ->select('listing_contacts.*', 'listings.name as listing_name')
+            ->where('listing_contacts.owner_user_id', auth()->id())
             ->findOrFail($id);
         if ($contact->status == LISTING_CONTACT_STATUS_PENDING) {
             $contact->save();

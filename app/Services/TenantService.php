@@ -543,6 +543,9 @@ class TenantService
     {
         DB::beginTransaction();
         try {
+            // SECURITY: the tenant can only be placed in one of THIS owner's properties/units
+            // (a posted id used to seat them in another owner's unit, marking it occupied).
+            \App\Support\OwnerScope::assertPlacement($request->property_id, $request->unit_id, (int) auth()->id());
             if (!empty($request->unit_id)) {
                 $unitExist = Tenant::where('owner_user_id', auth()->id())->where('unit_id', $request->unit_id)->where('status', TENANT_STATUS_ACTIVE)->whereNot('id', $request->id)->first();
                 if (!is_null($unitExist)) {

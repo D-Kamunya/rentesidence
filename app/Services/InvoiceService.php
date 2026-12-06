@@ -665,7 +665,7 @@ class InvoiceService
     {
         if (empty($request->invoiceItem['invoice_type_id'])) return false;
         foreach ($request->invoiceItem['invoice_type_id'] as $typeId) {
-            $type = InvoiceType::find($typeId);
+            $type = InvoiceType::where('owner_user_id', auth()->id())->find($typeId);
             if ($type && strtolower($type->name) === 'rent') return true;
         }
         return false;
@@ -701,7 +701,8 @@ class InvoiceService
     private function getOrCreateInvoice($request, $id, $tenant)
     {
         if ($id != '') {
-            $invoice = Invoice::findOrFail($request->id);
+            // SECURITY: only this owner's invoice (a posted id used to rewrite ANY owner's invoice).
+            $invoice = Invoice::where('owner_user_id', auth()->id())->findOrFail($request->id);
 
             // Paid invoices are immutable — creating a supplementary invoice
             // for the same month is the correct path for additional charges.
@@ -761,7 +762,8 @@ class InvoiceService
     private function getOrCreateInvoiceItem($request, $invoice, $index)
     {
         if ($request->invoiceItem['id'][$index]) {
-            $invoiceItem = InvoiceItem::findOrFail($request->invoiceItem['id'][$index]);
+            // SECURITY: an existing line must already belong to this invoice.
+            $invoiceItem = InvoiceItem::where('invoice_id', $invoice->id)->findOrFail($request->invoiceItem['id'][$index]);
         } else {
             $invoiceItem = new InvoiceItem();
         }
@@ -772,7 +774,7 @@ class InvoiceService
         $invoiceItem->description     = InvoiceItem::descriptionOr($request->invoiceItem['description'][$index] ?? null, $invoice);
         $invoiceItem->updated_at      = now();
 
-        $invoiceType = InvoiceType::findOrFail($request->invoiceItem['invoice_type_id'][$index]);
+        $invoiceType = InvoiceType::where('owner_user_id', auth()->id())->findOrFail($request->invoiceItem['invoice_type_id'][$index]);
 
         if ($invoiceType->name == 'Rent') {
             $invoiceItem->amount = $invoice->propertyUnit->general_rent;

@@ -32,7 +32,7 @@ class TicketTopicService
         try {
             $id = $request->get('id', '');
             if ($id != '') {
-                $ticket = TicketTopic::findOrFail($request->id);
+                $ticket = TicketTopic::where('owner_user_id', auth()->id())->findOrFail($request->id);
             } else {
                 $ticket = new TicketTopic();
             }

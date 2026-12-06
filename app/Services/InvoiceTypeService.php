@@ -24,7 +24,8 @@ class InvoiceTypeService
         try {
             $id = $request->get('id', '');
             if ($id != '') {
-                $invoiceType = InvoiceType::findOrFail($request->id);
+                // SECURITY: own types only (a posted id used to take over another owner's type + tax).
+                $invoiceType = InvoiceType::where('owner_user_id', auth()->id())->findOrFail($request->id);
             } else {
                 $invoiceType = new InvoiceType();
             }

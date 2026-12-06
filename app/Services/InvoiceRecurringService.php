@@ -925,7 +925,8 @@ class InvoiceRecurringService
     private function getOrCreateInvoiceRecurringItem($request, $invoiceRecurring, $index)
     {
         if ($request->invoiceItem['id'][$index]) {
-            $invoiceRecurringItem = InvoiceRecurringSettingItem::findOrFail($request->invoiceItem['id'][$index]);
+            // SECURITY: an existing line must already belong to this recurring setting.
+            $invoiceRecurringItem = InvoiceRecurringSettingItem::where('invoice_recurring_setting_id', $invoiceRecurring->id)->findOrFail($request->invoiceItem['id'][$index]);
         } else {
             $invoiceRecurringItem = new InvoiceRecurringSettingItem();
         }
@@ -936,7 +937,7 @@ class InvoiceRecurringService
         // gets its own "Billed for <month>" (InvoiceItem::descriptionOr). Column is NOT NULL, so ''.
         $invoiceRecurringItem->description = (string) ($request->invoiceItem['description'][$index] ?? '');
         $invoiceRecurringItem->updated_at = now();
-        $invoiceType = InvoiceType::findOrFail($request->invoiceItem['invoice_type_id'][$index]);
+        $invoiceType = InvoiceType::where('owner_user_id', auth()->id())->findOrFail($request->invoiceItem['invoice_type_id'][$index]);
 
         if ($invoiceType->name == 'Rent'){
             $invoiceRecurringItem->amount = $invoiceRecurring->propertyUnit->general_rent;
