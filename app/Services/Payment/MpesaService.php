@@ -50,7 +50,11 @@ class MpesaService extends BasePaymentService
 
         $callbackWithParams = config('mpesa.callback_url')
             . '?type=' . urlencode($this->payment['type'])
-            . '&id='   . urlencode($this->payment['id']);
+            . '&id='   . urlencode($this->payment['id'])
+            // Server-only authenticity token (same secret the B2C/Centresidence callbacks use). The
+            // CheckoutRequestID alone is NOT proof: checkout hands it back to the payer's browser,
+            // so a payer could otherwise forge a "paid" callback for their own cancelled push.
+            . '&token=' . urlencode(b2cCallbackSecret());
 
         // Money-routing audit trail: WHERE each STK sends money (PartyB) and for what, so routing can
         // always be checked against the books. No phone number (privacy); never blocks the payment.

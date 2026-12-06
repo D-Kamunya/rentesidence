@@ -26,6 +26,24 @@ final class OwnerScope
         return (int) ((int) $user->role === USER_ROLE_OWNER ? $user->id : $user->owner_user_id);
     }
 
+    /**
+     * Narrow a query on a property/unit-bearing table to what the logged-in user may touch:
+     * owner → their whole account; tenant → their own unit; maintainer → their assigned
+     * properties. Columns are passed in because tables name them differently.
+     */
+    public static function forRole($query, string $ownerCol, string $propertyCol, string $unitCol)
+    {
+        $user = auth()->user();
+        $query->where($ownerCol, self::ownerId());
+        if ($user && (int) $user->role === USER_ROLE_TENANT) {
+            $query->where($unitCol, $user->tenant?->unit_id ?? 0);
+        } elseif ($user && (int) $user->role === USER_ROLE_MAINTAINER) {
+            $query->whereIn($propertyCol, $user->maintainer?->properties?->pluck('id')->all() ?? []);
+        }
+
+        return $query;
+    }
+
     public static function ownsProperty($propertyId, ?int $ownerId = null): bool
     {
         if (! is_numeric($propertyId)) {
