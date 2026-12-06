@@ -1,6 +1,5 @@
 <?php
 
-use App\Http\Controllers\Owner\CurrencyController;
 use App\Http\Controllers\Owner\DashboardController;
 use App\Http\Controllers\Owner\DepositController;
 use App\Http\Controllers\Owner\DocumentController;
@@ -376,14 +375,8 @@ Route::group(['prefix' => 'owner', 'as' => 'owner.', 'middleware' => ['auth', 'o
         Route::post('tax-setting-update', [SettingController::class, 'taxSettingUpdate'])->name('tax-update');
         Route::post('invoice-prefix', [SettingController::class, 'invoicePrefixUpdate'])->name('invoice-prefix.update');
 
-        //Start:: Currency Settings
-        Route::group(['prefix' => 'currency', 'as' => 'currency.'], function () {
-            Route::get('', [CurrencyController::class, 'index'])->name('index');
-            Route::post('store', [CurrencyController::class, 'store'])->name('store');
-            Route::put('update/{id}', [CurrencyController::class, 'update'])->name('update');
-            Route::delete('destroy/{id}', [CurrencyController::class, 'delete'])->name('destroy');
-        });
-        //End:: Currency Settings
+        // Currency settings removed for owners (access-leak sweep 2026-12-06): currencies are a
+        // PLATFORM table (one current_currency for everyone, read by payments) — admin-only.
 
         Route::group(['prefix' => 'gateway', 'as' => 'gateway.'], function () {
             Route::get('/', [GatewayController::class, 'index'])->name('index');

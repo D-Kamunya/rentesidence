@@ -50,7 +50,8 @@ class GatewayService
 
     public function getInfo($id)
     {
-        return Gateway::findOrFail($id);
+        // SECURITY: own gateways only — the row carries the M-Pesa key/secret.
+        return Gateway::where('owner_user_id', auth()->id())->findOrFail($id);
     }
 
     public function getCurrenciesByGatewayId($id)

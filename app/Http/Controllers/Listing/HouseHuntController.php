@@ -230,7 +230,7 @@ class HouseHuntController extends Controller
             abort(404, 'Property not found or has no vacant units.');
         }
 
-        $property = app(PropertyService::class)->getDetailsById($propertyId);
+        $property = app(PropertyService::class)->getPublicDetailsById($propertyId);
 
         return view('listing.frontend.house-hunt.view', compact('property', 'units'));
     }

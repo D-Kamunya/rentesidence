@@ -57,6 +57,9 @@ class NoticeBoardService
     {
         DB::beginTransaction();
         try {
+            // SECURITY: a notice can only target this owner's own property/unit (maintainers'
+            // dashboards read notices by property, so a foreign id leaked onto another owner's).
+            \App\Support\OwnerScope::assertPlacement($request->property_id, $request->unit_id, (int) auth()->id());
             $id = $request->get('id', '');
             if ($id != '') {
                 $noticeboard = NoticeBoard::where('owner_user_id', auth()->id())->findOrFail($request->id);
@@ -120,12 +123,12 @@ class NoticeBoardService
 
     public function getById($id)
     {
-        return NoticeBoard::findOrFail($id);
+        return NoticeBoard::where('owner_user_id', auth()->id())->findOrFail($id);
     }
 
     public function getInfo($id)
     {
-        $noticeboard = NoticeBoard::findOrFail($id);
+        $noticeboard = NoticeBoard::where('owner_user_id', auth()->id())->findOrFail($id);
         if (is_null($noticeboard->property_id)) {
             $noticeboard->property_name = 'All';
         } else {
