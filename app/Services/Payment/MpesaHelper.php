@@ -55,12 +55,33 @@ trait MpesaHelper
         return base64_encode($this->shortcode . $this->passkey . $timestamp);
     }
 
-    public function stkpush($phonenumber, $amount, $mpesa_account, $transaction_desc, $callbackurl = null)
+    /**
+     * The account reference the payer sees in the STK prompt for a TILL payment. Daraja allows 12
+     * characters, and it must never read like an agency ("we are infrastructure, not management"):
+     * a short, neutral label for WHAT is being paid. (Paybills keep the owner's own account name.)
+     */
+    public function stkAccountReference(?string $purpose): string
+    {
+        $p = strtolower((string) $purpose);
+        foreach ([
+            'rent' => 'RENT', 'product' => 'MARKETPLACE', 'subscription' => 'SUBSCRIPTION',
+            'credit' => 'CREDITS', 'token' => 'TOKENS', 'settle' => 'REPAYMENT',
+            'down' => 'DOWN PAYMENT', 'infra' => 'BILL', 'bill' => 'BILL',
+        ] as $needle => $label) {
+            if (str_contains($p, $needle)) {
+                return $label;
+            }
+        }
+
+        return 'PAYMENT';
+    }
+
+        public function stkpush($phonenumber, $amount, $mpesa_account, $transaction_desc, $callbackurl = null)
     {
         $url = $this->url . '/mpesa/stkpush/v1/processrequest';
         $transactionType = $mpesa_account->account_type == 'PAYBILL' ? 'CustomerPayBillOnline' : 'CustomerBuyGoodsOnline';
         $partyB = $mpesa_account->account_type == 'PAYBILL' ? $mpesa_account->paybill : $mpesa_account->till_number;
-        $accountReference = $mpesa_account->account_type == 'PAYBILL' ? $mpesa_account->account_name : 'CENTRESIDENCE PROPERTY MANAGEMENT';
+        $accountReference = $mpesa_account->account_type == 'PAYBILL' ? $mpesa_account->account_name : $this->stkAccountReference($transaction_desc);
         $data = [
             'BusinessShortCode' => $this->shortcode, 
             'Password' => $this->lipaNaMpesaPassword(),
