@@ -49,6 +49,18 @@ class MpesaController extends Controller
             }
         }
 
+        // Authenticity gate (access-leak sweep 2026-12-06). A genuine callback carries the server-only
+        // token we put in its URL. Without it (a push started before this fix, or a forgery) only a
+        // SERVER-confirmed success may proceed — an STK query to Safaricom, never the posted body.
+        if (! hash_equals(b2cCallbackSecret(), (string) $request->query('token'))) {
+            if ((int) $resultCode !== 0 || ! $this->stkPaidPerSafaricom($paymentId)) {
+                Log::warning('M-Pesa STK callback rejected: missing/invalid authenticity token', [
+                    'type' => $paymentType, 'id' => $orderId, 'ip' => $request->ip(),
+                ]);
+                return;
+            }
+        }
+
         $originalQueueConnection = config('queue.default');
 
         try {
@@ -430,6 +442,27 @@ class MpesaController extends Controller
      * necessity (public webhook), so the unguessable CheckoutRequestID is the proof
      * of authenticity. Throws (caught by the handler â rolled back, nothing settled).
      */
+    /**
+     * Ask Safaricom (STK query, platform credentials — every push uses the platform shortcode)
+     * whether this CheckoutRequestID was really paid. Used only for an UNSIGNED callback; fails
+     * closed. (The global mpesaStkConfirmed() needs a logged-in user, which a webhook never has.)
+     */
+    private function stkPaidPerSafaricom(?string $checkoutRequestId): bool
+    {
+        if (empty($checkoutRequestId)) {
+            return false;
+        }
+        try {
+            $result = json_decode((string) app(\App\Services\Payment\MpesaStkService::class)->stkquery($checkoutRequestId));
+
+            return isset($result->ResultCode) && (string) $result->ResultCode === '0';
+        } catch (\Throwable $e) {
+            Log::error('STK query for unsigned callback failed: ' . $e->getMessage());
+
+            return false;
+        }
+    }
+
     private function assertCallbackAuthentic(?string $storedReference, ?string $callbackCheckoutId): void
     {
         if (empty($callbackCheckoutId)
