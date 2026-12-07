@@ -26,11 +26,11 @@
                     </div>
 
                     <div class="ps-header-actions" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-                        <a href="{{ route('owner.property.onboarding-card', $property->id) }}" target="_blank" rel="noopener" class="ps-btn ps-btn--ghost" title="{{ __('Printable QR card to hand tenants — use it once tenants have been added to their units') }}">
+                        <a href="{{ route('owner.property.onboarding-card', $property->id) }}" target="_blank" rel="noopener" class="ps-btn ps-btn--ghost" title="{{ __('Printable pay card for a common wall inside the property: tenants get their payment link, new tenants set up their account') }}">
                             <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
                                 <path d="M4 4h6v6H4V4zM14 4h6v6h-6V4zM4 14h6v6H4v-6zM14 14h3v3h-3v-3zM20 14v6M17 20h3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
                             </svg>
-                            {{ __('Tenant onboarding') }}
+                            {{ __('Pay card') }}
                         </a>
                         <a href="{{ route('owner.property.edit', $property->id) }}" class="ps-btn ps-btn--ghost" title="{{ __('Edit Info') }}">
                             <svg width="13" height="13" viewBox="0 0 24 24" fill="none">

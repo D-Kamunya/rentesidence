@@ -38,7 +38,7 @@
         <a href="{{ route('owner.tenant.index') }}" class="back">{{ __('Back') }}</a>
     </div>
     <p style="text-align:center;max-width:520px;margin:0 auto 8px;font-size:13px;color:#6b7280;line-height:1.5;padding:0 18px;">
-        {{ __('Stick this on the unit door or hand it to the tenant. The code never changes — each scan pulls up whatever rent is currently due.') }}
+        {{ __('Hand this to the tenant to keep INSIDE their home, not on the door: scanning it shows their name and what they owe. The code never changes; each scan pulls up what is due. For a building, use the property pay card instead.') }}
     </p>
 
     <div class="sheet">
