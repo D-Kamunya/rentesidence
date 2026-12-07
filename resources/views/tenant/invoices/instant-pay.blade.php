@@ -106,6 +106,15 @@
         color: #0F4A84;
     }
 
+    /* "You also owe" / "Still unpaid" — the tenant's other unpaid months. */
+    .cs-also-owe { border: 1px solid #F3D9A4; background: #FFF8EB; border-radius: 12px; padding: 12px 14px; }
+    .cs-also-owe__title { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #92590A; margin: 0 0 6px; }
+    .cs-also-owe__row { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 14px; color: #374151; padding: 6px 0; }
+    .cs-also-owe__row + .cs-also-owe__row { border-top: 1px solid #F3E3C3; }
+    .cs-also-owe__row a { font-weight: 700; color: #185FA5; text-decoration: none; white-space: nowrap; }
+    .cs-also-owe__more { font-size: 12.5px; color: #92590A; margin: 8px 0 0; }
+    .cs-also-owe__tag { display: inline-block; margin-left: 6px; font-size: 11px; font-weight: 700; color: #B42318; background: #FEE4E2; border-radius: 999px; padding: 1px 8px; }
+
     /* Prominent "it's paid" cue — the Download button took the spot the big Paid button used to own. */
     .cs-paid-check {
         width: 58px; height: 58px; border-radius: 50%;
@@ -148,9 +157,10 @@
                                     <svg width="30" height="30" viewBox="0 0 24 24" fill="none"><path d="M5 13l4 4L19 7" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
                                 </div>
                                 <h5 class="fw-bold mb-0" style="color:#0F6E56;">{{ __('Payment received') }}</h5>
-                                <p class="text-muted small mb-0">{{ __('This invoice is fully paid.') }}</p>
+                                <p class="text-muted small mb-0">{{ __(':month is fully paid.', ['month' => $invoice->month]) }}</p>
                             </div>
                         @endif
+
                         {{-- Invoice summary --}}
                         <div class="border rounded-3 p-3 mb-4 bg-light shadow-sm">
                             <div class="row mb-2">
@@ -224,28 +234,54 @@
 
                             <div class="row mb-1 small">
                                 <div class="col-5 text-muted">Property</div>
-                                <div class="col-7 text-end text-truncate">{{ $invoice->property->name }}</div>
+                                <div class="col-7 text-end text-truncate">{{ optional($invoice->property)->name }}</div>
                             </div>
 
                             <div class="row mb-1 small">
                                 <div class="col-5 text-muted">Unit</div>
-                                <div class="col-7 text-end fw-semibold text-truncate">{{ $invoice->propertyUnit->unit_name }}</div>
+                                <div class="col-7 text-end fw-semibold text-truncate">{{ optional($invoice->propertyUnit)->unit_name }}</div>
                             </div>
                             
                             <div class="row mb-2">
                                 <div class="col-6 text-muted">Tenant</div>
                                 <div class="col-6 text-end fw-semibold">
-                                    {{ $invoice->tenant->user->name }}
+                                    {{ optional(optional($invoice->tenant)->user)->name }}
                                 </div>
                             </div>
 
                             <div class="row">
                                 <div class="col-6 text-muted">Owner</div>
                                 <div class="col-6 text-end fw-semibold">
-                                    {{ $invoice->landlord->name }}
+                                    {{ optional($invoice->landlord)->name }}
                                 </div>
                             </div>
                         </div>
+
+                        {{-- The tenant's other unpaid months (same tenant only), right above the pay button.
+                             While unpaid: "you also owe", so nobody pays one month thinking it was another.
+                             After paying: "still unpaid". The oldest three, then a count. --}}
+                        @if (isset($otherUnpaid) && $otherUnpaid->isNotEmpty())
+                            <div class="cs-also-owe mb-4 cs-print-hide">
+                                <p class="cs-also-owe__title">
+                                    {{ $invoice->status == 1 ? __('Still unpaid') : __('You also owe') }}
+                                </p>
+                                @foreach ($otherUnpaid->take(3) as $other)
+                                    @php $otherOverdue = \Carbon\Carbon::parse($other->due_date)->lt(today()); @endphp
+                                    <div class="cs-also-owe__row">
+                                        <span>
+                                            <b>{{ $other->month }}</b> · KES {{ number_format($other->amount, 2) }}
+                                            <small class="text-muted d-block">{{ __('due :date', ['date' => \Carbon\Carbon::parse($other->due_date)->format('j M Y')]) }} · #{{ $other->invoice_no }}@if ($otherOverdue)<span class="cs-also-owe__tag">{{ __('Overdue') }}</span>@endif</small>
+                                        </span>
+                                        <a href="{{ route('instant.invoice.switch', ['token' => $invoice->payment_token, 'invoice' => $other->id]) }}">
+                                            {{ $invoice->status == 1 ? __('Pay') : __('Pay this instead') }}
+                                        </a>
+                                    </div>
+                                @endforeach
+                                @if ($otherUnpaid->count() > 3)
+                                    <p class="cs-also-owe__more">{{ __('+ :n more unpaid. Sign in to see them all.', ['n' => $otherUnpaid->count() - 3]) }}</p>
+                                @endif
+                            </div>
+                        @endif
 
                         {{-- Payment form --}}
                         <form id="instant-invoice-pay-form"
@@ -305,10 +341,15 @@
                                     <button type="button"
                                             id="instantPayBtn"
                                             class="btn btn-mpesa btn-lg shadow-sm fw-bold py-3">
-                                        {{ __('PAY WITH MPESA') }}
+                                        {{ __('Pay :month · KES :amount', ['month' => $invoice->month, 'amount' => number_format($invoice->amount, fmod((float) $invoice->amount, 1) == 0 ? 0 : 2)]) }}
                                     </button>
                                 @endif
                             </div>
+                            @if (!empty($remembered))
+                                <p class="text-center small mt-3 mb-0 cs-print-hide">
+                                    <a href="{{ route('pay-card.forget') }}" class="text-muted">{{ __('Not you? Forget this phone') }}</a>
+                                </p>
+                            @endif
                             @guest
                                 <div class="text-center mt-4">
                                     <p class="mb-0 small text-muted">Want to see your full history?</p>

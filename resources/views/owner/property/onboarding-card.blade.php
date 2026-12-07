@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{{ __('Tenant onboarding') }} · {{ $property->name }}</title>
+    <title>{{ __('Pay card') }} · {{ $property->name }}</title>
     <style>
         *{box-sizing:border-box}
         body{margin:0;background:#EDEBE6;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
@@ -28,6 +28,9 @@
         .step{display:flex;gap:12px;align-items:flex-start;font-size:14px;color:#4A4F57;line-height:1.5;}
         .step .n{flex:none;width:24px;height:24px;border-radius:50%;background:#E8F0F9;color:#185FA5;font-size:12.5px;font-weight:800;display:grid;place-items:center;}
         .step b{color:#1B1E22;}
+        .card__h1--prop{font-size:30px;}
+        .card__new{margin:20px auto 0;max-width:340px;font-size:13.5px;font-weight:600;color:#185FA5;background:#E8F0F9;border-radius:10px;padding:10px 12px;}
+        .card__mark{width:18px;height:18px;border-radius:5px;vertical-align:-4px;margin-right:6px;}
         .card__foot{margin-top:24px;padding-top:16px;border-top:1px solid #eee;font-size:12px;color:#9aa2ad;}
         @media print{ body{background:#fff;} .toolbar{display:none;} .sheet{box-shadow:none;margin:0 auto;border-radius:0;max-width:100%;} }
     </style>
@@ -38,15 +41,13 @@
         <a href="{{ route('owner.property.show', $property->id) }}" class="back">{{ __('Back') }}</a>
     </div>
     <p style="text-align:center;max-width:520px;margin:0 auto 8px;font-size:13px;color:#6b7280;line-height:1.5;padding:0 18px;">
-        {{ __('Print this once your tenants are added to their units — they sign in with the details from their welcome SMS/email. Pin it on the property notice board.') }}
+        {{ __('Pin this on a common wall INSIDE the property (notice board, stairwell, by the caretaker’s office), not at the gate. One card serves every tenant: they enter their phone number and get their own payment link by SMS (your SMS credits) or email. New tenants use it to set up their account.') }}
     </p>
 
     <div class="sheet">
         <div class="card__top">
-            <img src="{{ asset('assets/images/cs-icon.png') }}" alt="{{ $appName }}" class="card__logo">
-            <p class="card__tagline">{{ __('Real Estate. Simplified. Connected.') }}</p>
-            <p class="card__prop">{{ __('Tenant onboarding') }} · {{ $property->name }}</p>
-            <h1 class="card__h1">{{ __('Set up your rent app') }}</h1>
+            <p class="card__tagline">{{ __('Pay rent here') }}</p>
+            <h1 class="card__h1 card__h1--prop">{{ $property->name }}</h1>
         </div>
         <div class="card__body">
             <div class="qr">{!! $qrSvg !!}</div>
@@ -54,12 +55,16 @@
             <p class="card__url">{{ $url }}</p>
 
             <div class="steps">
-                <div class="step"><span class="n">1</span><span>{{ __('Scan the code, then') }} <b>{{ __('install the app') }}</b> {{ __('(or just sign in).') }}</span></div>
-                <div class="step"><span class="n">2</span><span>{{ __('Sign in with the details in your') }} <b>{{ __('welcome SMS/email') }}</b> {{ __('and set your own password.') }}</span></div>
-                <div class="step"><span class="n">3</span><span>{{ __('Open your rent invoice and') }} <b>{{ __('pay over M-Pesa') }}</b> {{ __('— your receipt is saved automatically.') }}</span></div>
+                <div class="step"><span class="n">1</span><span>{{ __('Scan the code and enter') }} <b>{{ __('your phone number') }}</b>.</span></div>
+                <div class="step"><span class="n">2</span><span>{{ __('Open') }} <b>{{ __('your payment link') }}</b> {{ __('from your SMS or email.') }}</span></div>
+                <div class="step"><span class="n">3</span><span>{{ __('Pick the month, check the amount, then') }} <b>{{ __('approve the M-Pesa prompt') }}</b>.</span></div>
             </div>
+            <p class="card__new">{{ __('New here? Scan the same code to set up your tenant account.') }}</p>
 
-            <p class="card__foot">{{ __('Powered by') }} {{ $appName }} · {{ __('Trouble? Contact your property manager.') }}</p>
+            <p class="card__foot">
+                <img src="{{ asset('assets/images/cs-icon.png') }}" alt="" class="card__mark">
+                {{ __('Pay rent via') }} {{ $appName }}
+            </p>
         </div>
     </div>
 </body>

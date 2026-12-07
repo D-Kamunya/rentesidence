@@ -4,57 +4,81 @@ namespace App\Http\Controllers;
 
 use App\Models\Invoice;
 use App\Models\Tenant;
-use Illuminate\Support\Carbon;
-use Illuminate\Support\Str;
+use App\Services\PayCard\PayCardService;
 
 /**
- * The public face of scan-to-pay: a tenant scans the QR on their unit (a STABLE per-tenant token),
- * and this resolves their CURRENT unpaid rent invoice and hands straight off to the existing,
- * battle-tested instant-pay flow (the public pay page → M-Pesa STK → server-side reconciliation →
- * receipt). No new money path — this only routes to the current invoice; the actual payment is the
- * same instant-pay the rent SMS/email links already use.
+ * The tenant's personal pay link (/rent/pay/{token}, a STABLE per-tenant token): the per-tenant scan
+ * card, and the link the property pay card re-sends. It routes to the existing instant-pay checkout —
+ * no new money path.
+ *
+ * Which month (pay-card sitting, decision 3, 2026-12-07): ONE unpaid invoice → straight to it. TWO OR
+ * MORE → the tenant picks; nothing is preselected, so nobody pays October believing it was December.
  */
 class ScanToPayController extends Controller
 {
     public function resolve(string $token)
     {
-        $tenant = Tenant::with('user')->where('pay_token', $token)->first();
-
-        if (! $tenant || (int) $tenant->status === TENANT_STATUS_CLOSE) {
-            return response()->view('scan-pay.notice', [
-                'pageTitle' => __('Payment code inactive'),
-                'heading'   => __('This payment code isn’t active'),
-                'message'   => __('The tenancy may have ended. Please check with your landlord.'),
-            ], 410);
+        $tenant = $this->tenant($token);
+        if (! $tenant) {
+            return $this->inactive();
         }
 
-        // Oldest unpaid rent invoice first — clear the furthest-behind due.
-        $invoice = Invoice::where('tenant_id', $tenant->id)
-            ->where('status', INVOICE_STATUS_PENDING)
-            ->orderBy('due_date')
-            ->first();
+        // This phone opened the tenant's own link: remember it so the property card goes straight in.
+        $remember = cookie(PayCardService::REMEMBER_COOKIE, (string) $tenant->id, PayCardService::REMEMBER_MINUTES);
 
-        if (! $invoice) {
-            return view('scan-pay.notice', [
+        $unpaid = PayCardService::unpaidFor((int) $tenant->id);
+
+        if ($unpaid->isEmpty()) {
+            return response()->view('scan-pay.notice', [
                 'pageTitle' => __('All paid up'),
                 'heading'   => __('You’re all paid up 🎉'),
-                'message'   => __('There’s nothing due right now. Scan again when your next rent invoice is issued.'),
-            ]);
+                'message'   => __('There’s nothing due right now. Scan again when your next invoice is issued.'),
+            ])->withCookie($remember);
         }
 
-        // The instant-pay flow requires a LIVE per-invoice token (it expires each cycle). Refresh it
-        // only when missing/expired, so a previously-sent SMS/email pay link for this invoice still
-        // works where it's still valid.
-        $expired = empty($invoice->payment_token)
-            || empty($invoice->payment_token_expires_at)
-            || Carbon::parse($invoice->payment_token_expires_at)->isPast();
-
-        if ($expired) {
-            $invoice->payment_token = (string) Str::uuid();
-            $invoice->payment_token_expires_at = invoicePayTokenExpiry($invoice->due_date);
-            $invoice->save();
+        if ($unpaid->count() === 1) {
+            return redirect()->route('instant.invoice.pay', ['token' => PayCardService::liveToken($unpaid->first())])
+                ->withCookie($remember);
         }
 
-        return redirect()->route('instant.invoice.pay', ['token' => $invoice->payment_token]);
+        $tenant->loadMissing(['user', 'property', 'unit']);
+
+        return response()->view('scan-pay.choose', [
+            'pageTitle' => __('Choose what to pay'),
+            'tenant'    => $tenant,
+            'token'     => $token,
+            'invoices'  => $unpaid->load('invoiceItems.invoiceType'),
+        ])->withCookie($remember);
+    }
+
+    /** The month the tenant picked. Only ever one of THIS tenant's own unpaid invoices. */
+    public function pick(string $token, $invoiceId)
+    {
+        $tenant = $this->tenant($token);
+        if (! $tenant) {
+            return $this->inactive();
+        }
+
+        $invoice = Invoice::where('tenant_id', $tenant->id)
+            ->whereIn('status', [INVOICE_STATUS_PENDING, INVOICE_STATUS_OVER_DUE])
+            ->findOrFail($invoiceId);
+
+        return redirect()->route('instant.invoice.pay', ['token' => PayCardService::liveToken($invoice)]);
+    }
+
+    private function tenant(string $token): ?Tenant
+    {
+        $tenant = Tenant::with('user')->where('pay_token', $token)->first();
+
+        return ($tenant && (int) $tenant->status !== TENANT_STATUS_CLOSE) ? $tenant : null;
+    }
+
+    private function inactive()
+    {
+        return response()->view('scan-pay.notice', [
+            'pageTitle' => __('Payment code inactive'),
+            'heading'   => __('This payment code isn’t active'),
+            'message'   => __('The tenancy may have ended. Please check with your landlord.'),
+        ], 410);
     }
 }

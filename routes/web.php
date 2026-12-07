@@ -190,6 +190,16 @@ Route::post('/invite/{code}', [\App\Http\Controllers\PublicReferralController::c
 // invoice and hands off to the existing public instant-pay flow. Throttled (public, token-based).
 Route::get('/rent/pay/{token}', [\App\Http\Controllers\ScanToPayController::class, 'resolve'])
     ->middleware('throttle:20,1')->name('scan.pay');
+Route::get('/rent/pay/{token}/invoice/{invoice}', [\App\Http\Controllers\ScanToPayController::class, 'pick'])
+    ->whereNumber('invoice')->middleware('throttle:30,1')->name('scan.pay.pick');
+
+// The inside PROPERTY pay card (pay-card sitting, 2026-12-07): one re-pointable QR per property.
+// Phone → we re-send the tenant's own pay link (identical reply whether or not the number matched).
+Route::get('/r/{code}', [\App\Http\Controllers\PayCardController::class, 'show'])
+    ->where('code', '[A-Za-z0-9]{5,12}')->middleware('throttle:60,1')->name('pay-card.show');
+Route::post('/r/{code}', [\App\Http\Controllers\PayCardController::class, 'sendLink'])
+    ->where('code', '[A-Za-z0-9]{5,12}')->middleware('throttle:5,1')->name('pay-card.link');
+Route::get('/rent/pay-forget', [\App\Http\Controllers\PayCardController::class, 'forget'])->name('pay-card.forget');
 
 // Affiliate "Set up on Free" — the public activation link an invited owner opens. The account is
 // created only here (opening the link + setting a password = the owner's consent). The accept is
