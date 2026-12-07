@@ -32,6 +32,8 @@
   .pc-btn--ghost{background:#fff;color:#185FA5;border:1.5px solid #D9D5CD;}
   .pc-btn--ghost:hover{border-color:#185FA5;color:#0F4A84;}
   .pc-sent{background:#E1F5EE;border:1px solid #B5E3D0;color:#0F5B47;border-radius:12px;padding:12px 14px;font-size:14px;line-height:1.55;margin:0 0 16px;}
+  .pc-wait{background:#FFF8EB;border:1px solid #F3D9A4;color:#7A4B07;border-radius:12px;padding:12px 14px;font-size:14px;line-height:1.55;margin:0 0 16px;}
+  .pc-limits{font-size:12.5px;color:#9aa2ad;margin:10px 0 0;text-align:center;}
   .pc-err{color:#B42318;font-size:13px;margin:-6px 0 10px;}
   .pc-foot{text-align:center;font-size:12.5px;color:#9aa2ad;margin:22px 0 0;}
   .pc-signin{text-align:center;font-size:13.5px;color:#6B7280;margin:12px 0 0;}
@@ -52,6 +54,16 @@
         {{ __('Done. If this number is registered here, your payment link is on its way.') }} {{ $check }}
         {{ __('Nothing after a few minutes? Check the number, or ask your landlord.') }}
       </div>
+    @elseif ($wait)
+      <div class="pc-wait" role="status">
+        {{ __('You asked for a link a moment ago, so we didn’t send another.') }} {{ $check }}
+        {{ trans_choice('{1} You can ask again in 1 minute.|[2,*] You can ask again in :n minutes.', $wait, ['n' => $wait]) }}
+      </div>
+    @elseif ($daily)
+      <div class="pc-wait" role="status">
+        {{ __('You’ve asked for a link 3 times today, which is the daily limit.') }} {{ $check }}
+        {{ __('Still nothing? Use the link in your rent SMS or email, sign in, or ask your landlord.') }}
+      </div>
     @endif
 
     @if ($canSend)
@@ -62,6 +74,7 @@
         @error('phone')<p class="pc-err">{{ $message }}</p>@enderror
         <button type="submit" class="pc-btn pc-btn--pay">{{ __('Send my payment link') }}</button>
       </form>
+      <p class="pc-limits">{{ __('One link every 10 minutes, up to 3 a day.') }}</p>
     @else
       <p>{{ __('Use the payment link in your rent SMS or email, or sign in to your tenant account to pay.') }}</p>
       <a class="pc-btn pc-btn--pay" href="{{ route('login') }}">{{ __('Sign in to pay') }}</a>

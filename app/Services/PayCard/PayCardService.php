@@ -38,8 +38,8 @@ final class PayCardService
     public const REMEMBER_MINUTES = 60 * 24 * 90;
 
     /** Re-send caps per tenant: one every 10 minutes, three a day. */
-    private const RESEND_GAP_SECONDS = 600;
-    private const RESENDS_PER_DAY = 3;
+    public const RESEND_GAP_SECONDS = 600;
+    public const RESENDS_PER_DAY = 3;
 
     // ── Codes ────────────────────────────────────────────────────────────────
 

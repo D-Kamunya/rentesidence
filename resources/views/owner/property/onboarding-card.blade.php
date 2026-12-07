@@ -20,10 +20,13 @@
         .card__tagline{font-size:11.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#AFD0F0;margin:0 0 10px;}
         .card__h1{font-size:25px;font-weight:800;margin:0;line-height:1.15;letter-spacing:-.01em;}
         .card__body{padding:28px 32px 32px;text-align:center;}
-        .qr{width:240px;height:240px;margin:0 auto 8px;display:flex;align-items:center;justify-content:center;}
+        .qr-zone{background:#F1F5FA;padding:30px 24px 22px;text-align:center;border-bottom:1px solid #E1E6ED;}
+        .qr-frame{display:inline-block;padding:16px;background:#fff;border:3px solid #185FA5;border-radius:22px;
+            box-shadow:0 6px 18px rgba(20,23,28,.08);}
+        .qr{width:220px;height:220px;margin:0;display:flex;align-items:center;justify-content:center;}
         .qr svg{width:100%;height:100%;}
-        .card__scan{font-size:15px;font-weight:700;color:#185FA5;margin:8px 0 2px;}
-        .card__url{font-size:12px;color:#7C828C;font-family:ui-monospace,Menlo,Consolas,monospace;margin:0 0 22px;word-break:break-all;}
+        .card__scan{font-size:15px;font-weight:700;margin-top:14px !important;color:#185FA5;margin:8px 0 2px;}
+        .card__url{font-size:12px;color:#7C828C;font-family:ui-monospace,Menlo,Consolas,monospace;margin:0;word-break:break-all;}
         .steps{text-align:left;display:flex;flex-direction:column;gap:12px;max-width:340px;margin:0 auto;}
         .step{display:flex;gap:12px;align-items:flex-start;font-size:14px;color:#4A4F57;line-height:1.5;}
         .step .n{flex:none;width:24px;height:24px;border-radius:50%;background:#E8F0F9;color:#185FA5;font-size:12.5px;font-weight:800;display:grid;place-items:center;}
@@ -32,7 +35,7 @@
         .card__new{margin:20px auto 0;max-width:340px;font-size:13.5px;font-weight:600;color:#185FA5;background:#E8F0F9;border-radius:10px;padding:10px 12px;}
         .card__mark{width:18px;height:18px;border-radius:5px;vertical-align:-4px;margin-right:6px;}
         .card__foot{margin-top:24px;padding-top:16px;border-top:1px solid #eee;font-size:12px;color:#9aa2ad;}
-        @media print{ body{background:#fff;} .toolbar{display:none;} .sheet{box-shadow:none;margin:0 auto;border-radius:0;max-width:100%;} }
+        @media print{ body{background:#fff;} .toolbar,.owner-note{display:none !important;} .sheet{box-shadow:none;margin:0 auto;border-radius:0;max-width:100%;} }
     </style>
 </head>
 <body>
@@ -40,7 +43,7 @@
         <button type="button" class="print" onclick="window.print()">{{ __('Print') }}</button>
         <a href="{{ route('owner.property.show', $property->id) }}" class="back">{{ __('Back') }}</a>
     </div>
-    <p style="text-align:center;max-width:520px;margin:0 auto 8px;font-size:13px;color:#6b7280;line-height:1.5;padding:0 18px;">
+    <p class="owner-note" style="text-align:center;max-width:520px;margin:0 auto 8px;font-size:13px;color:#6b7280;line-height:1.5;padding:0 18px;">
         {{ __('Pin this on a common wall INSIDE the property (notice board, stairwell, by the caretaker’s office), not at the gate. One card serves every tenant: they enter their phone number and get their own payment link by SMS (your SMS credits) or email. New tenants use it to set up their account.') }}
     </p>
 
@@ -49,10 +52,12 @@
             <p class="card__tagline">{{ __('Pay rent here') }}</p>
             <h1 class="card__h1 card__h1--prop">{{ $property->name }}</h1>
         </div>
-        <div class="card__body">
-            <div class="qr">{!! $qrSvg !!}</div>
+        <div class="qr-zone">
+            <div class="qr-frame"><div class="qr">{!! $qrSvg !!}</div></div>
             <p class="card__scan">{{ __('Scan with your phone camera') }}</p>
             <p class="card__url">{{ $url }}</p>
+        </div>
+        <div class="card__body">
 
             <div class="steps">
                 <div class="step"><span class="n">1</span><span>{{ __('Scan the code and enter') }} <b>{{ __('your phone number') }}</b>.</span></div>
