@@ -307,12 +307,25 @@ class InvoiceController extends Controller
 
     public function instantRentPayShow($token)
     {
-        $invoice = Invoice::where('payment_token', $token)
-            ->where('payment_token_expires_at', '>', now())
-            ->firstOrFail();
+        $invoice = Invoice::where('payment_token', $token)->firstOrFail();
 
-        // A closed/released tenancy has no active landlord to receive payment — kill the link.
-        abort_if(optional($invoice->tenant)->status == TENANT_STATUS_CLOSE, 410, __('This payment link is no longer active — the tenancy has ended.'));
+        $live   = $invoice->payment_token_expires_at && \Carbon\Carbon::parse($invoice->payment_token_expires_at)->isFuture();
+        $closed = optional($invoice->tenant)->status == TENANT_STATUS_CLOSE;
+
+        // Proof of payment never expires (2026-12-07): once the link has lapsed, or the tenant has moved
+        // out, a PAID invoice still opens — but only as a bare confirmation (property, invoice, month,
+        // amount, date paid). No tenant name, unit, phone or landlord, so an old forwarded link
+        // reveals almost nothing personal. Nothing can be paid from it.
+        if (! $live || $closed) {
+            if ((int) $invoice->status === INVOICE_STATUS_PAID) {
+                $invoice->loadMissing(['property', 'paidOrder', 'invoiceItems.invoiceType']);
+
+                return view('tenant.invoices.paid-proof', compact('invoice'));
+            }
+            // An unpaid invoice: a lapsed link is gone; a closed tenancy has no landlord to receive it.
+            abort_if($closed, 410, __('This payment link is no longer active — the tenancy has ended.'));
+            abort(404);
+        }
 
         // "Paying to": the owner's account that serves this property. Transaction-plan rent goes to the
         // platform account, so nothing is shown there. More than one only for legacy overlap → picker.
