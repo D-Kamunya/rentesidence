@@ -169,6 +169,7 @@ class PayCardTest extends TestCase
         $known = $this->post('/r/' . $this->code, ['phone' => '+254 712 345 678']);
         Queue::fake();
         Mail::fake();
+        $this->flushSession(); // a different phone
         $unknown = $this->post('/r/' . $this->code, ['phone' => '0700000999']);
 
         $this->assertSame($known->headers->get('Location'), $unknown->headers->get('Location'));
@@ -176,6 +177,7 @@ class PayCardTest extends TestCase
         Queue::assertNotPushed(SendSmsJob::class);
         Mail::assertNothingQueued();
 
+        $this->flushSession();
         $this->followingRedirects()->post('/r/' . $this->code, ['phone' => 'not a phone'])
             ->assertSee('If this number is registered here, your payment link is on its way.')
             ->assertSee('Check your SMS or email.');
@@ -184,7 +186,8 @@ class PayCardTest extends TestCase
     public function test_a_tenant_of_another_property_or_a_closed_tenancy_never_gets_a_link_here(): void
     {
         $this->post('/r/' . $this->code, ['phone' => '0733000222']); // Hil lives at Hilltop
-        $this->post('/r/' . $this->code, ['phone' => '0744000333']); // Old's tenancy here is closed
+        $this->flushSession(); // a different phone, so the device wait isn't what stops it
+        $this->post('/r/' . $this->code, ['phone' => '0744000333'])->assertSessionHas('pay_card_sent', true); // Old's tenancy here is closed
 
         Queue::assertNotPushed(SendSmsJob::class);
         Mail::assertNothingQueued();
@@ -197,20 +200,51 @@ class PayCardTest extends TestCase
 
     public function test_resends_are_capped_per_tenant_so_nobody_can_drain_the_owners_credits(): void
     {
-        $send = fn () => $this->post('/r/' . $this->code, ['phone' => '0712345678']);
+        // Each request from a fresh device (new session): only the per-tenant cap applies, silently,
+        // and the reply stays identical so the cap can't be used to learn who lives here.
+        $send = function () {
+            $this->flushSession();
+
+            return $this->post('/r/' . $this->code, ['phone' => '0712345678']);
+        };
 
         $send();
-        $send();                                      // within 10 minutes: dropped
+        $send()->assertSessionHas('pay_card_sent', true);     // within 10 minutes: dropped, same reply
         $this->assertCount(1, $this->smsTexts());
 
         $this->travel(11)->minutes(); $send();
         $this->travel(11)->minutes(); $send();
-        $this->travel(11)->minutes(); $send();        // 4th in a day: dropped
+        $this->travel(11)->minutes(); $send();                // 4th in a day: dropped
         $this->assertCount(3, $this->smsTexts());
 
         // Another tenant is not held back by Tia's cap.
+        $this->flushSession();
         $this->post('/r/' . $this->code, ['phone' => '0722000111']);
         $this->assertCount(4, $this->smsTexts());
+    }
+
+    public function test_the_asking_phone_is_told_about_the_limits_whatever_number_it_typed(): void
+    {
+        $this->post('/r/' . $this->code, ['phone' => '0700000999'])->assertSessionHas('pay_card_sent', true); // unknown number
+
+        $this->post('/r/' . $this->code, ['phone' => '0712345678'])->assertSessionHas('pay_card_wait', 10);
+        Queue::assertNotPushed(SendSmsJob::class);           // the wait is enforced, not just shown
+        $this->followingRedirects()->post('/r/' . $this->code, ['phone' => '0712345678'])
+            ->assertSee('You can ask again in 10 minutes.');
+
+        $this->travel(11)->minutes();
+        $this->post('/r/' . $this->code, ['phone' => '0700000999'])->assertSessionHas('pay_card_sent', true);
+        $this->travel(11)->minutes();
+        $this->post('/r/' . $this->code, ['phone' => '0700000999'])->assertSessionHas('pay_card_sent', true);
+        $this->travel(11)->minutes();
+        $this->post('/r/' . $this->code, ['phone' => '0712345678'])->assertSessionHas('pay_card_daily', true);
+        Queue::assertNotPushed(SendSmsJob::class);
+        $this->followingRedirects()->get('/r/' . $this->code)->assertSee('One link every 10 minutes, up to 3 a day.');
+
+        // Next day the phone can ask again.
+        $this->travel(1)->days();
+        $this->post('/r/' . $this->code, ['phone' => '0712345678'])->assertSessionHas('pay_card_sent', true);
+        $this->assertCount(1, $this->smsTexts());
     }
 
     public function test_an_owner_without_sms_credits_reaches_tenants_by_email_only_and_the_page_says_so(): void
