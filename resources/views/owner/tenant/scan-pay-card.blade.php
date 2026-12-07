@@ -21,7 +21,7 @@
         .card__who{font-size:14px;color:#CFEFE2;margin:8px 0 0;}
         .card__body{padding:28px 32px 32px;text-align:center;}
         .qr-zone{background:#EFF7F3;padding:30px 24px 22px;text-align:center;border-bottom:1px solid #E1E6ED;}
-        .qr-frame{display:inline-block;padding:16px;background:#fff;border:3px solid #0F6E56;border-radius:22px;
+        .qr-frame{display:inline-block;padding:30px;background:#fff;border:3px solid #0F6E56;border-radius:22px;
             box-shadow:0 6px 18px rgba(20,23,28,.08);}
         .qr{width:220px;height:220px;margin:0;display:flex;align-items:center;justify-content:center;}
         .qr svg{width:100%;height:100%;}
@@ -32,7 +32,19 @@
         .step .n{flex:none;width:24px;height:24px;border-radius:50%;background:#E1F5EE;color:#0F6E56;font-size:12.5px;font-weight:800;display:grid;place-items:center;}
         .step b{color:#1B1E22;}
         .card__foot{margin-top:24px;padding-top:16px;border-top:1px solid #eee;font-size:12px;color:#9aa2ad;}
-        @media print{ body{background:#fff;} .toolbar,.owner-note{display:none !important;} .sheet{box-shadow:none;margin:0 auto;border-radius:0;max-width:100%;} }
+        @page{size:A4;margin:10mm;}
+        /* Print = a wall sign: the code ~95 mm wide (scans from about a metre), a 4-module white
+           margin inside the frame, and the card filling one A4 page. */
+        @media print{ body{background:#fff;} .toolbar,.owner-note{display:none !important;}
+            .sheet{box-shadow:none;margin:0 auto;border-radius:0;max-width:100%;}
+            .card__top{padding:7mm 8mm 6mm;} .card__logo{width:13mm;height:13mm;margin-bottom:3mm;}
+            .qr-zone{padding:7mm 6mm 5mm;}
+            .qr-frame{padding:12mm;border-width:1mm;border-radius:6mm;box-shadow:none;}
+            .qr{width:95mm;height:95mm;}
+            .card__scan{font-size:16pt;} .card__url{font-size:9pt;}
+            .card__body{padding:6mm 10mm 5mm;} .steps{max-width:130mm;gap:3mm;} .step{font-size:12.5pt;}
+            .card__foot{margin-top:5mm;padding-top:3mm;}
+        }
     </style>
 </head>
 <body>
