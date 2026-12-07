@@ -1,0 +1,361 @@
+<?php
+
+namespace Tests\Feature\Tenant;
+
+use App\Centresidence\Services\PaymentModeService;
+use App\Http\Controllers\Owner\OnboardingCardController;
+use App\Jobs\SendSmsJob;
+use App\Mail\PayLinkMail;
+use App\Models\PayCardCode;
+use App\Models\Property;
+use App\Models\User;
+use App\Services\PayCard\PayCardService;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\View;
+use Tests\TestCase;
+
+/**
+ * The inside PROPERTY pay card (pay-card sitting, built 2026-12-07).
+ *
+ * One landlord (10) with Riverside Court (property 1: tenants Tia, Tom, and a CLOSED old tenancy)
+ * and Hilltop (property 2: tenant Hil). A second landlord (20) owns property 3.
+ * Tia owes October (overdue) + December; Tom owes one December invoice.
+ *
+ * Guards under test: the card never reveals who lives here; links go only to the matched tenant's
+ * own phone/email; re-sends are capped; with several unpaid months the tenant picks; every jump
+ * between invoices stays inside ONE tenant; the owner prints only their own property's card.
+ */
+class PayCardTest extends TestCase
+{
+    private string $code;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['database.connections.pc_sqlite' => ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '', 'foreign_key_constraints' => false]]);
+        config(['database.default' => 'pc_sqlite', 'mail.status' => 1]);
+        DB::purge('pc_sqlite');
+        \Illuminate\Database\Eloquent\Model::unguard();
+
+        // Render the page bodies under a bare layout (the real site chrome isn't under test).
+        View::getFinder()->prependLocation(__DIR__ . '/pay-card-views');
+
+        $mk = function (string $table, array $cols, bool $soft = true) {
+            Schema::create($table, function ($t) use ($cols, $soft) {
+                $t->id();
+                foreach ($cols as $c) {
+                    $t->string($c)->nullable();
+                }
+                if ($soft) {
+                    $t->softDeletes();
+                }
+                $t->timestamps();
+            });
+        };
+        $mk('users', ['first_name', 'last_name', 'email', 'contact_number', 'role', 'owner_user_id', 'status']);
+        $mk('settings', ['option_key', 'option_value'], false);
+        $mk('languages', ['name', 'code', 'default']); // CommonMiddleware picks the locale
+        $mk('properties', ['owner_user_id', 'name']);
+        $mk('property_units', ['property_id', 'unit_name']);
+        $mk('tenants', ['user_id', 'owner_user_id', 'property_id', 'unit_id', 'status', 'pay_token']);
+        $mk('invoices', ['owner_user_id', 'tenant_id', 'property_id', 'property_unit_id', 'status', 'amount', 'month',
+            'due_date', 'invoice_no', 'name', 'payment_token', 'payment_token_expires_at']);
+        $mk('invoice_items', ['invoice_id', 'invoice_type_id', 'amount'], false);
+        $mk('invoice_types', ['name']);
+        $mk('orders', ['invoice_id', 'payment_status', 'payment_id']);
+        Schema::create('owners', function ($t) {
+            $t->id(); $t->unsignedBigInteger('user_id');
+            $t->unsignedInteger('sms_credits')->default(0); $t->unsignedInteger('sms_granted_credits')->default(0);
+            $t->unsignedInteger('sms_purchased_credits')->default(0); $t->unsignedInteger('agreement_credits')->default(0);
+            $t->softDeletes(); $t->timestamps();
+        });
+        (require base_path('database/migrations/2026_12_08_000001_create_pay_card_codes_table.php'))->up();
+
+        DB::table('languages')->insert(['name' => 'English', 'code' => 'en', 'default' => (string) ACTIVE]);
+        // getOption() reads config('settings'), loaded at boot.
+        config(['settings.ADVANTA_STATUS' => '1', 'settings.send_email_status' => (string) ACTIVE]);
+        DB::table('users')->insert([
+            ['id' => 10, 'first_name' => 'Lan', 'last_name' => 'Lord', 'role' => USER_ROLE_OWNER, 'status' => USER_STATUS_ACTIVE, 'email' => 'lan@example.com', 'contact_number' => null, 'owner_user_id' => null],
+            ['id' => 20, 'first_name' => 'Oth', 'last_name' => 'Er', 'role' => USER_ROLE_OWNER, 'status' => USER_STATUS_ACTIVE, 'email' => 'oth@example.com', 'contact_number' => null, 'owner_user_id' => null],
+            ['id' => 31, 'first_name' => 'Tia', 'last_name' => 'Wan', 'role' => USER_ROLE_TENANT, 'status' => USER_STATUS_ACTIVE, 'email' => 'tia@example.com', 'contact_number' => '0712 345 678', 'owner_user_id' => 10],
+            ['id' => 32, 'first_name' => 'Tom', 'last_name' => 'Two', 'role' => USER_ROLE_TENANT, 'status' => USER_STATUS_ACTIVE, 'email' => 'tom@example.com', 'contact_number' => '+254722000111', 'owner_user_id' => 10],
+            ['id' => 33, 'first_name' => 'Hil', 'last_name' => 'Top', 'role' => USER_ROLE_TENANT, 'status' => USER_STATUS_ACTIVE, 'email' => 'hil@example.com', 'contact_number' => '0733000222', 'owner_user_id' => 10],
+            ['id' => 34, 'first_name' => 'Old', 'last_name' => 'Gone', 'role' => USER_ROLE_TENANT, 'status' => USER_STATUS_ACTIVE, 'email' => 'old@example.com', 'contact_number' => '0744000333', 'owner_user_id' => 10],
+        ]);
+        DB::table('owners')->insert([['user_id' => 10, 'sms_credits' => 5], ['user_id' => 20, 'sms_credits' => 5]]);
+        DB::table('properties')->insert([
+            ['id' => 1, 'owner_user_id' => 10, 'name' => 'Riverside Court'],
+            ['id' => 2, 'owner_user_id' => 10, 'name' => 'Hilltop'],
+            ['id' => 3, 'owner_user_id' => 20, 'name' => 'Elsewhere'],
+        ]);
+        DB::table('property_units')->insert([
+            ['id' => 1, 'property_id' => 1, 'unit_name' => 'A1'], ['id' => 2, 'property_id' => 1, 'unit_name' => 'A2'],
+            ['id' => 3, 'property_id' => 2, 'unit_name' => 'B1'], ['id' => 4, 'property_id' => 3, 'unit_name' => 'C1'],
+        ]);
+        DB::table('tenants')->insert([
+            ['id' => 1, 'user_id' => 31, 'owner_user_id' => 10, 'property_id' => 1, 'unit_id' => 1, 'status' => TENANT_STATUS_ACTIVE, 'pay_token' => 'tok-tia'],
+            ['id' => 2, 'user_id' => 32, 'owner_user_id' => 10, 'property_id' => 1, 'unit_id' => 2, 'status' => TENANT_STATUS_ACTIVE, 'pay_token' => 'tok-tom'],
+            ['id' => 3, 'user_id' => 33, 'owner_user_id' => 10, 'property_id' => 2, 'unit_id' => 3, 'status' => TENANT_STATUS_ACTIVE, 'pay_token' => 'tok-hil'],
+            ['id' => 4, 'user_id' => 34, 'owner_user_id' => 10, 'property_id' => 1, 'unit_id' => 1, 'status' => TENANT_STATUS_CLOSE, 'pay_token' => 'tok-old'],
+        ]);
+        $inv = fn (int $id, int $tenant, int $prop, int $unit, string $month, string $due, int $status = INVOICE_STATUS_PENDING, ?string $token = null) => [
+            'id' => $id, 'owner_user_id' => 10, 'tenant_id' => $tenant, 'property_id' => $prop, 'property_unit_id' => $unit,
+            'status' => $status, 'amount' => 12000, 'month' => $month, 'due_date' => $due, 'invoice_no' => 'INV' . $id, 'name' => $month,
+            'payment_token' => $token, 'payment_token_expires_at' => $token ? now()->addDays(10) : null,
+            'created_at' => now()->subDays(3), 'updated_at' => now()->subDays(3),
+        ];
+        DB::table('invoices')->insert([
+            $inv(101, 1, 1, 1, 'October', now()->subMonths(2)->toDateString()),
+            $inv(102, 1, 1, 1, 'December', now()->addDays(5)->toDateString(), INVOICE_STATUS_PENDING, 'inv-102'),
+            $inv(103, 1, 1, 1, 'September', now()->subMonths(3)->toDateString(), INVOICE_STATUS_PAID, 'inv-103'),
+            $inv(201, 2, 1, 2, 'December', now()->addDays(5)->toDateString()),
+            $inv(301, 3, 2, 3, 'December', now()->addDays(5)->toDateString()),
+        ]);
+
+        $this->code = app(PayCardService::class)->printCodeFor(Property::find(1))->code;
+
+        Queue::fake();
+        Mail::fake();
+    }
+
+    private function smsTexts(): array
+    {
+        return Queue::pushed(SendSmsJob::class)->map(function ($job) {
+            $r = new \ReflectionObject($job);
+            $get = fn ($p) => tap($r->getProperty($p))->setAccessible(true)->getValue($job);
+
+            return ['to' => $get('numbers')[0], 'text' => $get('message'), 'owner' => $get('ownerUserId')];
+        })->all();
+    }
+
+    // ── The card ────────────────────────────────────────────────────────────────────────────
+
+    public function test_the_card_shows_the_property_and_both_doors_but_nobody_who_lives_there(): void
+    {
+        $this->get('/r/' . $this->code)
+            ->assertOk()
+            ->assertSee('Riverside Court')
+            ->assertSee('Send my payment link')
+            ->assertSee('by SMS and email')
+            ->assertSee('New here?')
+            ->assertDontSee('Tia')
+            ->assertDontSee('12,000');
+
+        $this->assertSame(1, (int) PayCardCode::where('code', $this->code)->value('scans'));
+    }
+
+    public function test_a_registered_phone_gets_its_own_link_by_sms_on_the_owners_credits_and_by_email(): void
+    {
+        $this->post('/r/' . $this->code, ['phone' => '0712345678'])
+            ->assertRedirect('/r/' . $this->code)
+            ->assertSessionHas('pay_card_sent', true);
+
+        $link = route('scan.pay', 'tok-tia');
+        $sms = $this->smsTexts();
+        $this->assertCount(1, $sms);
+        $this->assertSame('0712 345 678', $sms[0]['to']);      // the number on file, not the typed one
+        $this->assertSame(10, $sms[0]['owner']);              // owner's credits
+        $this->assertStringContainsString($link, $sms[0]['text']);
+        Mail::assertQueued(PayLinkMail::class, fn ($m) => $m->hasTo('tia@example.com') && $m->payUrl === $link);
+        Mail::assertQueued(PayLinkMail::class, 1);
+    }
+
+    public function test_an_unknown_number_gets_the_identical_reply_and_nothing_is_sent(): void
+    {
+        $known = $this->post('/r/' . $this->code, ['phone' => '+254 712 345 678']);
+        Queue::fake();
+        Mail::fake();
+        $unknown = $this->post('/r/' . $this->code, ['phone' => '0700000999']);
+
+        $this->assertSame($known->headers->get('Location'), $unknown->headers->get('Location'));
+        $unknown->assertSessionHas('pay_card_sent', true);
+        Queue::assertNotPushed(SendSmsJob::class);
+        Mail::assertNothingQueued();
+
+        $this->followingRedirects()->post('/r/' . $this->code, ['phone' => 'not a phone'])
+            ->assertSee('If this number is registered here, your payment link is on its way.')
+            ->assertSee('Check your SMS or email.');
+    }
+
+    public function test_a_tenant_of_another_property_or_a_closed_tenancy_never_gets_a_link_here(): void
+    {
+        $this->post('/r/' . $this->code, ['phone' => '0733000222']); // Hil lives at Hilltop
+        $this->post('/r/' . $this->code, ['phone' => '0744000333']); // Old's tenancy here is closed
+
+        Queue::assertNotPushed(SendSmsJob::class);
+        Mail::assertNothingQueued();
+
+        // Positive control: Hil on Hilltop's own card.
+        $hilltop = app(PayCardService::class)->printCodeFor(Property::find(2))->code;
+        $this->post('/r/' . $hilltop, ['phone' => '0733000222']);
+        $this->assertStringContainsString(route('scan.pay', 'tok-hil'), $this->smsTexts()[0]['text']);
+    }
+
+    public function test_resends_are_capped_per_tenant_so_nobody_can_drain_the_owners_credits(): void
+    {
+        $send = fn () => $this->post('/r/' . $this->code, ['phone' => '0712345678']);
+
+        $send();
+        $send();                                      // within 10 minutes: dropped
+        $this->assertCount(1, $this->smsTexts());
+
+        $this->travel(11)->minutes(); $send();
+        $this->travel(11)->minutes(); $send();
+        $this->travel(11)->minutes(); $send();        // 4th in a day: dropped
+        $this->assertCount(3, $this->smsTexts());
+
+        // Another tenant is not held back by Tia's cap.
+        $this->post('/r/' . $this->code, ['phone' => '0722000111']);
+        $this->assertCount(4, $this->smsTexts());
+    }
+
+    public function test_an_owner_without_sms_credits_reaches_tenants_by_email_only_and_the_page_says_so(): void
+    {
+        DB::table('owners')->where('user_id', 10)->update(['sms_credits' => 0]);
+
+        $this->get('/r/' . $this->code)->assertSee('by email')->assertDontSee('by SMS');
+        $this->post('/r/' . $this->code, ['phone' => '0712345678']);
+
+        Queue::assertNotPushed(SendSmsJob::class);
+        Mail::assertQueued(PayLinkMail::class, 1);
+        $this->followingRedirects()->get('/r/' . $this->code)->assertDontSee('Check your SMS');
+    }
+
+    public function test_with_no_channel_at_all_the_phone_form_is_replaced_by_sign_in(): void
+    {
+        DB::table('owners')->where('user_id', 10)->update(['sms_credits' => 0]);
+        config(['settings.send_email_status' => '0']);
+
+        $this->get('/r/' . $this->code)->assertOk()->assertDontSee('Send my payment link')->assertSee('Sign in to pay');
+    }
+
+    public function test_an_owner_who_left_or_a_switched_off_code_shows_a_neutral_inactive_page(): void
+    {
+        DB::table('users')->where('id', 10)->update(['status' => USER_STATUS_DELETED]);
+        $this->get('/r/' . $this->code)->assertStatus(410)->assertDontSee('Riverside Court');
+        $this->post('/r/' . $this->code, ['phone' => '0712345678'])->assertStatus(410);
+        Queue::assertNotPushed(SendSmsJob::class);
+
+        DB::table('users')->where('id', 10)->update(['status' => USER_STATUS_ACTIVE]);
+        $this->get('/r/' . $this->code)->assertOk();
+
+        $this->artisan('paycard:point', ['code' => $this->code, '--off' => true])->assertSuccessful();
+        $this->get('/r/' . $this->code)->assertStatus(410);
+        $this->get('/r/NOPE999')->assertStatus(410);
+    }
+
+    public function test_a_collected_plate_can_be_re_pointed_to_another_property(): void
+    {
+        $this->artisan('paycard:point', ['--new' => true, '--property' => 1, '--form' => 'plate', '--paid-by' => 'centresidence'])->assertSuccessful();
+        $plate = PayCardCode::where('form', 'plate')->firstOrFail();
+        $this->assertSame('centresidence', $plate->paid_by);
+        $this->get('/r/' . $plate->code)->assertSee('Riverside Court');
+
+        $this->artisan('paycard:point', ['code' => $plate->code, '--property' => 2])->assertSuccessful();
+        $this->get('/r/' . $plate->code)->assertSee('Hilltop')->assertDontSee('Riverside Court');
+    }
+
+    // ── Straight in: signed in, or a remembered phone ───────────────────────────────────────
+
+    public function test_a_signed_in_tenant_goes_straight_to_their_own_page_but_only_at_their_own_property(): void
+    {
+        $this->actingAs(User::find(31))->get('/r/' . $this->code)->assertRedirect(route('scan.pay', 'tok-tia'));
+        $this->actingAs(User::find(33))->get('/r/' . $this->code)->assertOk()->assertSee('Send my payment link');
+    }
+
+    public function test_a_phone_that_opened_its_link_is_remembered_only_at_its_own_property_and_can_be_forgotten(): void
+    {
+        $this->get(route('scan.pay', 'tok-tom'))->assertCookie(PayCardService::REMEMBER_COOKIE, '2');
+
+        $this->withCookie(PayCardService::REMEMBER_COOKIE, '2')->get('/r/' . $this->code)
+            ->assertRedirect(route('scan.pay', 'tok-tom'));
+
+        $hilltop = app(PayCardService::class)->printCodeFor(Property::find(2))->code;
+        $this->withCookie(PayCardService::REMEMBER_COOKIE, '2')->get('/r/' . $hilltop)->assertOk(); // Tom doesn't live there
+        $this->withCookie(PayCardService::REMEMBER_COOKIE, '4')->get('/r/' . $this->code)->assertOk(); // closed tenancy
+
+        $this->get(route('pay-card.forget'))->assertCookieExpired(PayCardService::REMEMBER_COOKIE);
+    }
+
+    // ── Which month ─────────────────────────────────────────────────────────────────────────
+
+    public function test_one_unpaid_invoice_goes_straight_to_it_and_several_make_the_tenant_pick(): void
+    {
+        $r = $this->get(route('scan.pay', 'tok-tom'));
+        $token = DB::table('invoices')->where('id', 201)->value('payment_token');
+        $this->assertNotEmpty($token);
+        $r->assertRedirect(route('instant.invoice.pay', $token));
+
+        $this->get(route('scan.pay', 'tok-tia'))
+            ->assertOk()
+            ->assertSee('Which month are you paying?')
+            ->assertSeeInOrder(['Pay October · KES 12,000', 'Pay December · KES 12,000'])
+            ->assertDontSee('September');             // paid
+    }
+
+    public function test_picking_only_reaches_the_tenants_own_unpaid_invoices(): void
+    {
+        $this->get(route('scan.pay.pick', ['token' => 'tok-tia', 'invoice' => 201]))->assertNotFound(); // Tom's
+        $this->get(route('scan.pay.pick', ['token' => 'tok-tia', 'invoice' => 103]))->assertNotFound(); // paid
+        $this->get(route('scan.pay.pick', ['token' => 'tok-old', 'invoice' => 101]))->assertStatus(410); // closed tenancy
+
+        $this->get(route('scan.pay.pick', ['token' => 'tok-tia', 'invoice' => 101]))
+            ->assertRedirect(route('instant.invoice.pay', DB::table('invoices')->where('id', 101)->value('payment_token')));
+    }
+
+    public function test_the_pay_page_names_the_month_and_shows_what_else_is_owed(): void
+    {
+        $this->mock(PaymentModeService::class, fn ($m) => $m->shouldReceive('currentMode')->andReturn('transaction'));
+
+        $this->get(route('instant.invoice.pay', 'inv-102'))
+            ->assertOk()
+            ->assertSee('Pay December · KES 12,000')
+            ->assertSee('You also owe')
+            ->assertSee('October')
+            ->assertSee(route('instant.invoice.switch', ['token' => 'inv-102', 'invoice' => 101]), false)
+            ->assertDontSee('switch/201')              // never another tenant's invoice
+            ->assertDontSee('Forget this phone');
+
+        // After paying December: "still unpaid" October, and the receipt names the month.
+        DB::table('invoices')->where('id', 102)->update(['status' => INVOICE_STATUS_PAID]);
+        DB::table('orders')->insert(['invoice_id' => 102, 'payment_status' => INVOICE_STATUS_PAID, 'payment_id' => 'MPX1', 'created_at' => now()]);
+        $this->get(route('instant.invoice.pay', 'inv-102'))
+            ->assertSee('December is fully paid.')
+            ->assertSee('Still unpaid')
+            ->assertSee('October');
+    }
+
+    public function test_switching_months_stays_inside_the_same_tenant(): void
+    {
+        $this->get(route('instant.invoice.switch', ['token' => 'inv-102', 'invoice' => 201]))->assertNotFound(); // Tom's
+        $this->get(route('instant.invoice.switch', ['token' => 'inv-102', 'invoice' => 103]))->assertNotFound(); // paid
+
+        DB::table('invoices')->where('id', 102)->update(['payment_token_expires_at' => now()->subDay()]);
+        $this->get(route('instant.invoice.switch', ['token' => 'inv-102', 'invoice' => 101]))->assertNotFound(); // dead link
+        DB::table('invoices')->where('id', 102)->update(['payment_token_expires_at' => now()->addDay()]);
+
+        $this->get(route('instant.invoice.switch', ['token' => 'inv-102', 'invoice' => 101]))
+            ->assertRedirect(route('instant.invoice.pay', DB::table('invoices')->where('id', 101)->value('payment_token')));
+    }
+
+    // ── Owner side ──────────────────────────────────────────────────────────────────────────
+
+    public function test_the_owner_prints_one_stable_card_for_their_own_property_only(): void
+    {
+        $this->actingAs(User::find(10));
+        $ctl = app(OnboardingCardController::class);
+        $view = $ctl->show(1, app(PayCardService::class));
+        $this->assertSame(route('pay-card.show', $this->code), $view->getData()['url']);
+        $this->assertStringContainsString('Riverside Court', $view->render());
+        $this->assertSame($view->getData()['url'], $ctl->show(1, app(PayCardService::class))->getData()['url']); // same code on reprint
+        $this->assertSame(1, PayCardCode::where('property_id', 1)->count());
+
+        $this->actingAs(User::find(20));
+        $this->expectException(ModelNotFoundException::class);
+        $ctl->show(1, app(PayCardService::class));
+    }
+}

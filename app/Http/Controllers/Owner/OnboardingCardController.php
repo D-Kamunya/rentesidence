@@ -8,19 +8,20 @@ use App\Models\Tenant;
 use SimpleSoftwareIO\QrCode\Facades\QrCode;
 
 /**
- * A printable, per-property tenant onboarding card: the property name + a QR code that opens the
- * "get started" on-ramp (install the app / sign in). The owner prints it and pins it on the
- * property's notice board — replacing manual, per-tenant training with a scannable doorway.
+ * Printable QR cards.
+ *  - show():    the PROPERTY pay card (pay-card sitting, 2026-12-07). One QR for a common wall INSIDE
+ *               the property: "Pay rent" (phone → the tenant's own pay link) + "New here?" (set up an
+ *               account). It replaced the old onboarding card, so the building carries ONE inside QR.
+ *               The QR holds a re-pointable short code (/r/{code}), never a property id.
+ *  - payCard(): the per-tenant card, an owner opt-in for single homes; kept INSIDE the home.
  */
 class OnboardingCardController extends Controller
 {
-    public function show($property)
+    public function show($property, \App\Services\PayCard\PayCardService $cards)
     {
         $property = Property::where('owner_user_id', auth()->id())->findOrFail($property);
 
-        // The QR lands tenants on the tenant on-ramp (install the app / sign in). /get-started
-        // is now the landlord acquisition landing, so point the poster at /rent-app instead.
-        $url = \Illuminate\Support\Facades\Route::has('rent-app') ? route('rent-app') : route('get-started');
+        $url = route('pay-card.show', $cards->printCodeFor($property)->code);
         // SVG needs no imagick/gd — safe on any host.
         $qr  = QrCode::format('svg')->size(240)->margin(0)->errorCorrection('M')->generate($url);
 
@@ -34,8 +35,8 @@ class OnboardingCardController extends Controller
 
     /**
      * A printable scan-to-pay card for one tenant: their unit + a QR encoding the STABLE scan-to-pay
-     * link. The tenant scans it to pay their current rent by M-Pesa, no login — the owner can stick
-     * it on the unit door. The QR never changes; it resolves the current invoice each time.
+     * link. The tenant scans it to pay by M-Pesa, no login. Keep it INSIDE the home: scanning it shows
+     * the tenant's name and what they owe. The QR never changes; it resolves what's due each time.
      */
     public function payCard($tenant)
     {

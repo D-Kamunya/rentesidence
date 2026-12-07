@@ -320,6 +320,35 @@ class InvoiceController extends Controller
             ? collect()
             : app(\App\Services\MpesaAccountResolver::class)->forInvoice($invoice);
 
-        return view('tenant.invoices.instant-pay', compact('invoice', 'mpesaAccounts'));
+        // The tenant's OTHER unpaid months (same tenant only, looked up here — never from the request):
+        // an "also owe" banner while unpaid, "still unpaid" after paying (pay-card decision 3).
+        $otherUnpaid = \App\Services\PayCard\PayCardService::unpaidFor((int) $invoice->tenant_id)
+            ->where('id', '!=', $invoice->id)
+            ->values();
+
+        // This phone is remembered for this tenant → offer "Not you? Forget this phone".
+        $remembered = (string) request()->cookie(\App\Services\PayCard\PayCardService::REMEMBER_COOKIE) === (string) $invoice->tenant_id;
+
+        return view('tenant.invoices.instant-pay', compact('invoice', 'mpesaAccounts', 'otherUnpaid', 'remembered'));
+    }
+
+    /**
+     * Switch from one live instant-pay link to another unpaid month of the SAME tenant. The current
+     * token must be live; the target is looked up inside that tenant's own unpaid invoices only.
+     */
+    public function instantSwitch($token, $invoiceId)
+    {
+        $current = Invoice::where('payment_token', $token)
+            ->where('payment_token_expires_at', '>', now())
+            ->firstOrFail();
+
+        abort_if(empty($current->tenant_id), 404);
+        abort_if(optional($current->tenant)->status == TENANT_STATUS_CLOSE, 410, __('This payment link is no longer active — the tenancy has ended.'));
+
+        $target = Invoice::where('tenant_id', $current->tenant_id)
+            ->whereIn('status', [INVOICE_STATUS_PENDING, INVOICE_STATUS_OVER_DUE])
+            ->findOrFail($invoiceId);
+
+        return redirect()->route('instant.invoice.pay', ['token' => \App\Services\PayCard\PayCardService::liveToken($target)]);
     }
 }

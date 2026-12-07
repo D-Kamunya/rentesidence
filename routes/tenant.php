@@ -121,6 +121,11 @@ Route::group(['prefix' => 'tenant', 'as' => 'tenant.', 'middleware' => ['auth', 
 Route::get('/pay/invoice/{token}', [InvoiceController::class, 'instantRentPayShow'])
     ->name('instant.invoice.pay');
 
+// Switch an instant-pay link to another unpaid month of the SAME tenant (pay-card decision 3).
+Route::get('/pay/invoice/{token}/switch/{invoice}', [InvoiceController::class, 'instantSwitch'])
+    ->whereNumber('invoice')->middleware('throttle:30,1')
+    ->name('instant.invoice.switch');
+
 // Public receipt PDF download for the instant-pay flow (paid invoices only).
 Route::get('/pay/invoice/{token}/receipt', [InvoiceController::class, 'instantReceiptPdf'])
     ->name('instant.invoice.receipt');
