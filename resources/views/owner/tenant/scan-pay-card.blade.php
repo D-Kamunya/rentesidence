@@ -20,16 +20,19 @@
         .card__h1{font-size:25px;font-weight:800;margin:0;line-height:1.15;letter-spacing:-.01em;}
         .card__who{font-size:14px;color:#CFEFE2;margin:8px 0 0;}
         .card__body{padding:28px 32px 32px;text-align:center;}
-        .qr{width:240px;height:240px;margin:0 auto 8px;display:flex;align-items:center;justify-content:center;}
+        .qr-zone{background:#EFF7F3;padding:30px 24px 22px;text-align:center;border-bottom:1px solid #E1E6ED;}
+        .qr-frame{display:inline-block;padding:16px;background:#fff;border:3px solid #0F6E56;border-radius:22px;
+            box-shadow:0 6px 18px rgba(20,23,28,.08);}
+        .qr{width:220px;height:220px;margin:0;display:flex;align-items:center;justify-content:center;}
         .qr svg{width:100%;height:100%;}
-        .card__scan{font-size:15px;font-weight:700;color:#0F6E56;margin:8px 0 2px;}
-        .card__url{font-size:12px;color:#7C828C;font-family:ui-monospace,Menlo,Consolas,monospace;margin:0 0 22px;word-break:break-all;}
+        .card__scan{font-size:15px;font-weight:700;margin-top:14px !important;color:#0F6E56;margin:8px 0 2px;}
+        .card__url{font-size:12px;color:#7C828C;font-family:ui-monospace,Menlo,Consolas,monospace;margin:0;word-break:break-all;}
         .steps{text-align:left;display:flex;flex-direction:column;gap:12px;max-width:340px;margin:0 auto;}
         .step{display:flex;gap:12px;align-items:flex-start;font-size:14px;color:#4A4F57;line-height:1.5;}
         .step .n{flex:none;width:24px;height:24px;border-radius:50%;background:#E1F5EE;color:#0F6E56;font-size:12.5px;font-weight:800;display:grid;place-items:center;}
         .step b{color:#1B1E22;}
         .card__foot{margin-top:24px;padding-top:16px;border-top:1px solid #eee;font-size:12px;color:#9aa2ad;}
-        @media print{ body{background:#fff;} .toolbar{display:none;} .sheet{box-shadow:none;margin:0 auto;border-radius:0;max-width:100%;} }
+        @media print{ body{background:#fff;} .toolbar,.owner-note{display:none !important;} .sheet{box-shadow:none;margin:0 auto;border-radius:0;max-width:100%;} }
     </style>
 </head>
 <body>
@@ -37,7 +40,7 @@
         <button type="button" class="print" onclick="window.print()">{{ __('Print') }}</button>
         <a href="{{ route('owner.tenant.index') }}" class="back">{{ __('Back') }}</a>
     </div>
-    <p style="text-align:center;max-width:520px;margin:0 auto 8px;font-size:13px;color:#6b7280;line-height:1.5;padding:0 18px;">
+    <p class="owner-note" style="text-align:center;max-width:520px;margin:0 auto 8px;font-size:13px;color:#6b7280;line-height:1.5;padding:0 18px;">
         {{ __('Hand this to the tenant to keep INSIDE their home, not on the door: scanning it shows their name and what they owe. The code never changes; each scan pulls up what is due. For a building, use the property pay card instead.') }}
     </p>
 
@@ -52,14 +55,16 @@
                 @if(optional($tenant->property)->name) · {{ $tenant->property->name }}@endif
             </p>
         </div>
-        <div class="card__body">
-            <div class="qr">{!! $qrSvg !!}</div>
+        <div class="qr-zone">
+            <div class="qr-frame"><div class="qr">{!! $qrSvg !!}</div></div>
             <p class="card__scan">{{ __('Scan with your phone camera') }}</p>
             <p class="card__url">{{ $url }}</p>
+        </div>
+        <div class="card__body">
 
             <div class="steps">
                 <div class="step"><span class="n">1</span><span>{{ __('Scan the code with your') }} <b>{{ __('phone camera') }}</b>.</span></div>
-                <div class="step"><span class="n">2</span><span>{{ __('See') }} <b>{{ __('what rent is due') }}</b> {{ __('right now — no login needed.') }}</span></div>
+                <div class="step"><span class="n">2</span><span>{{ __('Pick the month and') }} <b>{{ __('check the amount') }}</b> {{ __('— no login needed.') }}</span></div>
                 <div class="step"><span class="n">3</span><span>{{ __('Pay with an') }} <b>{{ __('M-Pesa prompt') }}</b> {{ __('on your phone; your receipt is saved automatically.') }}</span></div>
             </div>
 
