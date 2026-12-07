@@ -376,6 +376,51 @@ class PayCardTest extends TestCase
             ->assertRedirect(route('instant.invoice.pay', DB::table('invoices')->where('id', 101)->value('payment_token')));
     }
 
+    // ── Proof of payment never expires ───────────────────────────────────────────────────────
+
+    public function test_an_expired_paid_link_still_confirms_the_payment_but_shows_nothing_personal(): void
+    {
+        DB::table('invoices')->where('id', 103)->update(['payment_token_expires_at' => now()->subYears(2)]);
+        DB::table('orders')->insert(['invoice_id' => 103, 'payment_status' => INVOICE_STATUS_PAID, 'payment_id' => 'MPX9', 'created_at' => '2026-09-03 10:15:00']);
+
+        $this->get(route('instant.invoice.pay', 'inv-103'))
+            ->assertOk()
+            ->assertSee('Payment confirmation')
+            ->assertSee('Riverside Court')
+            ->assertSee('#INV103')
+            ->assertSee('September')
+            ->assertSee('KES 12,000.00')
+            ->assertSee('03 Sep 2026 10:15')
+            ->assertSee(route('instant.invoice.receipt', 'inv-103'), false)
+            ->assertDontSee('Tia')                      // tenant
+            ->assertDontSee('Wan')
+            ->assertDontSee('Lan Lord')                 // landlord
+            ->assertDontSee('A1')                       // unit
+            ->assertDontSee('instant-invoice-pay-form') // nothing can be paid
+            ->assertDontSee('0712');                     // phone
+    }
+
+    public function test_an_expired_unpaid_link_stays_dead(): void
+    {
+        DB::table('invoices')->where('id', 102)->update(['payment_token_expires_at' => now()->subDay()]);
+        $this->get(route('instant.invoice.pay', 'inv-102'))->assertNotFound();
+    }
+
+    public function test_after_move_out_paid_invoices_still_confirm_and_unpaid_ones_take_no_payment(): void
+    {
+        DB::table('invoices')->insert([
+            ['id' => 401, 'owner_user_id' => 10, 'tenant_id' => 4, 'property_id' => 1, 'property_unit_id' => 1, 'status' => INVOICE_STATUS_PAID,
+             'amount' => 9000, 'month' => 'June', 'due_date' => now()->subMonths(6)->toDateString(), 'invoice_no' => 'INV401', 'name' => 'June',
+             'payment_token' => 'inv-401', 'payment_token_expires_at' => now()->addDays(3), 'created_at' => now()->subMonths(6), 'updated_at' => now()->subMonths(6)],
+            ['id' => 402, 'owner_user_id' => 10, 'tenant_id' => 4, 'property_id' => 1, 'property_unit_id' => 1, 'status' => INVOICE_STATUS_PENDING,
+             'amount' => 9000, 'month' => 'July', 'due_date' => now()->subMonths(5)->toDateString(), 'invoice_no' => 'INV402', 'name' => 'July',
+             'payment_token' => 'inv-402', 'payment_token_expires_at' => now()->addDays(3), 'created_at' => now()->subMonths(5), 'updated_at' => now()->subMonths(5)],
+        ]);
+
+        $this->get(route('instant.invoice.pay', 'inv-401'))->assertOk()->assertSee('Payment confirmation')->assertDontSee('Old Gone');
+        $this->get(route('instant.invoice.pay', 'inv-402'))->assertStatus(410);
+    }
+
     // ── Owner side ──────────────────────────────────────────────────────────────────────────
 
     public function test_the_owner_prints_one_stable_card_for_their_own_property_only(): void

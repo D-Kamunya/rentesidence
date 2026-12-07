@@ -21,7 +21,7 @@
         .card__h1{font-size:25px;font-weight:800;margin:0;line-height:1.15;letter-spacing:-.01em;}
         .card__body{padding:28px 32px 32px;text-align:center;}
         .qr-zone{background:#F1F5FA;padding:30px 24px 22px;text-align:center;border-bottom:1px solid #E1E6ED;}
-        .qr-frame{display:inline-block;padding:16px;background:#fff;border:3px solid #185FA5;border-radius:22px;
+        .qr-frame{display:inline-block;padding:30px;background:#fff;border:3px solid #185FA5;border-radius:22px;
             box-shadow:0 6px 18px rgba(20,23,28,.08);}
         .qr{width:220px;height:220px;margin:0;display:flex;align-items:center;justify-content:center;}
         .qr svg{width:100%;height:100%;}
@@ -35,7 +35,19 @@
         .card__new{margin:20px auto 0;max-width:340px;font-size:13.5px;font-weight:600;color:#185FA5;background:#E8F0F9;border-radius:10px;padding:10px 12px;}
         .card__mark{width:18px;height:18px;border-radius:5px;vertical-align:-4px;margin-right:6px;}
         .card__foot{margin-top:24px;padding-top:16px;border-top:1px solid #eee;font-size:12px;color:#9aa2ad;}
-        @media print{ body{background:#fff;} .toolbar,.owner-note{display:none !important;} .sheet{box-shadow:none;margin:0 auto;border-radius:0;max-width:100%;} }
+        @page{size:A4;margin:10mm;}
+        /* Print = a wall sign: the code ~95 mm wide (scans from about a metre), a 4-module white
+           margin inside the frame, and the card filling one A4 page. */
+        @media print{ body{background:#fff;} .toolbar,.owner-note{display:none !important;}
+            .sheet{box-shadow:none;margin:0 auto;border-radius:0;max-width:100%;}
+            .card__top{padding:7mm 8mm 6mm;} .card__logo{width:13mm;height:13mm;margin-bottom:3mm;}
+            .qr-zone{padding:7mm 6mm 5mm;}
+            .qr-frame{padding:12mm;border-width:1mm;border-radius:6mm;box-shadow:none;}
+            .qr{width:95mm;height:95mm;}
+            .card__scan{font-size:16pt;} .card__url{font-size:9pt;}
+            .card__body{padding:6mm 10mm 5mm;} .steps{max-width:130mm;gap:3mm;} .step{font-size:12.5pt;}
+            .card__foot{margin-top:5mm;padding-top:3mm;}
+        }
     </style>
 </head>
 <body>
@@ -62,7 +74,7 @@
             <div class="steps">
                 <div class="step"><span class="n">1</span><span>{{ __('Scan the code and enter') }} <b>{{ __('your phone number') }}</b>.</span></div>
                 <div class="step"><span class="n">2</span><span>{{ __('Open') }} <b>{{ __('your payment link') }}</b> {{ __('from your SMS or email.') }}</span></div>
-                <div class="step"><span class="n">3</span><span>{{ __('Pick the month, check the amount, then') }} <b>{{ __('approve the M-Pesa prompt') }}</b>.</span></div>
+                <div class="step"><span class="n">3</span><span>{{ __('Pick the month, check the amount, then') }} <b style="white-space:nowrap">{{ __('approve the M-Pesa prompt') }}</b>.</span></div>
             </div>
             <p class="card__new">{{ __('New here? Scan the same code to set up your tenant account.') }}</p>
 
