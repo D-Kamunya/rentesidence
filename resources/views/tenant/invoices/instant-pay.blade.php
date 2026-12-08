@@ -112,6 +112,8 @@
     .cs-also-owe__row { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 14px; color: #374151; padding: 6px 0; }
     .cs-also-owe__row + .cs-also-owe__row { border-top: 1px solid #F3E3C3; }
     .cs-also-owe__row a { font-weight: 700; color: #185FA5; text-decoration: none; white-space: nowrap; }
+    .cs-type-pill { display: inline-block; font-size: 11.5px; font-weight: 700; border-radius: 999px; padding: 2px 9px; margin: 0 2px; vertical-align: 1px; white-space: nowrap; }
+    .cs-switched { background: #E1F5EE; border: 1px solid #B5E3D0; color: #0F5B47; border-radius: 12px; padding: 10px 14px; font-size: 14px; }
     .cs-also-owe__more { font-size: 12.5px; color: #92590A; margin: 8px 0 0; }
     .cs-also-owe__tag { display: inline-block; margin-left: 6px; font-size: 11px; font-weight: 700; color: #B42318; background: #FEE4E2; border-radius: 999px; padding: 1px 8px; }
 
@@ -171,7 +173,7 @@
                             @if ($typeLabel)
                             <div class="row mb-2">
                                 <div class="col-6 text-muted">Type</div>
-                                <div class="col-6 text-end fw-semibold">{{ $typeLabel }}</div>
+                                <div class="col-6 text-end">@include('partials.invoice-type-pills', ['invoice' => $invoice])</div>
                             </div>
                             @endif
 
@@ -257,6 +259,13 @@
                             </div>
                         </div>
 
+                        {{-- Just switched from another month: say so, since two invoices can share a month. --}}
+                        @if (session('pay_switched'))
+                            <div class="cs-switched mb-3 cs-print-hide" role="status">
+                                {{ __('Now paying:') }} <b>{{ $invoice->month }}</b> @include('partials.invoice-type-pills', ['invoice' => $invoice]) · #{{ $invoice->invoice_no }}
+                            </div>
+                        @endif
+
                         {{-- The tenant's other unpaid months (same tenant only), right above the pay button.
                              While unpaid: "you also owe", so nobody pays one month thinking it was another.
                              After paying: "still unpaid". The oldest three, then a count. --}}
@@ -269,7 +278,7 @@
                                     @php $otherOverdue = \Carbon\Carbon::parse($other->due_date)->lt(today()); @endphp
                                     <div class="cs-also-owe__row">
                                         <span>
-                                            <b>{{ $other->month }}</b> · KES {{ number_format($other->amount, 2) }}
+                                            <b>{{ $other->month }}</b> @include('partials.invoice-type-pills', ['invoice' => $other]) · KES {{ number_format($other->amount, 2) }}
                                             <small class="text-muted d-block">{{ __('due :date', ['date' => \Carbon\Carbon::parse($other->due_date)->format('j M Y')]) }} · #{{ $other->invoice_no }}@if ($otherOverdue)<span class="cs-also-owe__tag">{{ __('Overdue') }}</span>@endif</small>
                                         </span>
                                         <a href="{{ route('instant.invoice.switch', ['token' => $invoice->payment_token, 'invoice' => $other->id]) }}">
@@ -341,7 +350,7 @@
                                     <button type="button"
                                             id="instantPayBtn"
                                             class="btn btn-mpesa btn-lg shadow-sm fw-bold py-3">
-                                        {{ __('Pay :month · KES :amount', ['month' => $invoice->month, 'amount' => number_format($invoice->amount, fmod((float) $invoice->amount, 1) == 0 ? 0 : 2)]) }}
+                                        {{ \App\Services\PayCard\PayCardService::payLabel($invoice) }}
                                     </button>
                                 @endif
                             </div>
