@@ -209,18 +209,22 @@ final class PayCardService
 
     // ── Invoices ─────────────────────────────────────────────────────────────
 
-    /** A tenant's unpaid invoices, oldest due first. */
+    /** A tenant's unpaid invoices that have something to pay, oldest due first. */
     public static function unpaidFor(int $tenantId): Collection
     {
         if ($tenantId < 1) {
             return collect();
         }
 
+        // Only invoices with something to pay: a total of zero or less is a credit (negative lines are
+        // fine as discounts, but a whole invoice <= 0 is never "owed" and can't take an M-Pesa push).
         return Invoice::where('tenant_id', $tenantId)
             ->whereIn('status', [INVOICE_STATUS_PENDING, INVOICE_STATUS_OVER_DUE])
             ->orderBy('due_date')
             ->orderBy('id')
-            ->get();
+            ->get()
+            ->filter(fn (Invoice $i) => (float) $i->amount > 0)
+            ->values();
     }
 
     /** The invoice's instant-pay token, refreshed only when missing/expired (sent links keep working). */
