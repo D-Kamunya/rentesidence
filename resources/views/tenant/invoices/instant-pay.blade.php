@@ -109,13 +109,20 @@
     /* "You also owe" / "Still unpaid" — the tenant's other unpaid months. */
     .cs-also-owe { border: 1px solid #F3D9A4; background: #FFF8EB; border-radius: 12px; padding: 12px 14px; }
     .cs-also-owe__title { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #92590A; margin: 0 0 6px; }
-    .cs-also-owe__row { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 14px; color: #374151; padding: 6px 0; }
+    .cs-also-owe__row { padding: 10px 0; font-size: 14px; color: #374151; }
     .cs-also-owe__row + .cs-also-owe__row { border-top: 1px solid #F3E3C3; }
-    .cs-also-owe__row a { font-weight: 700; color: #185FA5; text-decoration: none; white-space: nowrap; }
+    .cs-also-owe__top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+    .cs-also-owe__what { min-width: 0; }
+    .cs-also-owe__amt { flex: none; font-weight: 700; color: #1B1E22; white-space: nowrap; }
+    .cs-also-owe__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; font-size: 12.5px; color: #6B7280; margin-top: 3px; }
+    .cs-also-owe__no { white-space: nowrap; }
+    .cs-also-owe__act { text-align: right; margin-top: 6px; }
+    .cs-also-owe__act a { display: inline-block; font-weight: 700; font-size: 13.5px; color: #185FA5; text-decoration: none; border: 1.5px solid #C9DAEE; background: #fff; border-radius: 999px; padding: 5px 14px; white-space: nowrap; }
+    .cs-also-owe__act a:hover { border-color: #185FA5; color: #0F4A84; }
     .cs-type-pill { display: inline-block; font-size: 11.5px; font-weight: 700; border-radius: 999px; padding: 2px 9px; margin: 0 2px; vertical-align: 1px; white-space: nowrap; }
     .cs-switched { background: #E1F5EE; border: 1px solid #B5E3D0; color: #0F5B47; border-radius: 12px; padding: 10px 14px; font-size: 14px; }
     .cs-also-owe__more { font-size: 12.5px; color: #92590A; margin: 8px 0 0; }
-    .cs-also-owe__tag { display: inline-block; margin-left: 6px; font-size: 11px; font-weight: 700; color: #B42318; background: #FEE4E2; border-radius: 999px; padding: 1px 8px; }
+    .cs-also-owe__tag { display: inline-block; font-size: 11px; font-weight: 700; color: #B42318; background: #FEE4E2; border-radius: 999px; padding: 1px 8px; }
 
     /* Prominent "it's paid" cue — the Download button took the spot the big Paid button used to own. */
     .cs-paid-check {
@@ -277,13 +284,20 @@
                                 @foreach ($otherUnpaid->take(3) as $other)
                                     @php $otherOverdue = \Carbon\Carbon::parse($other->due_date)->lt(today()); @endphp
                                     <div class="cs-also-owe__row">
-                                        <span>
-                                            <b>{{ $other->month }}</b> @include('partials.invoice-type-pills', ['invoice' => $other]) · KES {{ number_format($other->amount, 2) }}
-                                            <small class="text-muted d-block">{{ __('due :date', ['date' => \Carbon\Carbon::parse($other->due_date)->format('j M Y')]) }} · #{{ $other->invoice_no }}@if ($otherOverdue)<span class="cs-also-owe__tag">{{ __('Overdue') }}</span>@endif</small>
-                                        </span>
-                                        <a href="{{ route('instant.invoice.switch', ['token' => $invoice->payment_token, 'invoice' => $other->id]) }}">
-                                            {{ $invoice->status == 1 ? __('Pay') : __('Pay this instead') }}
-                                        </a>
+                                        <div class="cs-also-owe__top">
+                                            <span class="cs-also-owe__what"><b>{{ $other->month }}</b> @include('partials.invoice-type-pills', ['invoice' => $other])</span>
+                                            <span class="cs-also-owe__amt">KES {{ number_format($other->amount, 2) }}</span>
+                                        </div>
+                                        <div class="cs-also-owe__meta">
+                                            <span>{{ __('due :date', ['date' => \Carbon\Carbon::parse($other->due_date)->format('j M Y')]) }}</span>
+                                            <span class="cs-also-owe__no">#{{ $other->invoice_no }}</span>
+                                            @if ($otherOverdue)<span class="cs-also-owe__tag">{{ __('Overdue') }}</span>@endif
+                                        </div>
+                                        <div class="cs-also-owe__act">
+                                            <a href="{{ route('instant.invoice.switch', ['token' => $invoice->payment_token, 'invoice' => $other->id]) }}">
+                                                {{ $invoice->status == 1 ? __('Pay') : __('Pay this instead') }} →
+                                            </a>
+                                        </div>
                                     </div>
                                 @endforeach
                                 @if ($otherUnpaid->count() > 3)
@@ -346,6 +360,11 @@
                                         <i class="fas fa-print me-2"></i> {{ __('Print') }}
                                     </button>
                                     <p class="text-center text-muted small mt-3 mb-0 cs-print-hide">{{ __('This page is your receipt.') }}</p>
+                                @elseif ((float) $invoice->amount <= 0)
+                                    {{-- A total of zero or less is a credit, not a debt: nothing to pay here. --}}
+                                    <div class="alert alert-secondary mb-0 text-center small">
+                                        {{ __('There is nothing to pay on this invoice (KES :amount). If that looks wrong, ask your landlord.', ['amount' => number_format($invoice->amount, 2)]) }}
+                                    </div>
                                 @else
                                     <button type="button"
                                             id="instantPayBtn"

@@ -362,6 +362,7 @@ class InvoiceController extends Controller
         $target = Invoice::where('tenant_id', $current->tenant_id)
             ->whereIn('status', [INVOICE_STATUS_PENDING, INVOICE_STATUS_OVER_DUE])
             ->findOrFail($invoiceId);
+        abort_if((float) $target->amount <= 0, 404); // a credit, not something to pay
 
         return redirect()->route('instant.invoice.pay', ['token' => \App\Services\PayCard\PayCardService::liveToken($target)])
             ->with('pay_switched', true);

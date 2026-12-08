@@ -62,6 +62,7 @@ class ScanToPayController extends Controller
         $invoice = Invoice::where('tenant_id', $tenant->id)
             ->whereIn('status', [INVOICE_STATUS_PENDING, INVOICE_STATUS_OVER_DUE])
             ->findOrFail($invoiceId);
+        abort_if((float) $invoice->amount <= 0, 404); // a credit, not something to pay
 
         return redirect()->route('instant.invoice.pay', ['token' => PayCardService::liveToken($invoice)]);
     }
