@@ -35,6 +35,11 @@
   .pc-sent{background:#E1F5EE;border:1px solid #B5E3D0;color:#0F5B47;border-radius:12px;padding:12px 14px;font-size:14px;line-height:1.55;margin:0 0 16px;}
   .pc-wait{background:#FFF8EB;border:1px solid #F3D9A4;color:#7A4B07;border-radius:12px;padding:12px 14px;font-size:14px;line-height:1.55;margin:0 0 16px;}
   .pc-limits{font-size:12.5px;color:#9aa2ad;margin:10px 0 0;text-align:center;}
+  .pc-btn--pay[disabled]{background:#7FBF8A;cursor:progress;}
+  .pc-spin{display:inline-block;width:16px;height:16px;margin-right:8px;vertical-align:-3px;border-radius:50%;
+    border:2px solid rgba(255,255,255,.45);border-top-color:#fff;animation:pc-spin .8s linear infinite;}
+  @keyframes pc-spin{to{transform:rotate(360deg)}}
+  .pc-field[readonly]{background:#F6F5F2;color:#6B7280;}
   .pc-err{color:#B42318;font-size:13px;margin:-6px 0 10px;}
   .pc-foot{text-align:center;font-size:12.5px;color:#9aa2ad;margin:22px 0 0;}
   .pc-signin{text-align:center;font-size:13.5px;color:#6B7280;margin:12px 0 0;}
@@ -70,11 +75,11 @@
 
     @if ($canSend)
       <p>{{ __('Enter the phone number your landlord has for you. We’ll send your personal payment link :where. Open it to see what’s due and pay by M-Pesa.', ['where' => $where]) }}</p>
-      <form method="POST" action="{{ route('pay-card.link', $code) }}">
+      <form method="POST" action="{{ route('pay-card.link', $code) }}" id="pcSendForm">
         @csrf
         <input class="pc-field" type="tel" name="phone" inputmode="tel" autocomplete="tel" placeholder="07XX XXX XXX" required maxlength="20" aria-label="{{ __('Your phone number') }}">
         @error('phone')<p class="pc-err">{{ $message }}</p>@enderror
-        <button type="submit" class="pc-btn pc-btn--pay">{{ __('Send my payment link') }}</button>
+        <button type="submit" class="pc-btn pc-btn--pay" data-sending="{{ __('Sending your link…') }}">{{ __('Send my payment link') }}</button>
       </form>
       <p class="pc-limits">{{ __('One link every 10 minutes, up to 3 a day.') }}</p>
     @else
@@ -93,4 +98,32 @@
   <p class="pc-foot">{{ __('Powered by Centresidence') }}</p>
 </div>
 </div>
+{{-- Sending state: one tap only. The button shows a spinner and locks, the number locks (readonly,
+     not disabled, so it is still submitted). Plain JS: this layout loads jQuery last. Coming back via
+     the Back button (page restored from cache) unlocks it again. --}}
+<script>
+(function () {
+  var form = document.getElementById('pcSendForm');
+  if (!form) return;
+  var btn = form.querySelector('button[type=submit]');
+  var input = form.querySelector('input[name=phone]');
+  var idle = btn.innerHTML;
+  form.addEventListener('submit', function (e) {
+    if (form.dataset.sending === '1') { e.preventDefault(); return; }
+    form.dataset.sending = '1';
+    input.readOnly = true;
+    btn.disabled = true;
+    btn.setAttribute('aria-busy', 'true');
+    btn.innerHTML = '<span class="pc-spin" aria-hidden="true"></span>' + btn.getAttribute('data-sending');
+  });
+  window.addEventListener('pageshow', function (ev) {
+    if (!ev.persisted) return;
+    form.dataset.sending = '';
+    input.readOnly = false;
+    btn.disabled = false;
+    btn.removeAttribute('aria-busy');
+    btn.innerHTML = idle;
+  });
+})();
+</script>
 @endsection

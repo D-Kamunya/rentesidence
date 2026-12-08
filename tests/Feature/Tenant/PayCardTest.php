@@ -142,6 +142,8 @@ class PayCardTest extends TestCase
             ->assertSee('Send my payment link')
             ->assertSee('by SMS and email')
             ->assertSee('New here?')
+            ->assertSee('id="pcSendForm"', false)          // one-tap sending state (spinner + lock)
+            ->assertSee('data-sending="Sending your link…"', false)
             ->assertDontSee('Tia')
             ->assertDontSee('12,000');
 
