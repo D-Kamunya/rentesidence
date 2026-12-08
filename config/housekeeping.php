@@ -20,4 +20,16 @@ return [
         'keep_days'   => (int) env('BACKUP_KEEP_DAYS', 14),     // every nightly backup for 2 weeks
         'keep_months' => (int) env('BACKUP_KEEP_MONTHS', 6),    // + the first backup of each month for 6 months
     ],
+    // Database rows (housekeeping:records, daily). Agreed with the user 2026-12-08. Money, tenancy
+    // and legal records are NEVER here: invoices, orders, payments, wallets/commissions, credit
+    // ledgers, agreements + their history, tenants.
+    'records' => [
+        'sms_history_months'         => (int) env('KEEP_SMS_HISTORY_MONTHS', 12), // owners may question SMS charges
+        'mail_history_months'        => (int) env('KEEP_MAIL_HISTORY_MONTHS', 6),
+        'notifications_read_days'    => (int) env('KEEP_READ_NOTIFICATIONS_DAYS', 90),
+        'notifications_unread_months'=> (int) env('KEEP_UNREAD_NOTIFICATIONS_MONTHS', 12),
+        'incidents_resolved_months'  => (int) env('KEEP_RESOLVED_INCIDENTS_MONTHS', 12), // open ones are never deleted
+        'batch'                      => 2000,  // rows per delete, so the tables never lock for long
+        'max_batches'                => 250,   // per table per run (500k rows); the rest goes next night
+    ],
 ];
