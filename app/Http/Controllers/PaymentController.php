@@ -39,6 +39,15 @@ class PaymentController extends Controller
             ->where('tenant_id', auth()->user()->tenant->id)
             ->findOrFail($request->invoice_id);
 
+        // Nothing to pay: an invoice totalling zero or less is a credit. Refuse before any STK push.
+        if ((float) $invoice->amount <= 0) {
+            $msg = __('There is nothing to pay on this invoice.');
+
+            return ($request->expectsJson() || $request->ajax())
+                ? response()->json(['success' => false, 'error' => $msg])
+                : redirect()->back()->with('error', $msg);
+        }
+
         // A move-in (booking) invoice for a unit that has since gone to someone else → refuse
         // before any payment starts.
         if ($blocker = app(\App\Services\TenantApplicationService::class)->moveInPaymentBlocker($invoice)) {
@@ -293,6 +302,11 @@ class PaymentController extends Controller
                 'success' => false,
                 'error'   => __('This payment link is no longer active — the tenancy has ended.'),
             ], 410);
+        }
+
+        // Nothing to pay: an invoice totalling zero or less is a credit. Refuse before any STK push.
+        if ((float) $invoice->amount <= 0) {
+            return response()->json(['success' => false, 'error' => __('There is nothing to pay on this invoice.')], 422);
         }
 
         // A move-in (booking) invoice for a unit that has since gone to someone else → refuse

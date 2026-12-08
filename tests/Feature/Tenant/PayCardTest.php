@@ -390,6 +390,27 @@ class PayCardTest extends TestCase
         $this->get(route('scan.pay', 'tok-tia'))->assertSeeInOrder(['Pay October rent · KES 12,000', 'Pay December water · KES 12,000']);
     }
 
+    public function test_a_credit_invoice_is_never_listed_as_owed_and_never_takes_a_payment(): void
+    {
+        $this->mock(PaymentModeService::class, fn ($m) => $m->shouldReceive('currentMode')->andReturn('transaction'));
+        DB::table('invoices')->insert(['id' => 104, 'owner_user_id' => 10, 'tenant_id' => 1, 'property_id' => 1, 'property_unit_id' => 1,
+            'status' => INVOICE_STATUS_PENDING, 'amount' => -1, 'month' => 'December', 'due_date' => now()->addDays(6)->toDateString(),
+            'invoice_no' => 'INV104', 'name' => 'Credit', 'payment_token' => 'inv-104', 'payment_token_expires_at' => now()->addDays(10),
+            'created_at' => now(), 'updated_at' => now()]);
+
+        $this->get(route('instant.invoice.pay', 'inv-102'))->assertSee('You also owe')->assertDontSee('INV104');
+        $this->get(route('scan.pay', 'tok-tia'))->assertDontSee('INV104');
+        $this->get(route('instant.invoice.switch', ['token' => 'inv-102', 'invoice' => 104]))->assertNotFound();
+        $this->get(route('scan.pay.pick', ['token' => 'tok-tia', 'invoice' => 104]))->assertNotFound();
+
+        // Its own page: no pay button, a plain note instead; the checkout refuses before any M-Pesa push.
+        $this->get(route('instant.invoice.pay', 'inv-104'))
+            ->assertSee('There is nothing to pay on this invoice')
+            ->assertDontSee('id="instantPayBtn"', false);
+        $this->postJson(route('instant.payment.checkout', 'inv-104'), ['mpesa_number' => '0712345678'])
+            ->assertStatus(422)->assertJson(['success' => false]);
+    }
+
     public function test_switching_months_stays_inside_the_same_tenant(): void
     {
         $this->get(route('instant.invoice.switch', ['token' => 'inv-102', 'invoice' => 201]))->assertNotFound(); // Tom's
