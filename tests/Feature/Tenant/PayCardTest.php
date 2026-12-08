@@ -363,6 +363,31 @@ class PayCardTest extends TestCase
             ->assertSee('October');
     }
 
+    public function test_invoice_types_tell_same_month_invoices_apart_and_a_switch_is_confirmed(): void
+    {
+        $this->mock(PaymentModeService::class, fn ($m) => $m->shouldReceive('currentMode')->andReturn('transaction'));
+        DB::table('invoice_types')->insert([['id' => 1, 'name' => 'Rent'], ['id' => 2, 'name' => 'Water']]);
+        DB::table('invoice_items')->insert([
+            ['invoice_id' => 101, 'invoice_type_id' => 1, 'amount' => 12000],
+            ['invoice_id' => 102, 'invoice_type_id' => 2, 'amount' => 12000],
+        ]);
+
+        // The pay button and the "also owe" row both name the type.
+        $this->get(route('instant.invoice.pay', 'inv-102'))
+            ->assertSee('Pay December water · KES 12,000')
+            ->assertSeeInOrder(['You also owe', 'October', 'Rent', 'Pay this instead'])
+            ->assertDontSee('Now paying:');
+
+        // Switching says where you landed.
+        $this->followingRedirects()->get(route('instant.invoice.switch', ['token' => 'inv-102', 'invoice' => 101]))
+            ->assertSee('Now paying:')
+            ->assertSee('Pay October rent · KES 12,000')
+            ->assertSeeInOrder(['You also owe', 'December', 'Water']);
+
+        // The month picker too.
+        $this->get(route('scan.pay', 'tok-tia'))->assertSeeInOrder(['Pay October rent · KES 12,000', 'Pay December water · KES 12,000']);
+    }
+
     public function test_switching_months_stays_inside_the_same_tenant(): void
     {
         $this->get(route('instant.invoice.switch', ['token' => 'inv-102', 'invoice' => 201]))->assertNotFound(); // Tom's
