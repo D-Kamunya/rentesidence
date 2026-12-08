@@ -239,6 +239,43 @@ final class PayCardService
         return $invoice->payment_token;
     }
 
+    // ── How an invoice is named to the payer ──────────────────────────────────
+
+    /** What the invoice is FOR (its item types), e.g. ['Rent'] or ['Rent', 'Water']. */
+    public static function typeNames(Invoice $invoice): array
+    {
+        return $invoice->invoiceItems->map(fn ($i) => optional($i->invoiceType)->name)
+            ->filter()->map(fn ($n) => trim((string) $n))->unique()->values()->all();
+    }
+
+    /**
+     * The pay button's words. The month alone can repeat (rent and water both "December"), so a
+     * single-type invoice also names its type: "Pay December water · KES 1".
+     */
+    public static function payLabel(Invoice $invoice): string
+    {
+        $types = self::typeNames($invoice);
+        $what = trim($invoice->month . (count($types) === 1 ? ' ' . mb_strtolower($types[0]) : ''));
+        $amount = number_format((float) $invoice->amount, fmod((float) $invoice->amount, 1) == 0 ? 0 : 2);
+
+        return __('Pay :what · KES :amount', ['what' => $what, 'amount' => $amount]);
+    }
+
+    /** Pill colours [background, text] per invoice type, stable for any custom type name. */
+    public static function pillColors(string $type): array
+    {
+        $known = [
+            'rent' => ['#E8F0F9', '#185FA5'], 'water' => ['#E0F4F8', '#0B6E85'], 'deposit' => ['#EFE9FB', '#5B3DB5'],
+            'security deposit' => ['#EFE9FB', '#5B3DB5'], 'electricity' => ['#FEF3DC', '#92590A'],
+            'repair' => ['#FDECE4', '#B54708'], 'late fee' => ['#FEE4E2', '#B42318'], 'service charge' => ['#E6F4EA', '#1E7B3A'],
+        ];
+        $palette = [['#E8F0F9', '#185FA5'], ['#E0F4F8', '#0B6E85'], ['#EFE9FB', '#5B3DB5'], ['#FEF3DC', '#92590A'],
+            ['#E6F4EA', '#1E7B3A'], ['#FDECE4', '#B54708'], ['#F1F3F6', '#475467']];
+        $key = mb_strtolower(trim($type));
+
+        return $known[$key] ?? $palette[crc32($key) % count($palette)];
+    }
+
     /** 07XX / 01XX / 7XXXXXXXX / +2547XX / 2547XX → 2547XXXXXXXX (digits only). */
     public function normalizePhone(string $raw): string
     {

@@ -337,7 +337,8 @@ class InvoiceController extends Controller
         // an "also owe" banner while unpaid, "still unpaid" after paying (pay-card decision 3).
         $otherUnpaid = \App\Services\PayCard\PayCardService::unpaidFor((int) $invoice->tenant_id)
             ->where('id', '!=', $invoice->id)
-            ->values();
+            ->values()
+            ->load('invoiceItems.invoiceType');
 
         // This phone is remembered for this tenant → offer "Not you? Forget this phone".
         $remembered = (string) request()->cookie(\App\Services\PayCard\PayCardService::REMEMBER_COOKIE) === (string) $invoice->tenant_id;
@@ -362,6 +363,7 @@ class InvoiceController extends Controller
             ->whereIn('status', [INVOICE_STATUS_PENDING, INVOICE_STATUS_OVER_DUE])
             ->findOrFail($invoiceId);
 
-        return redirect()->route('instant.invoice.pay', ['token' => \App\Services\PayCard\PayCardService::liveToken($target)]);
+        return redirect()->route('instant.invoice.pay', ['token' => \App\Services\PayCard\PayCardService::liveToken($target)])
+            ->with('pay_switched', true);
     }
 }

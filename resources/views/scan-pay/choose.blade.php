@@ -19,6 +19,7 @@
   .sp-tag{display:inline-block;margin-left:6px;font-size:11px;font-weight:700;border-radius:999px;padding:1px 8px;vertical-align:middle;}
   .sp-tag--late{color:#B42318;background:#FEE4E2;}
   .sp-tag--due{color:#92590A;background:#FEF3DC;}
+  .cs-type-pill{display:inline-block;font-size:11.5px;font-weight:700;border-radius:999px;padding:2px 9px;margin-left:4px;vertical-align:2px;white-space:nowrap;}
   .sp-pay{flex:none;display:inline-block;background:#3ab54a;color:#fff;font-weight:700;font-size:14px;border-radius:10px;
     padding:10px 14px;text-decoration:none;white-space:nowrap;}
   .sp-pay:hover{background:#2e8f3b;color:#fff;}
@@ -36,19 +37,18 @@
     @foreach ($invoices as $inv)
       @php
         $overdue = \Carbon\Carbon::parse($inv->due_date)->lt(today());
-        $types = $inv->invoiceItems->map(fn ($i) => optional($i->invoiceType)->name)->filter()->unique()->implode(', ');
       @endphp
       <div class="sp-row">
         <div>
-          <p class="sp-row__month">{{ $inv->month }}
+          <p class="sp-row__month">{{ $inv->month }} @include('partials.invoice-type-pills', ['invoice' => $inv])
             @if ($overdue)<span class="sp-tag sp-tag--late">{{ __('Overdue') }}</span>@else<span class="sp-tag sp-tag--due">{{ __('Due :date', ['date' => \Carbon\Carbon::parse($inv->due_date)->format('j M')]) }}</span>@endif
           </p>
           {{-- The month label carries no year and can repeat (rent + water both "September"), so the
                type and the full due date are what tell two rows apart. --}}
-          <p class="sp-row__meta">{{ $types ?: __('Invoice') }} · {{ __('due :date', ['date' => \Carbon\Carbon::parse($inv->due_date)->format('j M Y')]) }} · #{{ $inv->invoice_no }}</p>
+          <p class="sp-row__meta">{{ __('due :date', ['date' => \Carbon\Carbon::parse($inv->due_date)->format('j M Y')]) }} · #{{ $inv->invoice_no }}</p>
         </div>
         <a class="sp-pay" href="{{ route('scan.pay.pick', ['token' => $token, 'invoice' => $inv->id]) }}">
-          {{ __('Pay :month · KES :amount', ['month' => $inv->month, 'amount' => number_format($inv->amount, fmod((float) $inv->amount, 1) == 0 ? 0 : 2)]) }}
+          {{ \App\Services\PayCard\PayCardService::payLabel($inv) }}
         </a>
       </div>
     @endforeach
