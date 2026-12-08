@@ -32,6 +32,9 @@ class Kernel extends ConsoleKernel
             ->dailyAt('00:00')
             ->appendOutputTo(storage_path('logs/db_backup.log'));
 
+        // Disk housekeeping: logs, debug captures and backups all stay bounded (V1 died of a ~100 GB log).
+        $schedule->command('housekeeping:files')->hourly()->withoutOverlapping();
+
         // Comms safety net: surface persistent job failures (a send that didn't happen) to admins
         // daily, and prune old failed rows weekly so the table stays clean.
         $schedule->command('queue:alert-failed')->dailyAt('07:00')->withoutOverlapping();

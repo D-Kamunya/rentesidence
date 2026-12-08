@@ -16,37 +16,39 @@ class DatabaseBackup extends Command
         $database = DB::getDatabaseName();
         $tables = DB::select('SHOW TABLES');
 
-        $filePath = base_path('database/backups/' . date('Y-m-d_H-i-s') . '.sql');
+        // Gzipped (SQL compresses ~5-10x); housekeeping:files keeps 14 nightly + 6 monthly copies.
+        // Restore: gunzip < FILE.sql.gz | mysql DBNAME
+        $filePath = base_path('database/backups/' . date('Y-m-d_H-i-s') . '.sql.gz');
         File::ensureDirectoryExists(dirname($filePath));
-        $handle = fopen($filePath, 'w+');
+        $handle = gzopen($filePath, 'wb6');
 
-        fwrite($handle, "SET FOREIGN_KEY_CHECKS=0;\n\n");
+        gzwrite($handle, "SET FOREIGN_KEY_CHECKS=0;\n\n");
 
         foreach ($tables as $table) {
             $tableName = array_values((array)$table)[0];
 
             // Drop table if exists
-            fwrite($handle, "DROP TABLE IF EXISTS `$tableName`;\n");
+            gzwrite($handle, "DROP TABLE IF EXISTS `$tableName`;\n");
 
             // Create statement
             $create = DB::select("SHOW CREATE TABLE `$tableName`")[0]->{'Create Table'};
-            fwrite($handle, $create . ";\n\n");
+            gzwrite($handle, $create . ";\n\n");
 
-            // Data inserts
-            $rows = DB::table($tableName)->get();
+            // Data inserts (streamed row by row, not the whole table in memory)
+            $rows = DB::table($tableName)->cursor();
             foreach ($rows as $row) {
                 $vals = array_map(function ($v) {
                     return is_null($v) ? 'NULL' : "'" . addslashes($v) . "'";
                 }, (array) $row);
 
-                fwrite($handle, "INSERT INTO `$tableName` VALUES(" . implode(',', $vals) . ");\n");
+                gzwrite($handle, "INSERT INTO `$tableName` VALUES(" . implode(',', $vals) . ");\n");
             }
-            fwrite($handle, "\n\n");
+            gzwrite($handle, "\n\n");
         }
 
-        fwrite($handle, "SET FOREIGN_KEY_CHECKS=1;\n");
+        gzwrite($handle, "SET FOREIGN_KEY_CHECKS=1;\n");
 
-        fclose($handle);
+        gzclose($handle);
 
         $this->info("Database backup saved to: $filePath");
     }

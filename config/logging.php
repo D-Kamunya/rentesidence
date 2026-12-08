@@ -51,9 +51,11 @@ return [
     */
 
     'channels' => [
+        // One file per day, kept LOG_DAILY_DAYS (2026-12-08). It used to be a single laravel.log that
+        // never rotated; in V1 logs reached ~100 GB and took the server down. housekeeping:files caps sizes.
         'stack' => [
             'driver' => 'stack',
-            'channels' => ['single'],
+            'channels' => explode(',', env('LOG_STACK', 'daily')),
             'ignore_exceptions' => false,
         ],
 
@@ -67,7 +69,7 @@ return [
             'driver' => 'daily',
             'path' => storage_path('logs/laravel.log'),
             'level' => env('LOG_LEVEL', 'debug'),
-            'days' => 14,
+            'days' => (int) env('LOG_DAILY_DAYS', 14),
         ],
 
         'sms-mail' => [
