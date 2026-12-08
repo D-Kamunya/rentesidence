@@ -22,9 +22,9 @@ class OnboardingCardController extends Controller
         $property = Property::where('owner_user_id', auth()->id())->findOrFail($property);
 
         $url = route('pay-card.show', $cards->printCodeFor($property)->code);
-        // SVG needs no imagick/gd — safe on any host. Error correction Q: a wall code survives scuffs,
-        // fading or a pin through a corner (the link is short, so the modules stay large).
-        $qr  = QrCode::format('svg')->size(240)->margin(0)->errorCorrection('Q')->generate($url);
+        // SVG needs no imagick/gd — safe on any host. Error correction H (30%): the CS mark sits over the
+        // centre of the code and it still survives scuffs, fading or a pin through a corner.
+        $qr  = QrCode::format('svg')->size(240)->margin(0)->errorCorrection('H')->generate($url);
 
         return view('owner.property.onboarding-card', [
             'property' => $property,
@@ -46,7 +46,7 @@ class OnboardingCardController extends Controller
             ->findOrFail($tenant);
 
         $url = route('scan.pay', $tenant->ensurePayToken());
-        $qr  = QrCode::format('svg')->size(240)->margin(0)->errorCorrection('Q')->generate($url);
+        $qr  = QrCode::format('svg')->size(240)->margin(0)->errorCorrection('H')->generate($url);
 
         return view('owner.tenant.scan-pay-card', [
             'tenant'  => $tenant,
