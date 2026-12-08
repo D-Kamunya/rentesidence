@@ -34,6 +34,10 @@ class Kernel extends ConsoleKernel
 
         // Disk housekeeping: logs, debug captures and backups all stay bounded (V1 died of a ~100 GB log).
         $schedule->command('housekeeping:files')->hourly()->withoutOverlapping();
+        // Old operational history rows (SMS/email history, notifications, resolved incidents) and
+        // expired API tokens. Never money, tenancy or legal records.
+        $schedule->command('housekeeping:records')->dailyAt('03:45')->withoutOverlapping();
+        $schedule->command('passport:purge')->dailyAt('03:50')->withoutOverlapping();
 
         // Comms safety net: surface persistent job failures (a send that didn't happen) to admins
         // daily, and prune old failed rows weekly so the table stays clean.
