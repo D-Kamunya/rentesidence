@@ -17,6 +17,7 @@
   .pc-page{background:#FAF9F6;}
   .pc-wrap{max-width:520px;margin:0 auto;padding:150px 20px 90px;}
   .pc-hero{text-align:center;margin:0 0 22px;}
+  .pc-hero__icon{display:block;width:58px;height:58px;border-radius:16px;margin:0 auto 14px;box-shadow:0 8px 20px rgba(15,42,74,.18);}
   .pc-hero__eyebrow{font-size:12px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#185FA5;margin:0 0 8px;}
   .pc-hero h1{font-size:28px;font-weight:800;color:#1B1E22;margin:0;line-height:1.15;letter-spacing:-.01em;}
   .pc-card{background:#FFFFFF;border:1px solid #E6E1D8;border-radius:18px;padding:26px 24px;margin:0 0 16px;
@@ -42,6 +43,7 @@
 <div class="pc-page">
 <div class="pc-wrap">
   <div class="pc-hero">
+    <img src="{{ asset('assets/images/cs-icon.png') }}" alt="" class="pc-hero__icon">
     <p class="pc-hero__eyebrow">{{ __('Pay rent via Centresidence') }}</p>
     <h1>{{ $property->name }}</h1>
   </div>
