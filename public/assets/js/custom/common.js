@@ -1,3 +1,13 @@
+// Number boxes: scrolling over a focused number box must scroll the PAGE, never change the value.
+// (2026-12-08: an owner typed 1 in an invoice amount, scrolled on to the next field and saved -1.)
+// Releasing focus before the wheel's default action leaves the value as typed; arrow keys still work.
+document.addEventListener('wheel', function (e) {
+    var el = document.activeElement;
+    if (el && el === e.target && el.tagName === 'INPUT' && el.type === 'number') {
+        el.blur();
+    }
+}, { passive: true });
+
 $(document).on("submit", "form.ajax", function (event) {
     event.preventDefault();
     var enctype = $(this).prop("enctype");
