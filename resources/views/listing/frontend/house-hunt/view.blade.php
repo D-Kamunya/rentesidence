@@ -263,10 +263,13 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12V6a2 2 0 0 1 4 0M2 12h20v3a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5z"/></svg>
                 {{ $unit->bath ?? 'N/A' }} {{ __('bath') }}
               </span>
+              @php $parkingLabel = \App\Support\UnitFeatures::matchChoice('parking', $unit->parking); @endphp
+              @if ($parkingLabel)
               <span class="hd-spec">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 17V7h4a3 3 0 0 1 0 6H9"/></svg>
-                {{ $unit->parking ?? 'N/A' }} {{ __('parking') }}
+                {{ $parkingLabel }}
               </span>
+              @endif
             </div>
 
             @if(!empty($unit->amenities))

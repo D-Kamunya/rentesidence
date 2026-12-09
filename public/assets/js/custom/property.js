@@ -340,17 +340,6 @@ $(document).on("click", ".add-unit", function () {
     selector.modal("show");
 });
 
-// Condition / parking pickers: select the unit's value; an old free-text value that isn't one of the
-// choices is added as its own option, so saving never wipes it. "N/A"-style values mean nothing.
-function csSetUnitChoice($select, value) {
-    $select.find("option[data-legacy]").remove();
-    var v = $.trim(value || "");
-    if (["", "n/a", "na", "none", "nil", "-", "--", "no"].indexOf(v.toLowerCase()) !== -1) { $select.val(""); return; }
-    var match = $select.find("option").filter(function () { return this.value.toLowerCase() === v.toLowerCase(); }).first();
-    if (!match.length) { match = $("<option data-legacy>").val(v).text(v).appendTo($select); }
-    $select.val(match.val());
-}
-
 // Property wizard, unit step: copy unit 1's rooms, size, condition, parking and amenities to every
 // other unit (names, descriptions and photos stay per unit).
 $(document).on("click", ".js-unit-copy-first", function () {
@@ -403,8 +392,10 @@ function getDataEditRes(response) {
         this.checked = amen.keys.indexOf(this.value) !== -1;
     });
     selector.find("input[name=amenities_other]").val(amen.other || "");
-    csSetUnitChoice(selector.find("select[name=condition]"), response.data.unit.condition);
-    csSetUnitChoice(selector.find("select[name=parking]"), response.data.unit.parking);
+    // Condition / parking: the server maps old typed text onto a choice (or empty when meaningless).
+    var choices = response.data.choices || {};
+    selector.find("select[name=condition]").val(choices.condition || "");
+    selector.find("select[name=parking]").val(choices.parking || "");
     selector.find("input[name=general_rent]").val(response.data.unit.general_rent);
     // "Used as" only for a property used for BOTH; a unit there defaults to residential.
     var isMixed = (response.data.property && response.data.property.usage) === "mixed";

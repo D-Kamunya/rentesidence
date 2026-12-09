@@ -102,7 +102,8 @@
                                                 </div>
                                             </div>
                                         {{-- One card, two sections: .account-settings-rightside is full-height, so a second card pushed the table off screen. --}}
-                                                <div class="border-top mt-30 pt-25" id="invoicePrefix">
+                                                <div class="ip-section" id="invoicePrefix">
+                                            <span class="ip-eyebrow">{{ __('Numbering') }}</span>
                                             <h4 class="mb-2">{{ __('Invoice number prefix') }}</h4>
                                             {{-- The state is said in words, so an empty box never looks broken and a grey
                                                  placeholder is never mistaken for a saved value (queue 2026-12-09 #5). --}}
@@ -234,6 +235,9 @@
 @push('style')
     @include('common.layouts.datatable-style')
     <style>
+        /* Its own section, clearly apart from the invoice-types table above (it read as a display error). */
+        .ip-section { margin-top:56px; padding-top:32px; border-top:1px solid #e5e7eb; }
+        .ip-eyebrow { display:block; font-size:11px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:#9ca3af; margin-bottom:6px; }
         .ip-state { display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px; padding:12px 14px; margin:4px 0 18px;
             background:#F0F7FF; border:1px solid #D6E7F8; border-radius:10px; font-size:13.5px; color:#374151; max-width:640px; }
         .ip-state__label { font-weight:600; color:#0C447C; }
