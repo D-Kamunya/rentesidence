@@ -196,7 +196,9 @@
         selector.find(".is-invalid").removeClass("is-invalid");
         selector.find(".error-message").remove();
         selector.find("input[name=id]").val(response.data.invoice.id);
+        // The prefix is a label (the invoice's own, fixed number prefix); the hidden input mirrors it.
         selector.find("input[name=name]").val(response.data.invoice.name);
+        selector.find("[data-prefix-text]").text(response.data.invoice.name || "");
         selector.find("select[name=property_id]").val(response.data.invoice.property_id);
         getPropertyUnits(response.data.invoice.property_id);
         setTimeout(function () {

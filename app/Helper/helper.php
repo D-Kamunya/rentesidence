@@ -1137,8 +1137,9 @@ if (!function_exists('ownerInvoicePrefix')) {
      * once in Settings → Invoice Type; until they do, it's made from the business name on their
      * invoices (Profile → Print Details), else their signed-up company, else their own name. Existing invoice numbers never change.
      */
-    function ownerInvoicePrefix(int $ownerUserId): string
+    function ownerInvoicePrefix(int $ownerUserId, bool $ignoreOwn = false): string
     {
+        // $ignoreOwn: the default the owner falls back to if they clear their own prefix (Settings shows it).
         try {
             $row = \Illuminate\Support\Facades\DB::table('owners')
                 ->join('users', 'users.id', '=', 'owners.user_id')
@@ -1150,7 +1151,7 @@ if (!function_exists('ownerInvoicePrefix')) {
         if (! $row) {
             return 'INV';
         }
-        $own = ownerInvoicePrefixClean((string) ($row->invoice_prefix ?? ''));
+        $own = $ignoreOwn ? '' : ownerInvoicePrefixClean((string) ($row->invoice_prefix ?? ''));
         if ($own !== '') {
             return $own;
         }

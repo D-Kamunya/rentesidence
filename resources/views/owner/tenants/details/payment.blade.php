@@ -331,9 +331,7 @@
                     <div class="ow-form-section mb-4">
                         <div class="row">
                             <div class="col-md-12 mb-3">
-                                <label class="ow-label">{{ __('Invoice prefix') }}</label>
-                                <input type="text" name="name" value="{{ ownerInvoicePrefix((int) auth()->id()) }}" class="form-control ow-input" readonly>
-                                <small class="ow-help d-block mt-1" style="font-size:12px;color:#6b7280">{{ __('Set once for all your invoices in') }} <a href="{{ route('owner.setting.invoice-type.index') }}#invoicePrefix">{{ __('Settings → Invoice Type') }}</a>.</small>
+                                @include('owner.invoice.partials.prefix-label', ['name' => 'name'])
                             </div>
                             {{-- This invoice is for THIS tenant's unit — property + unit are fixed. --}}
                             <input type="hidden" name="property_id" value="{{ $tenant->property_id }}">
