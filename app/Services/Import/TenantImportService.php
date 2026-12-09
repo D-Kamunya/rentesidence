@@ -605,7 +605,9 @@ class TenantImportService
         }
 
         $invoice = new Invoice();
-        $invoice->name             = 'Opening Balance';
+        // Numbered like every other invoice of this owner (PREFIX-00000123); the line's type says
+        // "Opening Balance". (Was the literal name, so these read "Opening Balance-00000101".)
+        $invoice->name             = ownerInvoicePrefix((int) $tenant->owner_user_id);
         $invoice->tenant_id        = $tenant->id;
         $invoice->owner_user_id    = $tenant->owner_user_id;
         $invoice->property_id      = $property->id;
