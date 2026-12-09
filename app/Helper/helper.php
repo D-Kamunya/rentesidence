@@ -1131,14 +1131,43 @@ if (!function_exists('ownerInvoicePrefixFromName')) {
     }
 }
 
+if (!function_exists('invoiceIsOverdue')) {
+    /**
+     * ONE rule for the "Overdue" badge everywhere (queue 2026-12-09 #6): unpaid AND its due date is
+     * before today. Nothing writes status 2 (INVOICE_STATUS_OVER_DUE), so badges that read only the
+     * status said "Pending" forever. A credit (total 0 or less) is never owed, so never overdue.
+     */
+    function invoiceIsOverdue($invoice): bool
+    {
+        if (! $invoice || (int) $invoice->status === INVOICE_STATUS_PAID) {
+            return false;
+        }
+        if (isset($invoice->amount) && (float) $invoice->amount <= 0) {
+            return false;
+        }
+        if ((int) $invoice->status === INVOICE_STATUS_OVER_DUE) {
+            return true;
+        }
+        if (empty($invoice->due_date)) {
+            return false;
+        }
+        try {
+            return \Carbon\Carbon::parse($invoice->due_date)->startOfDay()->lt(\Carbon\Carbon::today());
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+}
+
 if (!function_exists('ownerInvoicePrefix')) {
     /**
      * The prefix every NEW invoice of this owner is numbered with (PREFIX-00000123). The owner sets it
      * once in Settings → Invoice Type; until they do, it's made from the business name on their
      * invoices (Profile → Print Details), else their signed-up company, else their own name. Existing invoice numbers never change.
      */
-    function ownerInvoicePrefix(int $ownerUserId): string
+    function ownerInvoicePrefix(int $ownerUserId, bool $ignoreOwn = false): string
     {
+        // $ignoreOwn: the default the owner falls back to if they clear their own prefix (Settings shows it).
         try {
             $row = \Illuminate\Support\Facades\DB::table('owners')
                 ->join('users', 'users.id', '=', 'owners.user_id')
@@ -1150,7 +1179,7 @@ if (!function_exists('ownerInvoicePrefix')) {
         if (! $row) {
             return 'INV';
         }
-        $own = ownerInvoicePrefixClean((string) ($row->invoice_prefix ?? ''));
+        $own = $ignoreOwn ? '' : ownerInvoicePrefixClean((string) ($row->invoice_prefix ?? ''));
         if ($own !== '') {
             return $own;
         }

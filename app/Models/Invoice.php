@@ -28,8 +28,10 @@ class Invoice extends Model
 
     public function scopeOverDue($query)
     {
+        // Same rule as invoiceIsOverdue(): unpaid, past due, and actually owed (a credit never is).
         return $query->where('invoices.status', INVOICE_STATUS_PENDING)
-                ->whereDate('invoices.due_date', '<', now());
+                ->whereDate('invoices.due_date', '<', now())
+                ->where('invoices.amount', '>', 0);
     }
 
     public function getItemTypesLabelAttribute()

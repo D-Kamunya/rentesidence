@@ -29,6 +29,11 @@ class EditUnitRequest extends FormRequest
             'bedroom' => 'required',
             'bath' => 'required',
             'kitchen' => 'required',
+            'amenity_keys' => 'nullable|array',
+            'amenity_keys.*' => 'string|max:40',
+            'amenities_other' => 'nullable|string|max:300',
+            'condition' => 'nullable|string|max:191',
+            'parking' => 'nullable|string|max:191',
         ];
     }
 }

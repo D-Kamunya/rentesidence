@@ -36,7 +36,7 @@
 
     @foreach ($invoices as $inv)
       @php
-        $overdue = \Carbon\Carbon::parse($inv->due_date)->lt(today());
+        $overdue = invoiceIsOverdue($inv);
       @endphp
       <div class="sp-row">
         <div>

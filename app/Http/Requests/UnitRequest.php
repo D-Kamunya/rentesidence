@@ -28,6 +28,12 @@ class UnitRequest extends FormRequest
             'multiple.bedroom.*' => 'required',
             'multiple.bath.*' => 'required',
             'multiple.kitchen.*' => 'required',
+            'multiple.amenity_keys' => 'nullable|array',
+            'multiple.amenity_keys.*' => 'nullable|array',
+            'multiple.amenity_keys.*.*' => 'string|max:40',
+            'multiple.amenities_other.*' => 'nullable|string|max:300',
+            'multiple.condition.*' => 'nullable|string|max:191',
+            'multiple.parking.*' => 'nullable|string|max:191',
         ];
     }
 }

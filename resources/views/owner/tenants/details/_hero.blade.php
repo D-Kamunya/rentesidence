@@ -13,4 +13,12 @@
     <span class="td-badge {{ $tenant->status == TENANT_STATUS_CLOSE ? 'td-badge--closed' : ($tenant->status == TENANT_STATUS_ACTIVE ? 'td-badge--active' : 'td-badge--grey') }}">
         {{ $tenant->status == TENANT_STATUS_CLOSE ? __('Closed') : ($tenant->status == TENANT_STATUS_ACTIVE ? __('Active') : __('Pending')) }}
     </span>
+    @if ($tenant->status == TENANT_STATUS_ACTIVE && \Illuminate\Support\Facades\Route::has('owner.tenant.pay-card'))
+        <div>
+            <a href="{{ route('owner.tenant.pay-card', $tenant->id) }}" target="_blank" rel="noopener" class="td-rail__qr"
+               title="{{ __('A printable QR the tenant scans to pay their current rent by M-Pesa — keep it inside the home, not on the door') }}">
+                <i class="ri-qr-code-line"></i> {{ __('Scan-to-pay QR') }}
+            </a>
+        </div>
+    @endif
 </div>

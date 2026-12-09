@@ -725,9 +725,9 @@
         </div>
 
         {{-- ── Submit Button ───────────────────────────────────── --}}
+        <div class="pw-nav">
         @if(!$isEditing && $hasReachedLimit)
-            <button type="button" class="action-button theme-btn mt-25" disabled 
-                style="opacity: 0.5; cursor: not-allowed;">
+            <button type="button" class="pw-btn pw-btn--primary" disabled>
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:6px;">
                     <circle cx="12" cy="12" r="10"/>
                     <path d="M12 8v4M12 16h.01"/>
@@ -735,8 +735,7 @@
                 {{ __('Unit Limit Reached — Upgrade to Continue') }}
             </button>
         @elseif($isEditing && $editHasReachedLimit)
-            <button type="button" class="action-button theme-btn mt-25" disabled 
-                style="opacity: 0.5; cursor: not-allowed;">
+            <button type="button" class="pw-btn pw-btn--primary" disabled>
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:6px;">
                     <circle cx="12" cy="12" r="10"/>
                     <path d="M12 8v4M12 16h.01"/>
@@ -744,13 +743,14 @@
                 {{ __('Unit Limit Exceeded — Upgrade to Edit Units') }}
             </button>
         @else
-            <button type="submit" class="action-button theme-btn mt-25" id="submit-property-info">
+            <button type="submit" class="pw-btn pw-btn--primary" id="submit-property-info">
                 {{ __('Save & Go to Next') }}
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-left:6px;">
                     <path d="M5 12h14M13 6l6 6-6 6"/>
                 </svg>
             </button>
         @endif
+        </div>
     </form>
 </div>
 

@@ -104,24 +104,37 @@
                                         {{-- One card, two sections: .account-settings-rightside is full-height, so a second card pushed the table off screen. --}}
                                                 <div class="border-top mt-30 pt-25" id="invoicePrefix">
                                             <h4 class="mb-2">{{ __('Invoice number prefix') }}</h4>
-                                            <p style="font-size:14px;color:#4b5563;margin:0 0 14px;max-width:62ch">
-                                                {{ __('Every new invoice is numbered with this, e.g.') }}
-                                                <strong>{{ $ipCurrent }}-00000123</strong>.
-                                                @if ($ipCustom)
-                                                    {{ __('Clear it to go back to the default made from your business name.') }}
-                                                @else
-                                                    {{ __('Made from your business name (Profile → Print Details) until you set your own.') }}
-                                                @endif
-                                                {{ __('Invoices already sent keep their numbers.') }}
-                                            </p>
-                                            <form action="{{ route('owner.setting.invoice-prefix.update') }}" method="POST" class="d-flex flex-wrap gap-2 align-items-start">
+                                            {{-- The state is said in words, so an empty box never looks broken and a grey
+                                                 placeholder is never mistaken for a saved value (queue 2026-12-09 #5). --}}
+                                            <div class="ip-state">
+                                                <span class="ip-state__label">{{ __('In use now') }}</span>
+                                                <span class="ip-state__chip">{{ $ipCurrent }}</span>
+                                                <span class="ip-state__src">
+                                                    @if ($ipCustom)
+                                                        {{ __('your own prefix') }}
+                                                    @else
+                                                        {{ __('made from your business name') }}
+                                                        (<a href="{{ route('profile') }}">{{ __('Profile → Print Details') }}</a>)
+                                                    @endif
+                                                </span>
+                                                <span class="ip-state__eg">{{ __('e.g.') }} {{ $ipCurrent }}-00000123</span>
+                                            </div>
+                                            <label for="ipInput" class="ip-label">
+                                                {{ $ipCustom ? __('Your own prefix') : __('Want your own? (optional)') }}
+                                            </label>
+                                            <form action="{{ route('owner.setting.invoice-prefix.update') }}" method="POST" class="ip-form">
                                                 @csrf
-                                                <input type="text" name="invoice_prefix" maxlength="12" class="form-control" style="max-width:220px;text-transform:uppercase"
-                                                       value="{{ $ipCustom ? $ipOwner->invoice_prefix : '' }}" placeholder="{{ $ipCurrent }}"
+                                                <input type="text" id="ipInput" name="invoice_prefix" maxlength="12" class="form-control ip-input"
+                                                       value="{{ $ipCustom ? $ipOwner->invoice_prefix : '' }}" placeholder="{{ __('e.g. ABC') }}"
                                                        aria-label="{{ __('Invoice number prefix') }}">
-                                                <button type="submit" class="theme-btn">{{ __('Save') }}</button>
+                                                <button type="submit" class="ip-save">{{ __('Save') }}</button>
                                             </form>
-                                            <small style="display:block;margin-top:6px;font-size:12px;color:#6b7280">{{ __('Letters and numbers only, up to 12.') }}</small>
+                                            <small class="ip-hint">
+                                                {{ __('Letters and numbers only, up to 12. New invoices use it; invoices already sent keep their numbers.') }}
+                                                @if ($ipCustom)
+                                                    {{ __('Clear the box and save to go back to') }} <strong>{{ ownerInvoicePrefix((int) auth()->id(), true) }}</strong> {{ __('(from your business name).') }}
+                                                @endif
+                                            </small>
                                         </div>
                                         </div>
                                     </div>
@@ -220,6 +233,23 @@
 
 @push('style')
     @include('common.layouts.datatable-style')
+    <style>
+        .ip-state { display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px; padding:12px 14px; margin:4px 0 18px;
+            background:#F0F7FF; border:1px solid #D6E7F8; border-radius:10px; font-size:13.5px; color:#374151; max-width:640px; }
+        .ip-state__label { font-weight:600; color:#0C447C; }
+        .ip-state__chip { font-weight:700; letter-spacing:.05em; padding:3px 10px; border-radius:7px; background:#185FA5; color:#fff; }
+        .ip-state__src { color:#4B5563; }
+        .ip-state__src a { color:#185FA5; font-weight:600; }
+        .ip-state__eg { color:#6B7280; font-size:12.5px; margin-left:auto; }
+        .ip-label { display:block; font-size:13px; font-weight:600; color:#374151; margin-bottom:6px; }
+        /* Input and Save share one height and baseline (the legacy theme-btn sat taller and lower). */
+        .ip-form { display:flex; align-items:stretch; gap:8px; max-width:340px; }
+        .ip-form .ip-input { height:40px; text-transform:uppercase; flex:1 1 auto; min-width:0; }
+        .ip-form .ip-input::placeholder { text-transform:none; }
+        .ip-save { height:40px; padding:0 20px; border:0; border-radius:8px; background:#185FA5; color:#fff; font-weight:600; font-size:13.5px; }
+        .ip-save:hover { background:#0F4A84; }
+        .ip-hint { display:block; margin-top:8px; font-size:12px; color:#6b7280; max-width:640px; }
+    </style>
 @endpush
 
 @push('script')

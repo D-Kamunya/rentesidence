@@ -129,6 +129,13 @@
     .pf-btn { display:inline-flex; align-items:center; gap:6px; font-size:13px; font-weight:600; padding:9px 18px; border-radius:9px; border:none; cursor:pointer; text-decoration:none; transition:all .13s; }
     .pf-btn--primary { background:#185FA5; color:#fff; } .pf-btn--primary:hover { background:#0F4A84; color:#fff; }
     .pf-btn--ghost { background:#f3f4f6; color:#374151; } .pf-btn--ghost:hover { background:#e5e7eb; }
+    .pf-btn--outline { background:#fff; color:#185FA5; border:1px solid #185FA5; } .pf-btn--outline:hover { background:#E6F1FB; color:#0F4A84; }
+    .td-header__actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; justify-content:flex-end; }
+    /* Scan-to-pay QR, reachable from every tenant tab (rail hero). */
+    .td-rail__qr { display:inline-flex; align-items:center; gap:5px; margin:10px auto 0; padding:5px 12px; border-radius:99px;
+        font-size:11.5px; font-weight:600; color:#185FA5; background:#E6F1FB; border:0.5px solid #B5D4F4; text-decoration:none; }
+    .td-rail__qr:hover { background:#d5e7f8; color:#0F4A84; }
+    .td-rail__qr i { font-size:14px; line-height:1; }
     .pf-btn--danger { background:#A32D2D; color:#fff; } .pf-btn--danger:hover { background:#872323; color:#fff; }
     .pf-modal { border:none; border-radius:14px; }
     .pf-modal__head { border-bottom:0.5px solid #e5e7eb; }

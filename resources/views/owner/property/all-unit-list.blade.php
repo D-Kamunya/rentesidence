@@ -163,20 +163,20 @@
                             <input type="number" min="0" name="kitchen" class="ul-field__input multiple-kitchen" placeholder="0">
                         </div>
                         <div class="ul-field">
-                            <label class="ul-field__label">{{ __('Square Feet') }}</label>
-                            <input type="text" name="square_feet" class="ul-field__input multiple-square_feet" placeholder="{{ __('Square Feet') }}">
-                        </div>
-                        <div class="ul-field">
-                            <label class="ul-field__label">{{ __('Amenities') }}</label>
-                            <input type="text" name="amenities" class="ul-field__input multiple-amenities" placeholder="{{ __('Amenities') }}">
+                            <label class="ul-field__label">{{ __('Size (sq ft)') }}</label>
+                            <input type="number" min="0" step="any" inputmode="decimal" name="square_feet" class="ul-field__input multiple-square_feet" placeholder="{{ __('optional') }}">
                         </div>
                         <div class="ul-field">
                             <label class="ul-field__label">{{ __('Condition') }}</label>
-                            <input type="text" name="condition" class="ul-field__input multiple-condition" placeholder="{{ __('Condition') }}">
+                            @include('owner.property.partial.unit-choice-select', ['name' => 'condition', 'choices' => \App\Support\UnitFeatures::conditionOptions(), 'current' => null, 'class' => 'ul-field__input multiple-condition'])
                         </div>
                         <div class="ul-field">
                             <label class="ul-field__label">{{ __('Parking') }}</label>
-                            <input type="text" name="parking" class="ul-field__input multiple-parking" placeholder="{{ __('Parking') }}">
+                            @include('owner.property.partial.unit-choice-select', ['name' => 'parking', 'choices' => \App\Support\UnitFeatures::parkingOptions(), 'current' => null, 'class' => 'ul-field__input multiple-parking'])
+                        </div>
+                        <div class="ul-field ul-field--full">
+                            <label class="ul-field__label">{{ __('Amenities') }} <span style="font-weight:400;color:#9CA3AF;text-transform:none;letter-spacing:0">{{ __('tap all that apply') }}</span></label>
+                            @include('owner.property.partial.unit-amenities-field', ['keysName' => 'amenity_keys[]', 'otherName' => 'amenities_other', 'otherClass' => 'ul-field__input', 'amenities' => ['keys' => [], 'other' => '']])
                         </div>
                         <div class="ul-field">
                             <label class="ul-field__label">{{ __('General Rent') }}</label>
@@ -377,20 +377,20 @@
                             <input type="number" min="0" name="kitchen" class="ul-field__input multiple-kitchen" placeholder="0">
                         </div>
                         <div class="ul-field">
-                            <label class="ul-field__label">{{ __('Square Feet') }}</label>
-                            <input type="text" name="square_feet" class="ul-field__input multiple-square_feet" placeholder="{{ __('Square Feet') }}">
-                        </div>
-                        <div class="ul-field">
-                            <label class="ul-field__label">{{ __('Amenities') }}</label>
-                            <input type="text" name="amenities" class="ul-field__input multiple-amenities" placeholder="{{ __('Amenities') }}">
+                            <label class="ul-field__label">{{ __('Size (sq ft)') }}</label>
+                            <input type="number" min="0" step="any" inputmode="decimal" name="square_feet" class="ul-field__input multiple-square_feet" placeholder="{{ __('optional') }}">
                         </div>
                         <div class="ul-field">
                             <label class="ul-field__label">{{ __('Condition') }}</label>
-                            <input type="text" name="condition" class="ul-field__input multiple-condition" placeholder="{{ __('Condition') }}">
+                            @include('owner.property.partial.unit-choice-select', ['name' => 'condition', 'choices' => \App\Support\UnitFeatures::conditionOptions(), 'current' => null, 'class' => 'ul-field__input multiple-condition'])
                         </div>
                         <div class="ul-field">
                             <label class="ul-field__label">{{ __('Parking') }}</label>
-                            <input type="text" name="parking" class="ul-field__input multiple-parking" placeholder="{{ __('Parking') }}">
+                            @include('owner.property.partial.unit-choice-select', ['name' => 'parking', 'choices' => \App\Support\UnitFeatures::parkingOptions(), 'current' => null, 'class' => 'ul-field__input multiple-parking'])
+                        </div>
+                        <div class="ul-field ul-field--full">
+                            <label class="ul-field__label">{{ __('Amenities') }} <span style="font-weight:400;color:#9CA3AF;text-transform:none;letter-spacing:0">{{ __('tap all that apply') }}</span></label>
+                            @include('owner.property.partial.unit-amenities-field', ['keysName' => 'amenity_keys[]', 'otherName' => 'amenities_other', 'otherClass' => 'ul-field__input', 'amenities' => ['keys' => [], 'other' => '']])
                         </div>
                         <div class="ul-field">
                             <label class="ul-field__label">{{ __('General Rent') }}</label>
@@ -758,6 +758,7 @@
     margin-bottom:20px;
 }
 .ul-field-grid--3 { grid-template-columns:repeat(3, 1fr); }
+.ul-field--full { grid-column:1 / -1; }
 @media(max-width:640px){
     .ul-field-grid { grid-template-columns:1fr 1fr; }
     .ul-field-grid--3 { grid-template-columns:1fr; }
