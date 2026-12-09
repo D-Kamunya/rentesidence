@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Support\UnitFeatures;
 use App\Models\FileManager;
 use App\Models\Property;
 use App\Models\PropertyDetail;
@@ -621,9 +622,11 @@ class PropertyService
             $property_unit->bath = $request->bath;
             $property_unit->kitchen = $request->kitchen;
             $property_unit->square_feet = $request->square_feet;
-            $property_unit->amenities = $request->amenities;
-            $property_unit->condition = $request->condition;
-            $property_unit->parking = $request->parking;
+            $property_unit->amenities = $request->has('amenities_other')
+                ? UnitFeatures::compose($request->input('amenity_keys', []), $request->input('amenities_other'))
+                : $request->amenities;
+            $property_unit->condition = UnitFeatures::cleanChoice($request->condition);
+            $property_unit->parking = UnitFeatures::cleanChoice($request->parking);
             $property_unit->description = $request->description;
             $property_unit->general_rent = $request->general_rent ?? 0;
             // '' = follow the property's use; residential/commercial override it (mixed buildings).
@@ -729,9 +732,13 @@ class PropertyService
                 $property_unit->bath = $unitsData['bath'][$i] ?? 0;
                 $property_unit->kitchen = $unitsData['kitchen'][$i] ?? 0;
                 $property_unit->square_feet = $unitsData['square_feet'][$i] ?? null;
-                $property_unit->amenities = $unitsData['amenities'][$i] ?? null;
-                $property_unit->condition = $unitsData['condition'][$i] ?? null;
-                $property_unit->parking = $unitsData['parking'][$i] ?? null;
+                // Amenities checklist (ticked keys + "Other" words) → the stored comma list. A form
+                // without the checklist (older page in a browser cache) still posts the plain text.
+                $property_unit->amenities = array_key_exists('amenities_other', $unitsData ?? [])
+                    ? UnitFeatures::compose($unitsData['amenity_keys'][$i] ?? [], $unitsData['amenities_other'][$i] ?? null)
+                    : ($unitsData['amenities'][$i] ?? null);
+                $property_unit->condition = UnitFeatures::cleanChoice($unitsData['condition'][$i] ?? null);
+                $property_unit->parking = UnitFeatures::cleanChoice($unitsData['parking'][$i] ?? null);
                 $property_unit->description = $unitsData['description'][$i] ?? null;
                 $property_unit->save();
 
@@ -1002,6 +1009,8 @@ class PropertyService
             $unit->file_name = $firstImage->file_name ?? null;
 
             $data['unit'] = $unit;
+            // The edit modal ticks its amenities checklist from these (same split the wizard uses).
+            $data['amenities'] = UnitFeatures::split($unit->amenities);
             $data['property'] = Property::findOrFail($unit->property_id);
             return $data;
         } catch (\Exception $e) {

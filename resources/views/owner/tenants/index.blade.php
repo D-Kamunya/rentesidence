@@ -88,11 +88,11 @@
                                     {{ __('Send logins') }}
                                 </button>
                             </form>
-                            <a href="{{ route('owner.tenant.import.index') }}" class="ow-btn ow-btn--ghost">
+                            <a href="{{ route('owner.tenant.import.index') }}" class="ow-btn ow-btn--outline" title="{{ __('Add many tenants at once from a spreadsheet (CSV)') }}">
                                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
                                     <path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
                                 </svg>
-                                {{ __('Import') }}
+                                {{ __('Import tenants') }}
                             </a>
                             <a href="{{ route('owner.tenant.create') }}" class="ow-btn ow-btn--primary">
                                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
@@ -683,7 +683,12 @@
             .ow-btn--primary:hover { background:#0F4A84; color:#fff !important; transform:translateY(-1px); }
             .ow-btn--purple { background:#534AB7; color:#fff; box-shadow:0 2px 8px rgba(83,74,183,.2); }
             .ow-btn--purple:hover { background:#3C3489; color:#fff !important; transform:translateY(-1px); }
-            .ow-btn--clear { background:#185ea51c; }
+            /* Secondary actions must read as buttons (they were bare grey text: queue 2026-12-09 #4). */
+            .ow-btn--ghost { background:#f3f4f6; color:#374151; border:1px solid #e5e7eb; }
+            .ow-btn--ghost:hover { background:#e5e7eb; color:#111827 !important; }
+            .ow-btn--outline { background:#fff; color:#185FA5; border:1px solid #185FA5; font-weight:600; }
+            .ow-btn--outline:hover { background:#E6F1FB; color:#0F4A84 !important; transform:translateY(-1px); }
+            .ow-btn--clear { background:#185ea51c; border-color:transparent; }
             .ow-btn--clear:hover { background:#fee2e2; color:#b91c1c; }
 
             .ow-card { background:#fff; border:0.5px solid #e5e7eb; border-radius:12px; overflow:hidden; padding:20px; }

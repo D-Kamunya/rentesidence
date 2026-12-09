@@ -63,7 +63,7 @@ class InvoiceService
                  . e($label) . '</span>';
         }
 
-        if ($invoice->status == INVOICE_STATUS_OVER_DUE) {
+        if (invoiceIsOverdue($invoice)) {
             return '<span class="ow-badge ow-badge--overdue">'
                  . '<svg width="10" height="10" viewBox="0 0 16 16" fill="none"><path d="M8 5v4M8 11v.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>'
                  . __('Overdue') . '</span>';
@@ -76,7 +76,7 @@ class InvoiceService
 
     private function bankPendingBadge($invoice)
     {
-        if ($invoice->status == INVOICE_STATUS_OVER_DUE) {
+        if (invoiceIsOverdue($invoice)) {
             return '<span class="ow-badge ow-badge--overdue">'
                  . '<svg width="10" height="10" viewBox="0 0 16 16" fill="none"><path d="M8 5v4M8 11v.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>'
                  . __('Overdue') . '</span>';
@@ -94,7 +94,7 @@ class InvoiceService
         if ($invoice->status == INVOICE_STATUS_PAID) {
             return '<span class="ow-amt ow-amt--paid">' . $amount . '</span>';
         }
-        if ($invoice->status == INVOICE_STATUS_OVER_DUE) {
+        if (invoiceIsOverdue($invoice)) {
             return '<span class="ow-amt ow-amt--overdue">' . $amount . '</span>';
         }
         return '<span class="ow-amt ow-amt--pending">' . $amount . '</span>';
@@ -102,7 +102,7 @@ class InvoiceService
 
     private function dueDateCell($item, $showOverdueBadge = true)
     {
-        $isOverdue = $item->status == INVOICE_STATUS_PENDING && $item->due_date < date('Y-m-d');
+        $isOverdue = invoiceIsOverdue($item);
         $cls       = $isOverdue ? 'ow-muted--overdue' : 'ow-muted';
         $html      = '<span class="' . $cls . '" style="display:block">' . e($item->due_date) . '</span>';
 
@@ -153,8 +153,7 @@ class InvoiceService
 
     private function reminderBtn($invoice)
     {
-        $isOverdue = $invoice->status == INVOICE_STATUS_OVER_DUE
-                  || ($invoice->status == INVOICE_STATUS_PENDING && $invoice->due_date < date('Y-m-d'));
+        $isOverdue = invoiceIsOverdue($invoice);
         $cls = $isOverdue ? 'ow-act ow-act--coral reminder' : 'ow-act ow-act--ghost reminder';
 
         return '<button type="button" class="' . $cls . '"'
@@ -179,8 +178,7 @@ class InvoiceService
 
     private function rowClass($invoice): string
     {
-        $isOverdue = $invoice->status == INVOICE_STATUS_OVER_DUE
-                  || ($invoice->status == INVOICE_STATUS_PENDING && $invoice->due_date < date('Y-m-d'));
+        $isOverdue = invoiceIsOverdue($invoice);
         if ($isOverdue) return 'ow-row--overdue';
         if ($invoice->status == INVOICE_STATUS_PAID) return 'ow-row--paid';
         return '';

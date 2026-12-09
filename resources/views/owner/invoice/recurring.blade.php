@@ -52,10 +52,7 @@
                         <div class="modal-inner-form-box bg-off-white theme-border radius-4 p-20 mb-20 pb-0">
                             <div class="row">
                                 <div class="col-md-12 mb-25">
-                                    <label
-                                        class="label-text-title color-heading font-medium mb-2">{{ __('Invoice Prefix') }}</label>
-                                    <input type="text" name="invoice_prefix" value="{{ ownerInvoicePrefix((int) auth()->id()) }}" class="form-control" readonly>
-                                    <small class="ow-help d-block mt-1" style="font-size:12px;color:#6b7280">{{ __('Set once for all your invoices in') }} <a href="{{ route('owner.setting.invoice-type.index') }}#invoicePrefix">{{ __('Settings → Invoice Type') }}</a>.</small>
+                                    @include('owner.invoice.partials.prefix-label', ['name' => 'invoice_prefix', 'labelClass' => 'label-text-title color-heading font-medium mb-2'])
                                 </div>
                                 <div class="col-md-6 mb-25">
                                     <label
@@ -180,10 +177,7 @@
                         <div class="modal-inner-form-box bg-off-white theme-border radius-4 p-20 mb-20 pb-0">
                             <div class="row">
                                 <div class="col-md-12 mb-25">
-                                    <label
-                                        class="label-text-title color-heading font-medium mb-2">{{ __('Invoice Prefix') }}</label>
-                                    <input type="text" name="invoice_prefix" value="{{ ownerInvoicePrefix((int) auth()->id()) }}" class="form-control" readonly>
-                                    <small class="ow-help d-block mt-1" style="font-size:12px;color:#6b7280">{{ __('Set once for all your invoices in') }} <a href="{{ route('owner.setting.invoice-type.index') }}#invoicePrefix">{{ __('Settings → Invoice Type') }}</a>.</small>
+                                    @include('owner.invoice.partials.prefix-label', ['name' => 'invoice_prefix', 'labelClass' => 'label-text-title color-heading font-medium mb-2'])
                                 </div>
                                 <div class="col-md-6 mb-25">
                                     <label

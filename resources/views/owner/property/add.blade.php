@@ -95,6 +95,37 @@
     <input type="hidden" id="getRentChargeRoute" value="{{ route('owner.property.getRentCharge') }}">
 @endsection
 
+@push('style')
+    {{-- Wizard buttons (all five steps): same CS look as the tenant wizard's ten-btn. One place, so every
+         step matches. The step partials are rendered into #addHtmlForm by AJAX, so they inherit this. --}}
+    <style>
+        #msform .pw-nav {
+            display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+            margin-top: 24px; padding-top: 18px; border-top: 1px solid #eef0f3;
+        }
+        #msform .pw-nav > .pw-btn--primary:only-child { margin-left: auto; }
+        #msform .pw-btn {
+            display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+            font-size: 13.5px; font-weight: 600; line-height: 1.2;
+            padding: 11px 22px; min-height: 44px; border-radius: 8px; border: 1px solid transparent;
+            cursor: pointer; white-space: nowrap; text-decoration: none;
+            transition: background .15s, transform .12s, box-shadow .15s, color .15s;
+        }
+        #msform .pw-btn svg { flex-shrink: 0; margin: 0 !important; }
+        #msform .pw-btn--primary { background: #185FA5; color: #fff; box-shadow: 0 2px 8px rgba(24,95,165,.22); }
+        #msform .pw-btn--primary:hover,
+        #msform .pw-btn--primary:focus-visible { background: #0F4A84; color: #fff; transform: translateY(-1px); box-shadow: 0 4px 14px rgba(24,95,165,.3); }
+        #msform .pw-btn--ghost { background: #f3f4f6; color: #374151; border-color: #e5e7eb; }
+        #msform .pw-btn--ghost:hover,
+        #msform .pw-btn--ghost:focus-visible { background: #e5e7eb; color: #111827; }
+        #msform .pw-btn--sm { font-size: 12.5px; padding: 7px 14px; min-height: 34px; }
+        #msform .pw-btn[disabled] { opacity: .5; cursor: not-allowed; transform: none; box-shadow: none; }
+        @media (max-width: 575.98px) {
+            #msform .pw-nav > .pw-btn--primary { flex: 1 1 auto; }
+        }
+    </style>
+@endpush
+
 @push('script')
     <script src="{{ asset('assets/js/custom/property.js') }}?v={{ @filemtime(public_path('assets/js/custom/property.js')) }}"></script>
 @endpush

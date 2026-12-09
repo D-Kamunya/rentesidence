@@ -303,7 +303,7 @@
                                         @php
                                             $isPaid    = $invoice->status == INVOICE_STATUS_PAID;
                                             $isPending = $invoice->status == INVOICE_STATUS_PENDING;
-                                            $isOverdue = !$isPaid && $invoice->due_date < date('Y-m-d');
+                                            $isOverdue = invoiceIsOverdue($invoice);
                                         @endphp
                                         <tr class="inv-table__row {{ $isOverdue ? 'inv-table__row--overdue' : '' }}">
 

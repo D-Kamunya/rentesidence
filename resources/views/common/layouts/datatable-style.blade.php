@@ -42,6 +42,33 @@
     }
     .dataTables_wrapper .dataTables_paginate .paginate_button.disabled { color: #d1d5db !important; }
 
+    /* Bootstrap-integrated pager (li.paginate_button > a.page-link): the pill is the LINK, never the
+       list item too. Styling both gave a box inside a box, and the link's legacy theme fill (the
+       admin --primary-color, purple on live) showed through. One pill, CS blue (queue 2026-12-09 #5). */
+    .dataTables_wrapper .dataTables_paginate li.paginate_button,
+    .dataTables_wrapper .dataTables_paginate li.paginate_button:hover,
+    .dataTables_wrapper .dataTables_paginate li.paginate_button.current {
+        border: 0 !important; padding: 0 !important; background: transparent !important; margin: 0 2px !important;
+    }
+    .dataTables_wrapper .dataTables_paginate li.paginate_button > .page-link {
+        display: inline-block; min-width: 34px; text-align: center; line-height: 1.4;
+        border-radius: 7px !important; border: 0.5px solid #e5e7eb !important; padding: 5px 11px !important;
+        background: #fff !important; color: #374151 !important; font-size: 13px; font-weight: 500; box-shadow: none !important;
+    }
+    .dataTables_wrapper .dataTables_paginate li.paginate_button:not(.disabled):not(.active) > .page-link:hover {
+        background: #E6F1FB !important; border-color: #B5D4F4 !important; color: #0C447C !important;
+    }
+    .dataTables_wrapper .dataTables_paginate li.paginate_button.active > .page-link {
+        background: #185FA5 !important; border-color: #185FA5 !important; color: #fff !important;
+    }
+    /* Previous/Next with nowhere to go: clearly inert, not live-looking buttons. */
+    .dataTables_wrapper .dataTables_paginate li.paginate_button.disabled > .page-link {
+        background: #fafafa !important; color: #c4c9d0 !important; border-color: #f0f1f3 !important;
+        cursor: default; pointer-events: none;
+    }
+    /* Only one page: no pager at all (both arrows disabled means there's nowhere to page to). */
+    .dataTables_wrapper .dataTables_paginate:has(.paginate_button.previous.disabled):has(.paginate_button.next.disabled) { display: none; }
+
     /* Export/copy buttons (Excel / PDF / Copy) — match the design system: compact ghost
        buttons that fill solid blue with white text on hover. Overrides the legacy oversized
        .theme-btn styling these carry. */

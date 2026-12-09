@@ -9,7 +9,11 @@
         2 => ['label' => 'Overdue', 'class' => 'danger'],
     ];
 
-    $status = $statusMap[$invoice->status] ?? ['label' => 'Unknown', 'class' => 'secondary'];
+    // Unpaid and past its due date reads "Overdue" (nothing writes status 2; same rule as the
+    // month picker and the "You also owe" tags: invoiceIsOverdue()).
+    $status = invoiceIsOverdue($invoice)
+        ? $statusMap[2]
+        : ($statusMap[$invoice->status] ?? ['label' => 'Unknown', 'class' => 'secondary']);
 
     // What the invoice is FOR — this page isn't rent-only (repairs, utilities, etc. are paid here
     // too), so show the actual invoice type(s) instead of assuming "Rent".
@@ -200,7 +204,7 @@
                                 <div class="col-6 text-muted">Status</div>
                                 <div class="col-6 text-end">
                                     <span class="badge rounded-pill bg-{{ $status['class'] }}">
-                                        {{ $status['label'] }}
+                                        {{ __($status['label']) }}
                                     </span>
                                 </div>
                             </div>
@@ -282,7 +286,7 @@
                                     {{ $invoice->status == 1 ? __('Still unpaid') : __('You also owe') }}
                                 </p>
                                 @foreach ($otherUnpaid->take(3) as $other)
-                                    @php $otherOverdue = \Carbon\Carbon::parse($other->due_date)->lt(today()); @endphp
+                                    @php $otherOverdue = invoiceIsOverdue($other); @endphp
                                     <div class="cs-also-owe__row">
                                         <div class="cs-also-owe__top">
                                             <span class="cs-also-owe__what"><b>{{ $other->month }}</b> @include('partials.invoice-type-pills', ['invoice' => $other])</span>

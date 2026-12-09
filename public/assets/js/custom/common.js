@@ -10,16 +10,23 @@ document.addEventListener('wheel', function (e) {
 
 $(document).on("submit", "form.ajax", function (event) {
     event.preventDefault();
-    var enctype = $(this).prop("enctype");
+    var $form = $(this);
+    var enctype = $form.prop("enctype");
     if (!enctype) {
         enctype = "application/x-www-form-urlencoded";
     }
+    var handler = window[$form.data("handler")];
     commonAjax(
-        $(this).prop("method"),
-        $(this).prop("action"),
-        window[$(this).data("handler")],
-        window[$(this).data("handler")],
-        new FormData($(this)[0])
+        $form.prop("method"),
+        $form.prop("action"),
+        function (response) {
+            // Saved: its handler usually reloads or re-renders, so keep the button locked a moment
+            // (no duplicate on a second tap). A refusal unlocks at once so the owner can fix and retry.
+            if (response && response.status === true) $form.data("csBusyHold", true);
+            if (typeof handler === "function") return handler.apply(this, arguments);
+        },
+        handler,
+        new FormData($form[0])
     );
 });
 
@@ -118,16 +125,117 @@ function getValidationError(errors) {
     return output;
 }
 
+// ── "This button is working" — ONE shared busy state for every submit (queue 2026-12-09 #7) ──────
+// Used to be a silent 5 s disable with no visual change, so forms looked frozen. Now the clicked
+// button shows a spinner (its own label kept, so nothing jumps) and every submit in the form locks:
+//  - a normal POST form: busy until the next page loads (Back-button restore unlocks it);
+//  - an AJAX form (form.ajax or any handler that fires a jQuery request): busy until the request
+//    settles; a successful form.ajax save stays locked a moment longer, because its handler usually
+//    reloads or re-renders, so a second tap can't create a duplicate;
+//  - a submit some handler cancelled with nothing in flight (validation, a dialog): left alone;
+//  - a page that already disabled its own button, GET/download forms and data-no-busy: left alone.
+(function () {
+    if (document.getElementById("cs-busy-style")) return;
+    var css = document.createElement("style");
+    css.id = "cs-busy-style";
+    css.textContent =
+        ".cs-busy{cursor:progress!important}" +
+        // The clicked button stays at full strength ("working"), whatever a page's own :disabled fade.
+        ".cs-busy-main,.cs-busy-main:disabled,.cs-busy-main[disabled]{opacity:1!important;filter:none!important}" +
+        ".cs-busy .cs-spin{display:inline-block;width:14px;height:14px;margin-right:7px;vertical-align:-2px;" +
+        "border-radius:50%;border:2px solid currentColor;border-right-color:transparent;opacity:.85;" +
+        "animation:cs-spin .75s linear infinite;flex:none}" +
+        "@keyframes cs-spin{to{transform:rotate(360deg)}}";
+    document.head.appendChild(css);
+})();
+
+var CS_BUSY_SUBMITS = "button[type=submit], button:not([type]), input[type=submit]";
+
+window.csBusy = function (form, on, submitter) {
+    var $form = $(form);
+    if (!$form.length) return;
+    var $btns = $form.find(CS_BUSY_SUBMITS);
+    if (on) {
+        if ($form.data("csBusy")) return;
+        $form.data("csBusy", true).attr("aria-busy", "true");
+        var $main = submitter && $btns.is(submitter) ? $(submitter) : $btns.first();
+        $btns.each(function () {
+            var $b = $(this);
+            $b.data("csBusyWas", $b.prop("disabled")).prop("disabled", true).addClass("cs-busy");
+        });
+        if ($main.length) {
+            if ($main.is("input")) {
+                $main.data("csBusyHtml", $main.val()).val($main.val() + "…");
+            } else {
+                $main.data("csBusyHtml", $main.html());
+                var label = $main.attr("data-busy-label");
+                $main.html('<span class="cs-spin" aria-hidden="true"></span>' + (label ? $("<span>").text(label).html() : $main.html()));
+            }
+            $main.attr("aria-busy", "true").addClass("cs-busy-main");
+        }
+    } else {
+        if (!$form.data("csBusy")) return;
+        $form.removeData("csBusy").removeAttr("aria-busy");
+        clearTimeout($form.data("csBusyTimer"));
+        $btns.each(function () {
+            var $b = $(this);
+            $b.prop("disabled", !!$b.data("csBusyWas")).removeClass("cs-busy");
+            if ($b.hasClass("cs-busy-main")) {
+                var was = $b.data("csBusyHtml");
+                if ($b.is("input")) { $b.val(was); } else { $b.html(was); }
+                $b.removeClass("cs-busy-main").removeAttr("aria-busy");
+            }
+        });
+    }
+};
+
+function csBusyRelease(form, ms) {
+    var $form = $(form);
+    clearTimeout($form.data("csBusyTimer"));
+    $form.data("csBusyTimer", setTimeout(function () { window.csBusy(form, false); }, ms));
+}
+
+document.addEventListener("submit", function (e) {
+    if (e.target && e.target.tagName === "FORM") e.target.__csActiveBefore = $.active;
+}, true);
+
 $(document).on("submit", "form", function (e) {
-    var form = $(this);
-    form.find("button[type=submit]").attr("disabled", true);
+    var form = this;
+    var method = (form.getAttribute("method") || "get").toLowerCase();
+    if (method === "get" || form.target === "_blank" || form.hasAttribute("data-no-busy")) return;
+    var submitter = e.originalEvent && e.originalEvent.submitter;
+    // Requests in flight BEFORE any handler ran (recorded in the capture phase below), so a handler
+    // that fires its own request is noticed even if it ran before this one.
+    var activeBefore = typeof form.__csActiveBefore === "number" ? form.__csActiveBefore : $.active;
+    // Decide AFTER every other submit handler has run (they may cancel, or fire their own request).
     setTimeout(function () {
-        form.find("button[type=submit]").attr("disabled", false);
-    }, 5000);
+        var prevented = e.isDefaultPrevented() || (e.originalEvent && e.originalEvent.defaultPrevented);
+        var $btns = $(form).find(CS_BUSY_SUBMITS);
+        if (!$btns.length || $btns.filter(":disabled").length === $btns.length) return; // page handles its own
+        if (!prevented) {
+            window.csBusy(form, true, submitter);   // navigating: the next page replaces this one
+            csBusyRelease(form, 20000);             // safety net if the browser never leaves
+        } else if ($.active > activeBefore || $(form).hasClass("ajax")) {
+            window.csBusy(form, true, submitter);   // AJAX in flight: released when it settles
+            csBusyRelease(form, 30000);
+            $(document).one("ajaxStop", function () {
+                // A successful form.ajax save asked commonAjax to hold the lock briefly (see below).
+                csBusyRelease(form, $(form).data("csBusyHold") ? 4000 : 0);
+                $(form).removeData("csBusyHold");
+            });
+        }
+    }, 0);
 });
 
+// Restored from the Back/Forward cache: nothing is in flight any more.
+window.addEventListener("pageshow", function (ev) {
+    if (ev.persisted) $("form").each(function () { window.csBusy(this, false); });
+});
+
+// Editing a form again after a stalled submit unlocks it (never mid-request).
 $(document).on("keyup change paste", "input, select, textarea", function () {
     var form = $(this).closest("form");
+    if (form.data("csBusy")) return;
     form.find("button[type=submit]").attr("disabled", false);
 });
 
