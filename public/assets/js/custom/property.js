@@ -340,6 +340,39 @@ $(document).on("click", ".add-unit", function () {
     selector.modal("show");
 });
 
+// Condition / parking pickers: select the unit's value; an old free-text value that isn't one of the
+// choices is added as its own option, so saving never wipes it. "N/A"-style values mean nothing.
+function csSetUnitChoice($select, value) {
+    $select.find("option[data-legacy]").remove();
+    var v = $.trim(value || "");
+    if (["", "n/a", "na", "none", "nil", "-", "--", "no"].indexOf(v.toLowerCase()) !== -1) { $select.val(""); return; }
+    var match = $select.find("option").filter(function () { return this.value.toLowerCase() === v.toLowerCase(); }).first();
+    if (!match.length) { match = $("<option data-legacy>").val(v).text(v).appendTo($select); }
+    $select.val(match.val());
+}
+
+// Property wizard, unit step: copy unit 1's rooms, size, condition, parking and amenities to every
+// other unit (names, descriptions and photos stay per unit).
+$(document).on("click", ".js-unit-copy-first", function () {
+    var cards = $(this).closest("form").find(".unt-card");
+    if (cards.length < 2) return;
+    var first = cards.first();
+    cards.slice(1).each(function () {
+        var card = $(this);
+        first.find("[data-uf-copy]").each(function () {
+            card.find('[data-uf-copy="' + $(this).data("uf-copy") + '"]').val($(this).val());
+        });
+        first.find("input[data-uf-key]").each(function () {
+            card.find('input[data-uf-key="' + $(this).data("uf-key") + '"]').prop("checked", this.checked);
+        });
+        card.find("input.uf-other").val(first.find("input.uf-other").val());
+    });
+    var btn = $(this);
+    var label = btn.data("label") || btn.html();
+    btn.data("label", label).html("\u2713 " + (btn.data("done") || "Copied to all units"));
+    setTimeout(function () { btn.html(label); }, 2200);
+});
+
 function getDataEditRes(response) {
     var selector = $(".edit_modal");
     selector.find(".is-invalid").removeClass("is-invalid");
@@ -364,9 +397,14 @@ function getDataEditRes(response) {
     selector.find("input[name=bath]").val(response.data.unit.bath);
     selector.find("input[name=kitchen]").val(response.data.unit.kitchen);
     selector.find("input[name=square_feet]").val(response.data.unit.square_feet);
-    selector.find("input[name=amenities]").val(response.data.unit.amenities);
-    selector.find("input[name=condition]").val(response.data.unit.condition);
-    selector.find("input[name=parking]").val(response.data.unit.parking);
+    // Amenities checklist: the server splits the stored list into ticked keys + "Other" words.
+    var amen = response.data.amenities || { keys: [], other: "" };
+    selector.find("input[name='amenity_keys[]']").each(function () {
+        this.checked = amen.keys.indexOf(this.value) !== -1;
+    });
+    selector.find("input[name=amenities_other]").val(amen.other || "");
+    csSetUnitChoice(selector.find("select[name=condition]"), response.data.unit.condition);
+    csSetUnitChoice(selector.find("select[name=parking]"), response.data.unit.parking);
     selector.find("input[name=general_rent]").val(response.data.unit.general_rent);
     // "Used as" only for a property used for BOTH; a unit there defaults to residential.
     var isMixed = (response.data.property && response.data.property.usage) === "mixed";

@@ -111,6 +111,14 @@
 .unt-field-label .required {
     color: #EF4444;
 }
+.unt-field-optional { font-weight: 400; color: #9CA3AF; margin-left: 4px; }
+.unt-field-hint { display: block; margin-top: 4px; font-size: 10.5px; color: #9CA3AF; }
+select.unt-field-input { appearance: auto; height: 38px; }
+.unt-copy-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    padding: 12px 16px; margin: -8px 0 20px; border-radius: 10px; background: #F9FAFB; border: 1px dashed #D1D5DB;
+    font-size: 12.5px; color: #4B5563;
+}
 
 .unt-field-input {
     width: 100%;
@@ -246,6 +254,17 @@
             </p>
         </div>
 
+        {{-- Many alike units: fill unit 1, copy its details to the rest (names and photos stay per unit). --}}
+        @if($total > 1)
+            <div class="unt-copy-bar">
+                <span>{{ __('Units mostly alike? Fill in unit 1, then copy its rooms, size, condition, parking and amenities to the others.') }}</span>
+                <button type="button" class="pw-btn pw-btn--ghost pw-btn--sm js-unit-copy-first" data-done="{{ __('Copied to all units') }}">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
+                    {{ __('Copy unit 1 to all') }}
+                </button>
+            </div>
+        @endif
+
         {{-- ── Unit Cards ─────────────────────────────────────── --}}
         @for ($i = 0; $i < $total; $i++)
             @php
@@ -281,72 +300,62 @@
                                 {{ __('Unit Name') }} <span class="required">*</span>
                             </label>
                             <input type="text" name="multiple[unit_name][]" class="unt-field-input"
-                                value="{{ $unit->unit_name ?? '' }}" 
-                                placeholder="{{ __('e.g. Unit A, Ground Floor') }}" required>
+                                value="{{ $unit->unit_name ?? __('Unit') . ' ' . $unitNumber }}"
+                                placeholder="{{ __('e.g. A1, Ground Floor') }}" required>
                         </div>
-
-                        {{-- Bedroom --}}
-                        <div class="col-md-2 mb-20">
+                        {{-- Bedrooms / Baths / Kitchen: a new unit starts at 1 each (the common case) --}}
+                        <div class="col-6 col-md-2 mb-20">
                             <label class="unt-field-label">
                                 {{ __('Bedrooms') }} <span class="required">*</span>
                             </label>
-                            <input type="number" min="0" name="multiple[bedroom][]" class="unt-field-input"
-                                value="{{ $unit->bedroom ?? 0 }}" placeholder="0" required>
+                            <input type="number" min="0" max="50" inputmode="numeric" name="multiple[bedroom][]" class="unt-field-input" data-uf-copy="bedroom"
+                                value="{{ $unit->bedroom ?? 1 }}" placeholder="1" required>
+                            <small class="unt-field-hint">{{ __('0 = bedsitter / studio') }}</small>
                         </div>
-
-                        {{-- Baths --}}
-                        <div class="col-md-2 mb-20">
+                        <div class="col-6 col-md-2 mb-20">
                             <label class="unt-field-label">
                                 {{ __('Baths') }} <span class="required">*</span>
                             </label>
-                            <input type="number" min="0" name="multiple[bath][]" class="unt-field-input"
-                                value="{{ $unit->bath ?? 0 }}" placeholder="0" required>
+                            <input type="number" min="0" max="50" inputmode="numeric" name="multiple[bath][]" class="unt-field-input" data-uf-copy="bath"
+                                value="{{ $unit->bath ?? 1 }}" placeholder="1" required>
                         </div>
-
-                        {{-- Kitchen --}}
-                        <div class="col-md-2 mb-20">
+                        <div class="col-6 col-md-2 mb-20">
                             <label class="unt-field-label">
                                 {{ __('Kitchen') }} <span class="required">*</span>
                             </label>
-                            <input type="number" min="0" name="multiple[kitchen][]" class="unt-field-input"
-                                value="{{ $unit->kitchen ?? 0 }}" placeholder="0" required>
+                            <input type="number" min="0" max="50" inputmode="numeric" name="multiple[kitchen][]" class="unt-field-input" data-uf-copy="kitchen"
+                                value="{{ $unit->kitchen ?? 1 }}" placeholder="1" required>
                         </div>
-
-                        {{-- Square Feet --}}
-                        <div class="col-md-2 mb-20">
-                            <label class="unt-field-label">{{ __('Sq. Feet') }}</label>
-                            <input type="text" name="multiple[square_feet][]" class="unt-field-input"
-                                value="{{ $unit->square_feet ?? '' }}" placeholder="e.g. 1200">
+                        {{-- Size: numbers only; "N/A"-style leftovers show as empty --}}
+                        <div class="col-6 col-md-2 mb-20">
+                            <label class="unt-field-label">{{ __('Size (sq ft)') }} <span class="unt-field-optional">{{ __('optional') }}</span></label>
+                            <input type="number" min="0" step="any" inputmode="decimal" name="multiple[square_feet][]" class="unt-field-input" data-uf-copy="square_feet"
+                                value="{{ is_numeric($unit->square_feet ?? null) ? $unit->square_feet : '' }}" placeholder="e.g. 450">
                         </div>
-
-                        {{-- Amenities --}}
-                        <div class="col-md-3 mb-20">
-                            <label class="unt-field-label">{{ __('Amenities') }}</label>
-                            <input type="text" name="multiple[amenities][]" class="unt-field-input"
-                                value="{{ $unit->amenities ?? '' }}" placeholder="e.g. WiFi, AC, Parking">
-                        </div>
-
-                        {{-- Condition --}}
-                        <div class="col-md-3 mb-20">
+                        {{-- Condition / Parking: pick, don't type --}}
+                        <div class="col-md-4 mb-20">
                             <label class="unt-field-label">{{ __('Condition') }}</label>
-                            <input type="text" name="multiple[condition][]" class="unt-field-input"
-                                value="{{ $unit->condition ?? '' }}" placeholder="e.g. New, Good, Needs Repair">
+                            @include('owner.property.partial.unit-choice-select', ['name' => 'multiple[condition][]', 'copy' => 'condition', 'choices' => \App\Support\UnitFeatures::conditionOptions(), 'current' => $unit->condition ?? null, 'class' => 'unt-field-input'])
                         </div>
-
-                        {{-- Parking --}}
-                        <div class="col-md-3 mb-20">
+                        <div class="col-md-4 mb-20">
                             <label class="unt-field-label">{{ __('Parking') }}</label>
-                            <input type="text" name="multiple[parking][]" class="unt-field-input"
-                                value="{{ $unit->parking ?? '' }}" placeholder="e.g. 1 car, Street">
+                            @include('owner.property.partial.unit-choice-select', ['name' => 'multiple[parking][]', 'copy' => 'parking', 'choices' => \App\Support\UnitFeatures::parkingOptions(), 'current' => $unit->parking ?? null, 'class' => 'unt-field-input'])
                         </div>
-
                         {{-- Description --}}
-                        <div class="col-md-3 mb-20">
-                            <label class="unt-field-label">{{ __('Description') }}</label>
+                        <div class="col-md-4 mb-20">
+                            <label class="unt-field-label">{{ __('Description') }} <span class="unt-field-optional">{{ __('optional') }}</span></label>
                             <input type="text" name="multiple[description][]" class="unt-field-input"
-                                value="{{ $unit->description ?? '' }}" placeholder="{{ __('Brief description') }}">
+                                value="{{ $unit->description ?? '' }}" placeholder="{{ __('e.g. Corner unit, morning sun') }}">
                         </div>
-
+                        {{-- Amenities: tap to tick --}}
+                        <div class="col-md-12 mb-20">
+                            <label class="unt-field-label">{{ __('Amenities') }} <span class="unt-field-optional">{{ __('tap all that apply: they show on your listing') }}</span></label>
+                            @include('owner.property.partial.unit-amenities-field', [
+                                'keysName' => 'multiple[amenity_keys][' . $i . '][]',
+                                'otherName' => 'multiple[amenities_other][]',
+                                'amenities' => \App\Support\UnitFeatures::split($unit->amenities ?? null),
+                            ])
+                        </div>
                         {{-- Images --}}
                         <div class="col-md-12 mb-20">
                             <label class="unt-field-label">{{ __('Images') }}</label>

@@ -239,6 +239,7 @@ class PropertyController extends Controller
         $unit = $this->propertyService->getUnitById($id);
         $data['unit'] = $unit['unit'];
         $data['property'] = $unit['property'];
+        $data['amenities'] = $unit['amenities'] ?? ['keys' => [], 'other' => ''];
 
         return $this->success($data);
     }
