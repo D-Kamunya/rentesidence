@@ -1131,6 +1131,34 @@ if (!function_exists('ownerInvoicePrefixFromName')) {
     }
 }
 
+if (!function_exists('invoiceIsOverdue')) {
+    /**
+     * ONE rule for the "Overdue" badge everywhere (queue 2026-12-09 #6): unpaid AND its due date is
+     * before today. Nothing writes status 2 (INVOICE_STATUS_OVER_DUE), so badges that read only the
+     * status said "Pending" forever. A credit (total 0 or less) is never owed, so never overdue.
+     */
+    function invoiceIsOverdue($invoice): bool
+    {
+        if (! $invoice || (int) $invoice->status === INVOICE_STATUS_PAID) {
+            return false;
+        }
+        if (isset($invoice->amount) && (float) $invoice->amount <= 0) {
+            return false;
+        }
+        if ((int) $invoice->status === INVOICE_STATUS_OVER_DUE) {
+            return true;
+        }
+        if (empty($invoice->due_date)) {
+            return false;
+        }
+        try {
+            return \Carbon\Carbon::parse($invoice->due_date)->startOfDay()->lt(\Carbon\Carbon::today());
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+}
+
 if (!function_exists('ownerInvoicePrefix')) {
     /**
      * The prefix every NEW invoice of this owner is numbered with (PREFIX-00000123). The owner sets it

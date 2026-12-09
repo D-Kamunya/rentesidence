@@ -7,7 +7,7 @@
     @include('common.layouts.style')
     @php
         $isPaid    = $invoice->status == INVOICE_STATUS_PAID;
-        $isOverdue = !$isPaid && $invoice->due_date < date('Y-m-d');
+        $isOverdue = invoiceIsOverdue($invoice);
         $paidAt    = $order?->updated_at ?? $order?->created_at;
     @endphp
     <style>

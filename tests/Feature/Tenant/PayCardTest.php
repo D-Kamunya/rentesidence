@@ -485,4 +485,22 @@ class PayCardTest extends TestCase
         $this->expectException(ModelNotFoundException::class);
         $ctl->show(1, app(PayCardService::class));
     }
+
+    /** Queue 2026-12-09 #6: unpaid + past due reads "Overdue" on the pay page (status 2 is never written). */
+    public function test_the_pay_page_says_overdue_for_an_unpaid_invoice_past_its_due_date(): void
+    {
+        $this->mock(PaymentModeService::class, fn ($m) => $m->shouldReceive('currentMode')->andReturn('transaction'));
+        DB::table('invoices')->where('id', 101)->update(['payment_token' => 'inv-101', 'payment_token_expires_at' => now()->addDays(10)]);
+
+        $this->get(route('instant.invoice.pay', 'inv-101'))   // October: due two months ago, status still 0
+            ->assertOk()
+            ->assertSee('bg-danger', false)
+            ->assertSeeInOrder(['Status', 'Overdue']);
+
+        $this->get(route('instant.invoice.pay', 'inv-102'))   // December: not due yet
+            ->assertOk()
+            ->assertSee('bg-warning', false)
+            ->assertSeeInOrder(['Status', 'Pending'])
+            ->assertSeeInOrder(['You also owe', 'October', 'Overdue']); // same rule on the "also owe" tag
+    }
 }

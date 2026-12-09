@@ -292,16 +292,15 @@ class TenantService
                 if ($invoice->status == INVOICE_STATUS_PAID) {
                     return '<span class="ow-badge ow-badge--paid">' . __('Paid') . '</span>';
                 }
-                if ($invoice->status == INVOICE_STATUS_PENDING) {
-                    return '<div class="d-flex justify-content-start align-items-center gap-1"><span class="ow-badge ow-badge--pending">' . __('Unpaid') . '</span>' . $btn . '</div>';
+                if (invoiceIsOverdue($invoice)) {
+                    return '<div class="d-flex justify-content-start align-items-center gap-1"><span class="ow-badge ow-badge--overdue">' . __('Overdue') . '</span>' . $btn . '</div>';
                 }
-                return '<div class="d-flex justify-content-start align-items-center gap-1"><span class="ow-badge ow-badge--overdue">' . __('Overdue') . '</span>' . $btn . '</div>';
+                return '<div class="d-flex justify-content-start align-items-center gap-1"><span class="ow-badge ow-badge--pending">' . __('Unpaid') . '</span>' . $btn . '</div>';
             })
             ->rawColumns(['amount', 'created_at', 'status', 'invoice'])
             // Tint rows by status (matches the Billing Center) so paid/overdue read at a glance.
             ->setRowClass(function ($invoice) {
-                $isOverdue = $invoice->status == INVOICE_STATUS_OVER_DUE
-                          || ($invoice->status == INVOICE_STATUS_PENDING && $invoice->due_date < date('Y-m-d'));
+                $isOverdue = invoiceIsOverdue($invoice);
                 if ($isOverdue) return 'ow-row--overdue';
                 if ($invoice->status == INVOICE_STATUS_PAID) return 'ow-row--paid';
                 return '';
