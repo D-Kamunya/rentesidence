@@ -1,16 +1,14 @@
-{{-- One-pick unit field (condition / parking): a fixed list, plus the unit's old free-text value kept as
-     its own choice so saving never wipes what the owner typed before. Params: $name, $choices, $current,
-     $class, optional $copy (copy-to-all key), $id. --}}
+{{-- One-pick unit field (condition / parking): a fixed list. An old typed value is mapped onto a
+     choice (UnitFeatures::matchChoice: "GOOD" → Good, "1 car" → 1 private parking slot) or left empty
+     when it means nothing usable (test data like "OK" for parking).
+     Params: $name, $kind ('condition'|'parking'), $current, $class, optional $copy (copy-to-all key). --}}
 @php
-    $ucCurrent = \App\Support\UnitFeatures::cleanChoice($current ?? null);
-    $ucMatch = $ucCurrent === null ? null : collect($choices)->first(fn ($c) => mb_strtolower($c) === mb_strtolower($ucCurrent));
+    $ucChoices = $kind === 'parking' ? \App\Support\UnitFeatures::parkingOptions() : \App\Support\UnitFeatures::conditionOptions();
+    $ucMatch = \App\Support\UnitFeatures::matchChoice($kind, $current ?? null);
 @endphp
-<select name="{{ $name }}" class="{{ $class }}" @if(!empty($id)) id="{{ $id }}" @endif @if(!empty($copy)) data-uf-copy="{{ $copy }}" @endif>
+<select name="{{ $name }}" class="{{ $class }}" @if(!empty($copy)) data-uf-copy="{{ $copy }}" @endif>
     <option value="">{{ __('Choose…') }}</option>
-    @foreach($choices as $choice)
+    @foreach($ucChoices as $choice)
         <option value="{{ $choice }}" @selected($ucMatch === $choice)>{{ $choice }}</option>
     @endforeach
-    @if($ucCurrent !== null && $ucMatch === null)
-        <option value="{{ $ucCurrent }}" selected>{{ $ucCurrent }}</option>
-    @endif
 </select>

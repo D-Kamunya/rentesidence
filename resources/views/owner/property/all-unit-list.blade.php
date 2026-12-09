@@ -168,11 +168,11 @@
                         </div>
                         <div class="ul-field">
                             <label class="ul-field__label">{{ __('Condition') }}</label>
-                            @include('owner.property.partial.unit-choice-select', ['name' => 'condition', 'choices' => \App\Support\UnitFeatures::conditionOptions(), 'current' => null, 'class' => 'ul-field__input multiple-condition'])
+                            @include('owner.property.partial.unit-choice-select', ['name' => 'condition', 'kind' => 'condition', 'current' => null, 'class' => 'ul-field__input multiple-condition'])
                         </div>
                         <div class="ul-field">
                             <label class="ul-field__label">{{ __('Parking') }}</label>
-                            @include('owner.property.partial.unit-choice-select', ['name' => 'parking', 'choices' => \App\Support\UnitFeatures::parkingOptions(), 'current' => null, 'class' => 'ul-field__input multiple-parking'])
+                            @include('owner.property.partial.unit-choice-select', ['name' => 'parking', 'kind' => 'parking', 'current' => null, 'class' => 'ul-field__input multiple-parking'])
                         </div>
                         <div class="ul-field ul-field--full">
                             <label class="ul-field__label">{{ __('Amenities') }} <span style="font-weight:400;color:#9CA3AF;text-transform:none;letter-spacing:0">{{ __('tap all that apply') }}</span></label>
@@ -382,11 +382,11 @@
                         </div>
                         <div class="ul-field">
                             <label class="ul-field__label">{{ __('Condition') }}</label>
-                            @include('owner.property.partial.unit-choice-select', ['name' => 'condition', 'choices' => \App\Support\UnitFeatures::conditionOptions(), 'current' => null, 'class' => 'ul-field__input multiple-condition'])
+                            @include('owner.property.partial.unit-choice-select', ['name' => 'condition', 'kind' => 'condition', 'current' => null, 'class' => 'ul-field__input multiple-condition'])
                         </div>
                         <div class="ul-field">
                             <label class="ul-field__label">{{ __('Parking') }}</label>
-                            @include('owner.property.partial.unit-choice-select', ['name' => 'parking', 'choices' => \App\Support\UnitFeatures::parkingOptions(), 'current' => null, 'class' => 'ul-field__input multiple-parking'])
+                            @include('owner.property.partial.unit-choice-select', ['name' => 'parking', 'kind' => 'parking', 'current' => null, 'class' => 'ul-field__input multiple-parking'])
                         </div>
                         <div class="ul-field ul-field--full">
                             <label class="ul-field__label">{{ __('Amenities') }} <span style="font-weight:400;color:#9CA3AF;text-transform:none;letter-spacing:0">{{ __('tap all that apply') }}</span></label>

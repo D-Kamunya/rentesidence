@@ -335,11 +335,11 @@ select.unt-field-input { appearance: auto; height: 38px; }
                         {{-- Condition / Parking: pick, don't type --}}
                         <div class="col-md-4 mb-20">
                             <label class="unt-field-label">{{ __('Condition') }}</label>
-                            @include('owner.property.partial.unit-choice-select', ['name' => 'multiple[condition][]', 'copy' => 'condition', 'choices' => \App\Support\UnitFeatures::conditionOptions(), 'current' => $unit->condition ?? null, 'class' => 'unt-field-input'])
+                            @include('owner.property.partial.unit-choice-select', ['name' => 'multiple[condition][]', 'copy' => 'condition', 'kind' => 'condition', 'current' => $unit->condition ?? null, 'class' => 'unt-field-input'])
                         </div>
                         <div class="col-md-4 mb-20">
                             <label class="unt-field-label">{{ __('Parking') }}</label>
-                            @include('owner.property.partial.unit-choice-select', ['name' => 'multiple[parking][]', 'copy' => 'parking', 'choices' => \App\Support\UnitFeatures::parkingOptions(), 'current' => $unit->parking ?? null, 'class' => 'unt-field-input'])
+                            @include('owner.property.partial.unit-choice-select', ['name' => 'multiple[parking][]', 'copy' => 'parking', 'kind' => 'parking', 'current' => $unit->parking ?? null, 'class' => 'unt-field-input'])
                         </div>
                         {{-- Description --}}
                         <div class="col-md-4 mb-20">
