@@ -54,7 +54,50 @@ class UnitFeatures
 
     public static function parkingOptions(): array
     {
-        return [__('No parking'), __('Street parking'), __('Shared compound parking'), __('1 private slot'), __('2+ private slots')];
+        // Each reads on its own: the public pages show the value as-is.
+        return [__('No parking'), __('Street parking'), __('Shared compound parking'), __('1 private parking slot'), __('2+ private parking slots')];
+    }
+
+    /**
+     * An old free-text condition/parking value → one of the choices, or null when it says nothing
+     * usable (test data like "OK" for parking). Exact matches win; otherwise a few plain-word rules.
+     * Saving always goes through this, so only real choices are ever stored from now on.
+     */
+    public static function matchChoice(string $kind, ?string $value): ?string
+    {
+        $value = self::cleanChoice($value);
+        if ($value === null) {
+            return null;
+        }
+        $choices = $kind === 'parking' ? self::parkingOptions() : self::conditionOptions();
+        foreach ($choices as $c) {
+            if (mb_strtolower($c) === mb_strtolower($value)) {
+                return $c;
+            }
+        }
+        // Old labels before 2026-12-09 ("1 private slot") and plain-word spellings.
+        $v = ' ' . self::norm($value) . ' ';
+        $rules = $kind === 'parking'
+            ? [
+                '/ (street|road|roadside|outside) /'                => 1, // Street parking
+                '/ (shared|compound|common|open) /'                 => 2,
+                '/ ([2-9]|two|three|double|2\+?) /'                => 4,
+                '/ (1|one|single|private|own|slot|garage|car|covered) /' => 3,
+              ]
+            : [
+                '/ (renovated|renovation|refurbished|newly) /'      => 1,
+                '/ (new|brand) /'                                   => 0,
+                '/ (repair|repairs|bad|poor|broken|damaged|old) /'  => 4,
+                '/ (fair|average|decent) /'                         => 3,
+                '/ (good|great|excellent|clean|ok|okay|fine) /'     => 2,
+              ];
+        foreach ($rules as $re => $i) {
+            if (preg_match($re, $v)) {
+                return $choices[$i];
+            }
+        }
+
+        return null;
     }
 
     /**

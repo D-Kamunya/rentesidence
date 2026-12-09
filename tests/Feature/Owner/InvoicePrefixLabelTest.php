@@ -64,6 +64,9 @@ class InvoicePrefixLabelTest extends TestCase
         $this->assertStringContainsString("__('made from your business name')", $src);
         $this->assertStringContainsString("placeholder=\"{{ __('e.g. ABC') }}\"", $src); // never the live prefix as a grey "value"
         $this->assertStringContainsString('.ip-form { display:flex; align-items:stretch;', $src);
+        // Its own section, well apart from the table above.
+        $this->assertStringContainsString('<div class="ip-section" id="invoicePrefix">', $src);
+        $this->assertStringContainsString('.ip-section { margin-top:56px; padding-top:32px;', $src);
     }
 
     public function test_shared_pager_is_one_pill_and_hides_on_a_single_page(): void

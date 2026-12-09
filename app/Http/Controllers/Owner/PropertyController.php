@@ -240,6 +240,7 @@ class PropertyController extends Controller
         $data['unit'] = $unit['unit'];
         $data['property'] = $unit['property'];
         $data['amenities'] = $unit['amenities'] ?? ['keys' => [], 'other' => ''];
+        $data['choices'] = $unit['choices'] ?? ['condition' => null, 'parking' => null];
 
         return $this->success($data);
     }

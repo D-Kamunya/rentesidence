@@ -59,7 +59,7 @@ class UnitFeaturesTest extends TestCase
         ]);
         DB::table('property_units')->insert([
             ['id' => 1, 'property_id' => 1, 'unit_name' => 'A1', 'amenities' => 'WiFi, AC, Parking', 'condition' => 'GOOD', 'parking' => 'N/A', 'square_feet' => 'N/A'],
-            ['id' => 2, 'property_id' => 1, 'unit_name' => 'A2', 'amenities' => null, 'condition' => 'Brand new paint', 'parking' => '1 car', 'square_feet' => '450'],
+            ['id' => 2, 'property_id' => 1, 'unit_name' => 'A2', 'amenities' => null, 'condition' => 'Brand new paint', 'parking' => 'OK', 'square_feet' => '450'],
             ['id' => 3, 'property_id' => 2, 'unit_name' => 'B1', 'amenities' => 'Balcony', 'condition' => null, 'parking' => null, 'square_feet' => null],
         ]);
         $this->actingAs(User::find(10));
@@ -85,6 +85,21 @@ class UnitFeaturesTest extends TestCase
         $this->assertSame(['keys' => ['wifi', 'balcony'], 'other' => 'gym access'], UnitFeatures::split(UnitFeatures::compose(['wifi', 'balcony'], 'gym access')));
     }
 
+    public function test_old_condition_and_parking_text_maps_to_a_choice_or_nothing(): void
+    {
+        $this->assertSame('Good', UnitFeatures::matchChoice('condition', 'GOOD'));
+        $this->assertSame('New', UnitFeatures::matchChoice('condition', 'Brand new paint'));
+        $this->assertSame('Newly renovated', UnitFeatures::matchChoice('condition', 'renovated 2025'));
+        $this->assertSame('Needs repair', UnitFeatures::matchChoice('condition', 'needs repairs'));
+        $this->assertNull(UnitFeatures::matchChoice('condition', 'xyz'));
+        $this->assertSame('1 private parking slot', UnitFeatures::matchChoice('parking', '1 car'));
+        $this->assertSame('1 private parking slot', UnitFeatures::matchChoice('parking', '1 private slot')); // old label
+        $this->assertSame('2+ private parking slots', UnitFeatures::matchChoice('parking', '2 cars'));
+        $this->assertSame('Street parking', UnitFeatures::matchChoice('parking', 'street'));
+        $this->assertNull(UnitFeatures::matchChoice('parking', 'OK'));   // test data, means nothing
+        $this->assertNull(UnitFeatures::matchChoice('parking', 'N/A'));
+    }
+
     public function test_condition_and_parking_nothing_words_save_as_empty(): void
     {
         $this->assertNull(UnitFeatures::cleanChoice('N/A'));
@@ -102,7 +117,7 @@ class UnitFeaturesTest extends TestCase
             // Unit 2 ticked nothing, so it has no amenity_keys entry at all (that's how browsers post it).
             'amenity_keys' => [0 => ['wifi', 'balcony']],
             'amenities_other' => ['gym access', ''],
-            'condition' => ['Good', 'Brand new paint'], 'parking' => ['Street parking', 'N/A'],
+            'condition' => ['Good', 'junk'], 'parking' => ['Street parking', 'OK'],
         ]]));
         $this->assertTrue($res->getData(true)['status'], json_encode($res->getData(true)));
 
@@ -112,7 +127,7 @@ class UnitFeaturesTest extends TestCase
         $this->assertSame('Street parking', $u1->parking);
         $u2 = DB::table('property_units')->find(2);
         $this->assertNull($u2->amenities);
-        $this->assertSame('Brand new paint', $u2->condition); // an old free-text value the picker kept
+        $this->assertNull($u2->condition); // only real choices are stored
         $this->assertNull($u2->parking);
     }
 
@@ -140,6 +155,7 @@ class UnitFeaturesTest extends TestCase
     {
         $data = app(PropertyController::class)->unitDetails(1)->getData(true)['data'];
         $this->assertSame(['keys' => ['wifi', 'ac'], 'other' => 'Parking'], $data['amenities']);
+        $this->assertSame(['condition' => 'Good', 'parking' => null], $data['choices']); // GOOD → Good, N/A → none
 
         // Owner B's unit: refused, as before (access-leak vigilance).
         $other = app(PropertyService::class)->getUnitById(3);
@@ -162,9 +178,10 @@ class UnitFeaturesTest extends TestCase
         $this->assertDoesNotMatchRegularExpression('/name="multiple\[amenity_keys\]\[0\]\[\]" value="balcony" data-uf-key="balcony"\s+checked/', $html);
         $this->assertStringContainsString('value="Parking" placeholder="Other, separated by commas', $html);
         $this->assertStringContainsString('<option value="Good" selected>Good</option>', $html);
-        // Unit 2's old typed values are kept as their own selected choices, never wiped.
-        $this->assertStringContainsString('<option value="Brand new paint" selected>Brand new paint</option>', $html);
-        $this->assertStringContainsString('<option value="1 car" selected>1 car</option>', $html);
+        // Unit 2: "Brand new paint" maps to New; parking "OK" was test data → nothing picked, never an "OK" option.
+        $this->assertStringContainsString('<option value="New" selected>New</option>', $html);
+        $this->assertStringNotContainsString('value="OK"', $html);
+        $this->assertStringNotContainsString('value="Brand new paint"', $html);
         // "N/A" size shows empty; two units → the copy bar; the checklist style is printed once.
         $this->assertStringNotContainsString('value="N/A"', $html);
         $this->assertStringContainsString('js-unit-copy-first', $html);
