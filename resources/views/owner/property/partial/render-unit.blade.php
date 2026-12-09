@@ -400,14 +400,14 @@
         @endfor
 
         {{-- ── Navigation Buttons ─────────────────────────────── --}}
-        <div class="d-flex gap-2 mt-3">
-            <button type="button" class="unitBack action-button-previous theme-btn">
+        <div class="pw-nav">
+            <button type="button" class="unitBack pw-btn pw-btn--ghost">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:4px;">
                     <path d="M19 12H5M12 19l-7-7 7-7"/>
                 </svg>
                 {{ __('Back') }}
             </button>
-            <button type="submit" class="action-button theme-btn flex-1">
+            <button type="submit" class="pw-btn pw-btn--primary">
                 {{ __('Save & Go to Next') }}
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-left:4px;">
                     <path d="M5 12h14M13 6l6 6-6 6"/>

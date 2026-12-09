@@ -510,7 +510,7 @@
                         <input type="text" class="form-control" id="map_link_fallback" 
                             placeholder="{{ __('Paste Google Maps embed link here...') }}"
                             value="{{ @$property->propertyDetail->map_link }}">
-                        <button type="button" class="theme-btn-outline mt-2" id="apply-fallback-link">
+                        <button type="button" class="pw-btn pw-btn--ghost pw-btn--sm mt-2" id="apply-fallback-link">
                             {{ __('Apply Link') }}
                         </button>
                     </div>
@@ -519,14 +519,14 @@
         </div>
 
         {{-- ── Navigation Buttons ─────────────────────────────── --}}
-        <div class="d-flex gap-2">
-            <button type="button" class="locationBack action-button-previous theme-btn mt-25">
+        <div class="pw-nav">
+            <button type="button" class="locationBack pw-btn pw-btn--ghost">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:4px;">
                     <path d="M19 12H5M12 19l-7-7 7-7"/>
                 </svg>
                 {{ __('Back') }}
             </button>
-            <button type="submit" class="action-button theme-btn mt-25 flex-1">
+            <button type="submit" class="pw-btn pw-btn--primary">
                 {{ __('Save & Go to Next') }}
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-left:4px;">
                     <path d="M5 12h14M13 6l6 6-6 6"/>
