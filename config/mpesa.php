@@ -28,6 +28,14 @@ return [
         */
     'shortcode' => env('MPESA_BUSINESS_SHORTCODE', '174379'),
 
+    // Largest single STK amount (KES). Safaricom's per-transaction M-Pesa limit; a one-PIN bundle above
+    // it is refused with a hint to pay in two goes. Config, so a change in Safaricom's limit is one line.
+    'stk_max_amount' => (float) env('MPESA_STK_MAX_AMOUNT', 250000),
+
+    // How long a month in a pending one-PIN bundle (or a pending single payment) is held from being
+    // started again the other way, so one month can't be pushed twice at once.
+    'bundle_lock_minutes' => (int) env('MPESA_BUNDLE_LOCK_MINUTES', 3),
+
     /*-----------------------------------------
         |The Mpesa Initator Name
         |------------------------------------------

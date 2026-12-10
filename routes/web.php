@@ -106,6 +106,8 @@ Route::group(['prefix' => 'payment'], function () {
     Route::post('/products', [ProductPaymentController::class, 'checkout'])->middleware('auth')->name('payment.products.checkout');
     Route::match(array('GET', 'POST'), 'verify', [PaymentController::class, 'verify'])->name('payment.verify');
     Route::get('verify-redirect/{type?}', [PaymentController::class, 'verifyRedirect'])->name('payment.verify.redirect');
+    // Where the browser lands after a one-PIN bundle's STK: shows the outcome only; settles nothing.
+    Route::match(array('GET', 'POST'), 'bundle/{bundle}/verify', [PaymentController::class, 'bundleVerify'])->whereNumber('bundle')->name('payment.bundle.verify');
     Route::match(array('GET', 'POST'), 'products/verify', [ProductPaymentController::class, 'verify'])->name('payment.products.verify');
     Route::get('products/verify-redirect/{type?}', [PaymentController::class, 'verifyRedirect'])->name('payment.products.verify.redirect');
 });

@@ -164,13 +164,14 @@ class InvoiceController extends Controller
      */
     public function instantReceiptPdf($token)
     {
-        $invoice = Invoice::with(['tenant.user', 'landlord', 'property', 'propertyUnit', 'order', 'invoiceItems.invoiceType'])
+        $invoice = Invoice::with(['tenant.user', 'landlord', 'property', 'propertyUnit', 'paidOrder', 'order', 'invoiceItems.invoiceType'])
             ->where('payment_token', $token)
             ->firstOrFail();
 
         abort_unless((int) $invoice->status === INVOICE_STATUS_PAID, 404);
 
-        $order  = $invoice->order;
+        // The PAID order: an invoice can also carry a cancelled attempt (e.g. a declined bundle).
+        $order  = $invoice->paidOrder ?? $invoice->order;
         // Never "now": a receipt downloaded later must still show when it was paid (as the proof page does).
         $paidAt = $order?->updated_at ?? $order?->created_at ?? $invoice->updated_at;
 

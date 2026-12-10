@@ -212,6 +212,48 @@ class MpesaController extends Controller
                     config(['queue.default' => $originalQueueConnection]);
                 }
 
+            } elseif ($paymentType == 'RentBundle') {
+                // One-PIN bundle: one STK for several months. Claimed once; every month settled once
+                // through RentOrderSettler; the paid amount must equal the bundle total.
+                $bundle = \App\Models\PaymentBundle::findOrFail($orderId);
+                $this->assertCallbackAuthentic($bundle->payment_id, $paymentId);
+                $bundles = app(\App\Services\Payment\RentBundleService::class);
+
+                if ($resultCode == 0) {
+                    $paidAmount = null;
+                    foreach (($response['Body']['stkCallback']['CallbackMetadata']['Item'] ?? []) as $item) {
+                        if (($item['Name'] ?? null) === 'Amount' && is_numeric($item['Value'] ?? null)) {
+                            $paidAmount = (float) $item['Value'];
+                        }
+                    }
+                    $result = $bundles->settleFromCallback($bundle, $paymentId, $mpesaReceipt, $paidAmount);
+
+                    if ($result && $result['settled']->isNotEmpty()) {
+                        $bundle->refresh();
+                        config(['queue.default' => 'sync']);
+                        MpesaTransactionProcessed::dispatch($bundle, true);
+                        config(['queue.default' => $originalQueueConnection]);
+
+                        $months = $result['settled']->map(fn ($o) => optional(Invoice::find($o->invoice_id))->month)->filter()->implode(', ');
+                        addNotification(
+                            __('Rent payment successful'),
+                            trans_choice('{1} 1 month paid: :months|[2,*] :count months paid in one go: :months', $result['settled']->count(), ['count' => $result['settled']->count(), 'months' => $months]),
+                            route('tenant.invoice.index'),
+                            null,
+                            $bundle->user_id,
+                            $bundle->owner_user_id
+                        );
+                        app(\App\Services\Payment\RentBundleNotifier::class)->paid($bundle, $result['settled']);
+                    }
+                } else {
+                    if ($bundles->cancel($bundle, $paymentId)) {
+                        $bundle->refresh();
+                        config(['queue.default' => 'sync']);
+                        MpesaTransactionProcessed::dispatch($bundle, false);
+                        config(['queue.default' => $originalQueueConnection]);
+                    }
+                }
+
             } elseif ($paymentType == 'ProductOrder') {
                 $order       = ProductOrder::findOrFail($orderId);
                 $this->assertCallbackAuthentic($order->payment_id, $paymentId);

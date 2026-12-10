@@ -333,7 +333,7 @@ class MailService
         }
     }
 
-    public static function sendRentPaymentSuccessMail($tenantUserId, $emails = [], $subject = null, $message = null, $title = null, $method = null, $status = null, $amount = 0, $invoiceNo = null, $month = null, $code = null, $invoiceId = null)
+    public static function sendRentPaymentSuccessMail($tenantUserId, $emails = [], $subject = null, $message = null, $title = null, $method = null, $status = null, $amount = 0, $invoiceNo = null, $month = null, $code = null, $invoiceId = null, array $invoiceIds = [])
     {
         if (config('mail.status') == 1 && config('mail.mailers.smtp.username')) {
             if (count($emails)) {
@@ -350,6 +350,7 @@ class MailService
                             $details['month']     = $month;
                             $details['code']      = $code;
                             $details['invoiceId'] = $invoiceId;
+                            $details['invoiceIds'] = $invoiceIds; // one-PIN bundle: a PDF per month
                             // send mail
                             Mail::to($email)->send(new RentPaymentSuccessMail($details));
                             // log generate

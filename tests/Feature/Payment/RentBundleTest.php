@@ -1,0 +1,265 @@
+<?php
+
+namespace Tests\Feature\Payment;
+
+use App\Jobs\SendPaymentsSuccessEmailJob;
+use App\Models\Order;
+use App\Models\PaymentBundle;
+use App\Models\Tenant;
+use App\Services\Payment\RentBundleService;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Schema;
+
+/**
+ * One-PIN pay-ahead bundle (2026-12-10): ONE M-Pesa STK for several of a tenant's unpaid months.
+ * Every month keeps its own order and receipt; the total is recomputed server-side; each month is
+ * settled exactly once; a month paid some other way meanwhile is never paid twice.
+ */
+class RentBundleTest extends RentPaymentTestCase
+{
+    protected function setUp(): void
+    {
+        parent::setUp();
+        (require base_path('database/migrations/2026_12_10_000001_create_payment_bundles_table.php'))->up();
+        Schema::table('orders', function ($t) {
+            foreach (['currency' => 'system_currency', 'rate' => 'conversion_rate'] as $col) {
+                if (! Schema::hasColumn('orders', $col)) {
+                    $t->string($col)->nullable();
+                }
+            }
+        });
+        // A second tenant of another owner, to prove nobody can bundle someone else's invoice.
+        DB::table('users')->insert(['id' => 41, 'first_name' => 'Oth', 'email' => 'o@x.test', 'role' => USER_ROLE_TENANT, 'owner_user_id' => 20]);
+        DB::table('tenants')->insert(['id' => 2, 'user_id' => 41, 'owner_user_id' => 20, 'status' => TENANT_STATUS_ACTIVE]);
+    }
+
+    private function unpaid(string $month, float $amount, string $due, int $tenant = 1, int $owner = self::OWNER, ?string $token = null): int
+    {
+        $id = DB::table('invoices')->insertGetId(['owner_user_id' => $owner, 'tenant_id' => $tenant, 'status' => INVOICE_STATUS_PENDING,
+            'amount' => $amount, 'month' => $month, 'due_date' => $due, 'invoice_no' => 'INV-' . $month, 'name' => $month,
+            'payment_token' => $token, 'payment_token_expires_at' => $token ? now()->addDays(10) : null]);
+        DB::table('invoice_items')->insert(['invoice_id' => $id, 'invoice_type_id' => 1, 'amount' => $amount]);
+
+        return $id;
+    }
+
+    private function tenant(): Tenant
+    {
+        return Tenant::find(1);
+    }
+
+    /** Opens a bundle on the platform's rent gateway (so owner credits are visible). */
+    private function openPlatformBundle(array $ids): PaymentBundle
+    {
+        $svc = app(RentBundleService::class);
+        $invoices = $svc->select($this->tenant(), $ids);
+        $this->assertInstanceOf(Collection::class, $invoices, is_string($invoices) ? $invoices : '');
+        $bundle = $svc->open($invoices, \App\Models\Gateway::find(3), new \App\Models\GatewayCurrency(['currency' => 'KES', 'conversion_rate' => 1]), null, 31);
+        $svc->recordPush($bundle, 'ws_CO_BUNDLE_1');
+
+        return $bundle->fresh();
+    }
+
+    private function bundleCallback(PaymentBundle $bundle, int $resultCode = 0, ?float $amount = null)
+    {
+        $items = [['Name' => 'MpesaReceiptNumber', 'Value' => 'BND123XYZ']];
+        if ($amount !== null) {
+            $items[] = ['Name' => 'Amount', 'Value' => $amount];
+        }
+
+        return $this->postJson('/api/payment/confirm?type=RentBundle&id=' . $bundle->id . '&token=' . self::SECRET, ['Body' => ['stkCallback' => [
+            'ResultCode' => $resultCode, 'CheckoutRequestID' => 'ws_CO_BUNDLE_1', 'CallbackMetadata' => ['Item' => $items],
+        ]]]);
+    }
+
+    private function invoiceStatus(int $id): int
+    {
+        return (int) DB::table('invoices')->where('id', $id)->value('status');
+    }
+
+    // ── Choosing the months ─────────────────────────────────────────────────────────────────────
+
+    public function test_the_total_is_the_sum_of_the_tenants_own_unpaid_months_oldest_first(): void
+    {
+        $dec = $this->unpaid('December', 10000, '2026-12-05');
+        $oct = $this->unpaid('October', 9000, '2026-10-05');
+
+        $bundle = $this->openPlatformBundle([$dec, $oct]);
+
+        $this->assertEquals(19000, (float) $bundle->total);
+        $this->assertSame(2, (int) $bundle->invoice_count);
+        $this->assertSame([$oct, $dec], Order::where('bundle_id', $bundle->id)->orderBy('id')->pluck('invoice_id')->map(fn ($v) => (int) $v)->all());
+        $this->assertSame(2, Order::where('bundle_id', $bundle->id)->where('payment_id', 'ws_CO_BUNDLE_1')->count());
+    }
+
+    public function test_someone_elses_or_a_paid_or_a_credit_invoice_refuses_the_whole_bundle(): void
+    {
+        $mine     = $this->unpaid('December', 10000, '2026-12-05');
+        $theirs   = $this->unpaid('December', 5000, '2026-12-05', 2, 20);
+        $paid     = $this->unpaid('November', 10000, '2026-11-05');
+        DB::table('invoices')->where('id', $paid)->update(['status' => INVOICE_STATUS_PAID]);
+        $credit   = $this->unpaid('Credit', -500, '2026-12-01');
+        $svc = app(RentBundleService::class);
+
+        foreach ([$theirs, $paid, $credit] as $bad) {
+            $this->assertIsString($svc->select($this->tenant(), [$mine, $bad]));
+        }
+        $this->assertSame(0, PaymentBundle::count());
+    }
+
+    public function test_a_total_above_the_mpesa_limit_is_refused_with_a_way_forward(): void
+    {
+        config(['mpesa.stk_max_amount' => 15000]);
+        $a = $this->unpaid('November', 10000, '2026-11-05');
+        $b = $this->unpaid('December', 10000, '2026-12-05');
+
+        $error = app(RentBundleService::class)->select($this->tenant(), [$a, $b]);
+
+        $this->assertIsString($error);
+        $this->assertStringContainsString('Pay fewer months', $error);
+    }
+
+    // ── The callback ────────────────────────────────────────────────────────────────────────────
+
+    public function test_one_paid_callback_settles_every_month_once_with_its_own_order_and_one_email(): void
+    {
+        config(['settings.send_email_status' => (string) ACTIVE]);
+        $oct = $this->unpaid('October', 9000, '2026-10-05');
+        $nov = $this->unpaid('November', 10000, '2026-11-05');
+        $bundle = $this->openPlatformBundle([$oct, $nov]);
+
+        $this->bundleCallback($bundle, 0, 19000);
+        $this->bundleCallback($bundle, 0, 19000); // Safaricom retry
+
+        $this->assertSame(PaymentBundle::STATUS_PAID, (int) $bundle->fresh()->status);
+        $this->assertSame(INVOICE_STATUS_PAID, $this->invoiceStatus($oct));
+        $this->assertSame(INVOICE_STATUS_PAID, $this->invoiceStatus($nov));
+        foreach (Order::where('bundle_id', $bundle->id)->get() as $order) {
+            $this->assertSame(ORDER_PAYMENT_STATUS_PAID, (int) $order->payment_status);
+            $this->assertSame('BND123XYZ', $order->mpesa_transaction_code);
+            $this->assertSame($order->id, (int) DB::table('invoices')->where('id', $order->invoice_id)->value('order_id'));
+        }
+        $this->assertSame(2, $this->walletCredits());                       // one owner credit per month, never doubled
+        $this->assertEqualsWithDelta(18810.0, (float) DB::table('owner_wallets')->where('user_id', self::OWNER)->value('balance'), 0.001); // 19,000 − 1%
+        $this->assertSame(1, DB::table('notifications')->count());           // one bell for the whole payment
+        Bus::assertDispatchedTimes(SendPaymentsSuccessEmailJob::class, 1);   // one email (a PDF per month inside)
+        Event::assertDispatchedTimes(\App\Events\MpesaTransactionProcessed::class, 1);
+    }
+
+    public function test_a_paid_amount_that_does_not_match_the_total_settles_nothing_and_waits_for_review(): void
+    {
+        $oct = $this->unpaid('October', 9000, '2026-10-05');
+        $nov = $this->unpaid('November', 10000, '2026-11-05');
+        $bundle = $this->openPlatformBundle([$oct, $nov]);
+
+        $this->bundleCallback($bundle, 0, 9000);
+
+        $this->assertSame(PaymentBundle::STATUS_REVIEW, (int) $bundle->fresh()->status);
+        $this->assertSame(INVOICE_STATUS_PENDING, $this->invoiceStatus($oct));
+        $this->assertSame(INVOICE_STATUS_PENDING, $this->invoiceStatus($nov));
+        $this->assertSame(0, $this->walletCredits());
+    }
+
+    public function test_a_month_paid_another_way_meanwhile_is_not_paid_twice(): void
+    {
+        $oct = $this->unpaid('October', 9000, '2026-10-05');
+        $nov = $this->unpaid('November', 10000, '2026-11-05');
+        $bundle = $this->openPlatformBundle([$oct, $nov]);
+        // The owner marks October paid in cash while the tenant's phone is showing the prompt.
+        $cash = DB::table('orders')->insertGetId(['invoice_id' => $oct, 'user_id' => 31, 'gateway_id' => 7, 'payment_status' => ORDER_PAYMENT_STATUS_PAID, 'amount' => 9000, 'transaction_amount' => 9000]);
+        DB::table('invoices')->where('id', $oct)->update(['status' => INVOICE_STATUS_PAID, 'order_id' => $cash]);
+
+        $this->bundleCallback($bundle, 0, 19000);
+
+        $this->assertSame(INVOICE_STATUS_PAID, $this->invoiceStatus($nov));
+        $this->assertSame($cash, (int) DB::table('invoices')->where('id', $oct)->value('order_id')); // October keeps its cash payment
+        $octBundleOrder = Order::where('bundle_id', $bundle->id)->where('invoice_id', $oct)->first();
+        $this->assertSame(ORDER_PAYMENT_STATUS_CANCELLED, (int) $octBundleOrder->payment_status);
+        $this->assertSame(1, $this->walletCredits());   // only November credited
+    }
+
+    public function test_a_declined_prompt_closes_the_bundle_and_pays_nothing(): void
+    {
+        $oct = $this->unpaid('October', 9000, '2026-10-05');
+        $bundle = $this->openPlatformBundle([$oct]);
+
+        $this->bundleCallback($bundle, 1032);
+
+        $this->assertSame(PaymentBundle::STATUS_CANCELLED, (int) $bundle->fresh()->status);
+        $this->assertSame(ORDER_PAYMENT_STATUS_CANCELLED, (int) Order::where('bundle_id', $bundle->id)->value('payment_status'));
+        $this->assertSame(INVOICE_STATUS_PENDING, $this->invoiceStatus($oct));
+        // …and a "paid" callback arriving after that is ignored.
+        $this->bundleCallback($bundle, 0, 9000);
+        $this->assertSame(INVOICE_STATUS_PENDING, $this->invoiceStatus($oct));
+        $this->assertSame(0, $this->walletCredits());
+    }
+
+    public function test_a_forged_bundle_callback_is_refused(): void
+    {
+        $oct = $this->unpaid('October', 9000, '2026-10-05');
+        $bundle = $this->openPlatformBundle([$oct]);
+        Http::fake(['*' => Http::response(['ResultCode' => '1032'])]); // Safaricom: not paid
+
+        $this->postJson('/api/payment/confirm?type=RentBundle&id=' . $bundle->id, ['Body' => ['stkCallback' => [
+            'ResultCode' => 0, 'CheckoutRequestID' => 'ws_CO_BUNDLE_1', 'CallbackMetadata' => ['Item' => [['Name' => 'Amount', 'Value' => 9000]]],
+        ]]]);
+
+        $this->assertSame(INVOICE_STATUS_PENDING, $this->invoiceStatus($oct));
+        $this->assertSame(PaymentBundle::STATUS_PENDING, (int) $bundle->fresh()->status);
+    }
+
+    // ── Checkout endpoints ──────────────────────────────────────────────────────────────────────
+
+    private function stkAccepted(): void
+    {
+        config(['mpesa.callback_url' => 'https://example.test/api/payment/confirm', 'mpesa.shortcode' => '174379', 'mpesa.passkey' => 'pk']);
+        Http::fake([
+            '*/oauth/*' => Http::response(['access_token' => 't']),
+            '*/processrequest' => Http::response(['ResponseCode' => '0', 'MerchantRequestID' => 'm', 'CheckoutRequestID' => 'ws_CO_LINK_1']),
+        ]);
+    }
+
+    public function test_a_pay_link_bundles_its_own_tenants_months_into_one_prompt_for_the_exact_total(): void
+    {
+        $this->stkAccepted();
+        $oct = $this->unpaid('October', 9000, '2026-10-05', 1, self::OWNER, 'tok-oct');
+        $nov = $this->unpaid('November', 10000, '2026-11-05');
+
+        $r = $this->postJson('/instant-invoice-pay/tok-oct/bundle', ['mpesa_number' => '0712345678', 'invoice_ids' => [$oct, $nov]]);
+
+        $r->assertOk()->assertJson(['success' => true, 'months' => 2, 'total' => 19000, 'transaction_id' => 'ws_CO_LINK_1']);
+        $bundle = PaymentBundle::first();
+        $this->assertSame('ws_CO_LINK_1', $bundle->payment_id);
+        $this->assertSame(7, (int) $bundle->gateway_id); // the owner's own till, as a single payment would
+        Http::assertSent(fn ($req) => str_ends_with($req->url(), '/processrequest')
+            && (float) $req['Amount'] === 19000.0
+            && str_contains($req['CallBackURL'], 'type=RentBundle')
+            && $req['AccountReference'] === 'RENT');
+    }
+
+    public function test_a_pay_link_cannot_bundle_another_tenants_invoice(): void
+    {
+        $this->stkAccepted();
+        $oct    = $this->unpaid('October', 9000, '2026-10-05', 1, self::OWNER, 'tok-oct');
+        $theirs = $this->unpaid('October', 5000, '2026-10-05', 2, 20);
+
+        $this->postJson('/instant-invoice-pay/tok-oct/bundle', ['mpesa_number' => '0712345678', 'invoice_ids' => [$oct, $theirs]])
+            ->assertStatus(422)->assertJson(['success' => false]);
+
+        $this->assertSame(0, PaymentBundle::count());
+        Http::assertNothingSent();
+    }
+
+    public function test_a_month_waiting_in_a_bundle_cannot_be_pushed_again_on_its_own(): void
+    {
+        $oct = $this->unpaid('October', 9000, '2026-10-05', 1, self::OWNER, 'tok-oct');
+        $this->openPlatformBundle([$oct]);
+
+        $this->postJson('/instant-invoice-pay/tok-oct', ['mpesa_number' => '0712345678'])
+            ->assertStatus(409)->assertJson(['success' => false]);
+    }
+}
