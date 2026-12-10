@@ -623,10 +623,6 @@
         div.dataTables_wrapper div.dataTables_length { padding:.75rem 1.25rem; }
         div.dataTables_wrapper div.dataTables_length select { border:0.5px solid #e5e7eb; border-radius:7px; padding:5px 10px; font-size:13px; color:#374151; outline:none; background:#fff; }
         div.dataTables_wrapper div.dataTables_paginate { padding:.75rem 1.25rem; }
-        div.dataTables_wrapper div.dataTables_paginate .paginate_button { border-radius:7px !important; border:0.5px solid transparent !important; font-size:13px !important; padding:4px 10px !important; color:#374151 !important; }
-        div.dataTables_wrapper div.dataTables_paginate .paginate_button:hover { background:#f3f4f6 !important; color:#111827 !important; border-color:#e5e7eb !important; }
-        div.dataTables_wrapper div.dataTables_paginate .paginate_button.current,
-        div.dataTables_wrapper div.dataTables_paginate .paginate_button.current:hover { background:#185FA5 !important; border-color:#185FA5 !important; color:#fff !important; }
         div.dataTables_wrapper div.dataTables_info { padding:.75rem 1.25rem; font-size:12px; color:#9ca3af; }
     
         /* ── Modal shell ─────────────────────────────────────────── */
