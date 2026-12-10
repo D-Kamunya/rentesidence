@@ -1047,7 +1047,8 @@
     .pur-row--available:hover { border-color:#9CC3EE; background:#F7FAFE; }
     .pur-row.is-selected { border-color:#185FA5; background:#EAF3FC; box-shadow:0 0 0 3px rgba(24,95,165,.10); }
     .pur-row--paid, .pur-row--invoiced { background:#fafafa; cursor:default; }
-    .pur-row__left { display:flex; align-items:center; gap:12px; min-width:0; }
+    .pur-row__left { display:flex; align-items:center; gap:12px; min-width:0; flex:1 1 auto; }
+    .pur-row__name { min-width:0; }
     .pur-check { position:absolute; opacity:0; pointer-events:none; }
     .pur-tick { flex:none; width:22px; height:22px; border-radius:7px; border:1.5px solid #cbd5e1; background:#fff; display:grid; place-items:center;
         color:transparent; font-size:14px; transition:all .13s; }
@@ -1072,12 +1073,16 @@
     .pur-sum { display:flex; flex-direction:column; line-height:1.2; }
     .pur-sum__n { font-size:11.5px; color:#6b7280; font-weight:600; }
     .pur-sum strong { font-size:18px; color:#0B1E3A; font-variant-numeric:tabular-nums; }
+    .pur-sum__due { font-size:11.5px; color:#854F0B; font-weight:600; margin-top:2px; }
     .pur-actions { display:flex; gap:8px; }
     .pur-go[disabled] { opacity:.45; cursor:not-allowed; }
     @media (max-width:575.98px) {
         .pur-modal .modal-dialog { margin:0; max-width:none; min-height:100%; align-items:flex-end; }
         .pur-modal .modal-content { border-radius:20px 20px 0 0; }
         .pur-actions { width:100%; } .pur-actions > * { flex:1; justify-content:center; }
+        /* Phones: the year sits under the month so a row never squeezes the name into the amount. */
+        .pur-row__year { display:block; margin-left:0; margin-top:2px; }
+        .pur-row__right { gap:8px; }
     }
 </style>
 <div class="modal fade pur-modal" id="payUpcomingModal" tabindex="-1" aria-labelledby="payUpcomingLabel" aria-hidden="true">
@@ -1124,7 +1129,7 @@
                                         @else
                                             <span class="pur-tick pur-tick--static" style="color:#854F0B"><i class="ri-file-list-3-line"></i></span>
                                         @endif
-                                        <span>
+                                        <span class="pur-row__name">
                                             <span class="pur-row__month">{{ $mDate->format('F') }}</span><span class="pur-row__year">{{ $mDate->format('Y') }}</span>
                                         </span>
                                     </span>
@@ -1133,7 +1138,8 @@
                                         @if ($month['state'] === 'paid')
                                             <span class="pur-badge pur-badge--paid">{{ __('Paid') }}</span>
                                         @elseif ($month['state'] === 'invoiced')
-                                            <a href="{{ route('tenant.invoice.pay', $month['invoice_id']) }}" class="pur-btn-pay">{{ __('Pay now') }}</a>
+                                            {{-- Already invoiced and unpaid: it's paid in the SAME one prompt as the months picked here. --}}
+                                            <span class="pur-badge pur-badge--ready" title="{{ __('Already invoiced. Included when you pay.') }}">{{ __('Due') }}</span>
                                         @endif
                                     </span>
                                 </label>
@@ -1141,11 +1147,12 @@
                         </div>
                         <div class="pur-how">
                             <i class="ri-information-line"></i>
-                            <span>{{ __('We prepare one invoice for each month you pick. You then pay them with M-Pesa from your invoice list — nothing is charged until you do.') }}</span>
+                            <span>{{ __('We prepare one invoice for each month you pick. Then you pay them, together with anything already due, in one M-Pesa prompt. Nothing is charged until you confirm on your phone.') }}</span>
                         </div>
                     @endif
                 </div>
                 <div class="pur-foot">
+                    @php $purDue = isset($bundleRows) ? (float) $bundleRows->sum('amount') : 0; @endphp
                     @if (!empty($upcomingRentMonths))
                         <div class="pur-sum">
                             <span class="pur-sum__n" id="purCount">{{ __('No months selected') }}</span>
@@ -1155,12 +1162,21 @@
                                     data-one="{{ __('1 month selected') }}"
                                     data-many="{{ __(':n months selected') }}"
                                     data-none="{{ __('No months selected') }}">{{ currencyPrice(0) }}</strong>
+                            @if ($purDue > 0)
+                                <span class="pur-sum__due">{{ __('+ :amount already due, in the same prompt', ['amount' => currencyPrice($purDue)]) }}</span>
+                            @endif
                         </div>
                     @endif
                     <div class="pur-actions">
-                        <button type="button" class="inv-btn inv-btn--ghost" data-bs-dismiss="modal">{{ __('Cancel') }}</button>
+                        @if ($purDue > 0)
+                            {{-- Nothing new to prepare? Pay what's already due straight from the table. --}}
+                            <button type="button" class="inv-btn inv-btn--ghost" data-bs-dismiss="modal"
+                                    onclick="setTimeout(function () { var c = document.getElementById('payBundle'); if (c) c.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 350)">{{ __('Pay what\'s due') }}</button>
+                        @else
+                            <button type="button" class="inv-btn inv-btn--ghost" data-bs-dismiss="modal">{{ __('Cancel') }}</button>
+                        @endif
                         @if (!empty($upcomingRentMonths))
-                            <button type="submit" class="inv-btn inv-btn--pay pur-go" id="purGo" disabled>{{ __('Prepare invoices') }}</button>
+                            <button type="submit" class="inv-btn inv-btn--pay pur-go" id="purGo" disabled>{{ __('Prepare & pay') }}</button>
                         @endif
                     </div>
                 </div>

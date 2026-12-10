@@ -49,4 +49,17 @@ class InvoiceTableBundleTest extends TestCase
         $this->assertSame(8, substr_count($thead, '<th '));
         $this->assertStringContainsString('api.column(6)', file_get_contents(public_path('assets/js/pages/alldatatables.init.js')));
     }
+
+    public function test_pay_ahead_hands_over_to_the_one_prompt_payment(): void
+    {
+        $src = $this->source();
+        $modal = substr($src, strpos($src, 'id="payUpcomingModal"'));
+        $this->assertStringContainsString("__('Prepare & pay')", $modal);
+        $this->assertStringContainsString("__('Due')", $modal);                       // an invoiced month joins the same prompt…
+        $this->assertStringNotContainsString("route('tenant.invoice.pay', \$month['invoice_id'])", $modal); // …instead of its own Pay now
+        $this->assertStringContainsString('already due, in the same prompt', $modal);
+
+        $controller = file_get_contents(app_path('Http/Controllers/Tenant/InvoiceController.php'));
+        $this->assertStringContainsString("->with('bundle_focus', true)", $controller); // lands on the pay panel, everything ticked
+    }
 }
