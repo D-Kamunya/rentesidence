@@ -169,6 +169,30 @@ class UnitFeatures
         return ($value === '' || in_array(mb_strtolower($value), self::EMPTY, true)) ? null : mb_substr($value, 0, 191);
     }
 
+    // ── Public labels (storefront + house-hunt cards): never print "0", "N/A" or "KES 0" ────────
+
+    /** "Bedsitter" for 0 (the unit form's own meaning), ":n bed" otherwise, null when not set. */
+    public static function bedLabel($bedroom): ?string
+    {
+        if ($bedroom === null || $bedroom === '') {
+            return null;
+        }
+
+        return (int) $bedroom === 0 ? __('Bedsitter') : __(':count bed', ['count' => (int) $bedroom]);
+    }
+
+    /** ":n bath", or null for none / not set (we don't guess "shared"). */
+    public static function bathLabel($bath): ?string
+    {
+        return (int) $bath > 0 ? __(':count bath', ['count' => (int) $bath]) : null;
+    }
+
+    /** Whether a unit has a real advertised rent; otherwise the page says "Rent on request". */
+    public static function hasRent($rent): bool
+    {
+        return (float) $rent > 0;
+    }
+
     private static function norm(string $s): string
     {
         return trim(preg_replace('/[^a-z0-9]+/', ' ', mb_strtolower($s)));

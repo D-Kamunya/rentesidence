@@ -94,6 +94,7 @@
   .hd-owner span{font-size:14px;font-weight:600;color:var(--stone-900);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .hd-rent{color:var(--amber);font-weight:750;font-size:15.5px;white-space:nowrap;text-align:right}
   .hd-rent small{display:block;color:var(--stone-500);font-weight:500;font-size:11px}
+  .hd-rent--ask{color:var(--stone-700);font-weight:650;font-size:13.5px}
   .hd-apply{margin-top:16px;width:100%;display:inline-flex;align-items:center;justify-content:center;gap:8px;
     background:var(--cs-blue);color:#fff !important;font-weight:650;font-size:15px;padding:13px;border-radius:11px;
     border:none;cursor:pointer;transition:.18s}
@@ -255,14 +256,19 @@
             </div>
 
             <div class="hd-specs">
+              @php $bedLabel = \App\Support\UnitFeatures::bedLabel($unit->bedroom); $bathLabel = \App\Support\UnitFeatures::bathLabel($unit->bath); @endphp
+              @if ($bedLabel)
               <span class="hd-spec">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 20v-6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v6"/><path d="M4 12V7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v5"/><path d="M2 20h20"/></svg>
-                {{ $unit->bedroom ?? 'N/A' }} {{ __('bed') }}
+                {{ $bedLabel }}
               </span>
+              @endif
+              @if ($bathLabel)
               <span class="hd-spec">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12V6a2 2 0 0 1 4 0M2 12h20v3a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5z"/></svg>
-                {{ $unit->bath ?? 'N/A' }} {{ __('bath') }}
+                {{ $bathLabel }}
               </span>
+              @endif
               @php $parkingLabel = \App\Support\UnitFeatures::matchChoice('parking', $unit->parking); @endphp
               @if ($parkingLabel)
               <span class="hd-spec">
@@ -285,7 +291,7 @@
                 <img src="{{ $ownerPhoto }}" alt="Owner" loading="lazy">
                 <span>{{ $ownerName ?: __('Agent') }}</span>
               </div>
-              <div class="hd-rent">KES {{ number_format($unit->general_rent) }}<small>{{ __('per month') }}</small></div>
+              @if(\App\Support\UnitFeatures::hasRent($unit->general_rent))<div class="hd-rent">KES {{ number_format($unit->general_rent) }}<small>{{ __('per month') }}</small></div>@else<div class="hd-rent hd-rent--ask">{{ __('Rent on request') }}</div>@endif
             </div>
 
             @if($unit->holdingApplication)
@@ -299,7 +305,7 @@
                         {{ json_encode($unit->unit_name ?? 'Unit ' . $unit->id) }},
                         {{ json_encode($property['name']) }},
                         {{ json_encode($property['owner_first_name'] . ' ' . $property['owner_last_name']) }},
-                        {{ $unit->general_rent }},
+                        {{ (float) $unit->general_rent }},
                         {{ $property['id'] }},
                         {{ json_encode($hasImages ? $firstImage : null) }}
                     )">
@@ -455,7 +461,7 @@ function openApplyModal(unitId, unitName, propertyName, agentName, rent, propert
           '<strong>' + propertyName + '</strong><br>' +
           'Unit: ' + unitName + '<br>' +
           'Owner: ' + agentName + '<br>' +
-          'Rent: KES ' + Number(rent).toLocaleString() + ' / Month' +
+          'Rent: ' + (Number(rent) > 0 ? 'KES ' + Number(rent).toLocaleString() + ' / Month' : 'On request') +
         '</div>';
 
     const form = document.getElementById('sharedApplyForm');
