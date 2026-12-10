@@ -989,18 +989,6 @@
         border-color:#185FA5; box-shadow:0 0 0 3px rgba(24,95,165,.1);
     }
     div.dataTables_wrapper div.dataTables_paginate { padding:.75rem 1.1rem; }
-    div.dataTables_wrapper div.dataTables_paginate .paginate_button {
-        border-radius:7px !important; border:0.5px solid transparent !important;
-        font-size:12px !important; padding:4px 10px !important;
-        color:#374151 !important; transition:background .12s !important;
-    }
-    div.dataTables_wrapper div.dataTables_paginate .paginate_button:hover {
-        background:#f3f4f6 !important; color:#111827 !important; border-color:#e5e7eb !important;
-    }
-    div.dataTables_wrapper div.dataTables_paginate .paginate_button.current,
-    div.dataTables_wrapper div.dataTables_paginate .paginate_button.current:hover {
-        background:#185FA5 !important; border-color:#185FA5 !important; color:#fff !important;
-    }
     div.dataTables_wrapper div.dataTables_info { padding:.75rem 1.1rem; font-size:12px; color:#9ca3af; }
     table.dataTable thead th.sorting::before,
     table.dataTable thead th.sorting::after,
