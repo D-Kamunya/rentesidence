@@ -430,7 +430,9 @@ class PaymentController extends Controller
         $checkout_id       = $request->get('checkout_id', null);
         $formattedGateway  = ucfirst(strtolower($gateway_slug));
         $payment_token     = $request->get('payment_token', null);
-        $isRentTransaction = filter_var($request->get('is_rent_transaction', false), FILTER_VALIDATE_BOOLEAN);
+        // NOT read from the request: is_rent_transaction in this URL is client-controlled. Routing is
+        // decided per order from the gateway it was placed on (Order::isPlatformRoutedRent), below.
+        $isRentTransaction = false;
 
         // The instant-pay link is a BEARER link, not tied to a logged-in session — a guest, the
         // tenant, or an owner/admin testing may all tap it. So whenever we have a payment_token,
@@ -455,6 +457,7 @@ class PaymentController extends Controller
 
                 $order  = Order::find($order_id);
                 $isPaid = $order && (int) $order->payment_status === INVOICE_STATUS_PAID;
+                $isRentTransaction = $order && $order->isPlatformRoutedRent();
 
                 // SECURITY: the browser `stk_success` flag is client-set and cannot
                 // authorise settlement — confirm the STK result server-side before marking
@@ -540,6 +543,7 @@ class PaymentController extends Controller
         // handlePaymentConfirmation() already handles commission with its own
         // idempotency guard, so no additional commission call is needed here.
         $order = Order::findOrFail($order_id);
+        $isRentTransaction = $order->isPlatformRoutedRent();
 
         if ($order->payment_status == INVOICE_STATUS_PAID) {
             $successRedirect = (auth()->check() && $order->invoice_id)
