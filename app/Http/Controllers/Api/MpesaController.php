@@ -32,6 +32,11 @@ class MpesaController extends Controller
     {
         
         $response    = json_decode($request->getContent(), true);
+        // Not an STK callback at all (a probe, a malformed post): ignore it quietly. This endpoint is
+        // public, so garbage must never throw (it used to log an ERROR on every such request).
+        if (! isset($response['Body']['stkCallback']['ResultCode'], $response['Body']['stkCallback']['CheckoutRequestID'])) {
+            return response()->json(['ResultCode' => 1, 'ResultDesc' => 'Ignored'], 200);
+        }
         $resultCode  = $response['Body']['stkCallback']['ResultCode'];
         $paymentId   = $response['Body']['stkCallback']['CheckoutRequestID'];
         $orderId     = $request->get('id', '');
