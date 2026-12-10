@@ -369,8 +369,9 @@
                 $loc      = collect([optional($detail)->city_id, optional($detail)->state_id])
                                 ->filter()->map(fn($x) => ucfirst(strtolower($x)))->implode(', ');
                 $vCount   = $group->units->count();
+                $sumInfo  = ($propertyInfo ?? [])[$property->id] ?? null;
             @endphp
-            <div class="sf-propbanner">
+            <div class="sf-propbanner {{ $sumInfo ? 'sf-propbanner--joined' : '' }}">
               @if($hasBanner)
                 <img src="{{ $thumb }}" alt="{{ $property->name }}" loading="lazy" onerror="this.style.display='none'">
                 <div class="sf-propbanner__scrim"></div>
@@ -392,7 +393,7 @@
                 @endif
               </div>
             </div>
-            @include('storefront.partials.twin-property-summary', ['info' => ($propertyInfo ?? [])[$property->id] ?? null, 'name' => $property->name])
+            @include('storefront.partials.twin-property-summary', ['info' => $sumInfo, 'name' => $property->name])
           @else
             {{-- Property page: the building is already the hero, so this is simply its "Available now" section. --}}
             <div class="tw-sechead" id="available">
