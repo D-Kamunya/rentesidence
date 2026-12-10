@@ -528,11 +528,11 @@
     .inv-pick { width: 16px; height: 16px; accent-color: #0F6E56; vertical-align: -3px; margin-right: 6px; cursor: pointer; }
     .inv-table__row.is-picked { background: #F3FAF6; }
     .inv-paypanel { background: #fff; border: 0.5px solid #e5e7eb; border-radius: 14px; overflow: hidden; box-shadow: 0 10px 26px -22px rgba(20,23,28,.35); scroll-margin-top: 90px; }
-    .inv-paypanel--focus { box-shadow: 0 0 0 3px rgba(15,110,86,.28); }
-    .inv-paypanel__head { background: linear-gradient(140deg, #0E5A45, #0F6E56); color: #fff; padding: 16px 18px; }
-    .inv-paypanel .inv-paypanel__eyebrow { font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: #BDEBD8; margin: 0 0 6px; }
+    .inv-paypanel--focus { box-shadow: 0 0 0 3px rgba(24,95,165,.28); }
+    .inv-paypanel__head { background: radial-gradient(260px 120px at 100% 0, rgba(231,163,57,.22), transparent 65%), linear-gradient(140deg, #0E3F73, #185FA5); color: #fff; padding: 16px 18px; }
+    .inv-paypanel .inv-paypanel__eyebrow { font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: #BFD8F2; margin: 0 0 6px; }
     .inv-paypanel .inv-paypanel__total { font-size: 26px; font-weight: 800; margin: 0; line-height: 1.15; color: #fff; }
-    .inv-paypanel .inv-paypanel__count { font-size: 13px; color: #D5F2E6; margin: 4px 0 0; }
+    .inv-paypanel .inv-paypanel__count { font-size: 13px; color: #D6E6F7; margin: 4px 0 0; }
     .inv-paypanel__body { padding: 14px 18px 16px; }
     .inv-paypanel__body label { display: block; font-size: 12.5px; font-weight: 600; color: #374151; margin: 0 0 4px; }
     .inv-paypanel__body input, .inv-paypanel__body select { width: 100%; border: 1px solid #D1D5DB; border-radius: 10px; padding: 9px 12px; font-size: 15px; margin-bottom: 10px; }
@@ -551,17 +551,17 @@
     }
     @media (min-width: 1700px) {
         /* Wide screens: the panel sits beside the table (the sidebar takes ~240px, so not before this). */
-        .inv-paygrid { grid-template-columns: minmax(0, 1fr) 320px; align-items: start; }
+        .inv-paygrid { grid-template-columns: minmax(0, 1fr) 300px; gap: 14px; align-items: start; }
         .inv-paygrid > .inv-paypanel { order: 0; position: sticky; top: 90px; }
     }
     @media (max-width: 767.98px) {
         .inv-paybar { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 1030; align-items: center; gap: 12px;
-            background: #0F6E56; color: #fff; padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px)); box-shadow: 0 -8px 20px -12px rgba(0,0,0,.35); }
+            background: linear-gradient(140deg, #0E3F73, #185FA5); color: #fff; padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px)); box-shadow: 0 -8px 20px -12px rgba(0,0,0,.35); }
         .inv-paybar.is-empty { display: none; }
         .inv-paybar__sum { flex: 1; min-width: 0; display: flex; flex-direction: column; }
         .inv-paybar__sum b { font-size: 17px; }
-        .inv-paybar__sum span { font-size: 12px; color: #D5F2E6; }
-        .inv-paybar__btn { flex: none; border: 0; border-radius: 10px; background: #fff; color: #0F6E56; font-weight: 800; padding: 10px 22px; font-size: 15px; }
+        .inv-paybar__sum span { font-size: 12px; color: #D6E6F7; }
+        .inv-paybar__btn { flex: none; border: 0; border-radius: 10px; background: #1F8F4E; color: #fff; font-weight: 800; padding: 10px 22px; font-size: 15px; }
         .page-content { padding-bottom: 80px; }
     }
 
@@ -985,25 +985,8 @@
 
     /* Pagination */
     div.dataTables_wrapper div.dataTables_paginate { padding: .75rem 1.25rem; }
-    div.dataTables_wrapper div.dataTables_paginate .paginate_button {
-        border-radius: 7px !important;
-        border: 0.5px solid transparent !important;
-        font-size: 13px !important;
-        padding: 4px 10px !important;
-        color: #374151 !important;
-        transition: background .12s !important;
-    }
-    div.dataTables_wrapper div.dataTables_paginate .paginate_button:hover {
-        background: #f3f4f6 !important;
-        color: #111827 !important;
-        border-color: #e5e7eb !important;
-    }
-    div.dataTables_wrapper div.dataTables_paginate .paginate_button.current,
-    div.dataTables_wrapper div.dataTables_paginate .paginate_button.current:hover {
-        background: #185FA5 !important;
-        border-color: #185FA5 !important;
-        color: #fff !important;
-    }
+    /* Page buttons: the shared one-pill pager (common.layouts.datatable-style) styles them. A second set
+       of rules here painted a grey box on the list item too, which flickered against the link's hover. */
 
     /* Info text */
     div.dataTables_wrapper div.dataTables_info {
