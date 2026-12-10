@@ -5,7 +5,9 @@
 
 @extends('layouts.app')
 
-@section('title', 'Payment confirmed')
+@push('title')
+    {{ __('Payment confirmed') }} -
+@endpush
 
 @section('content')
 {{-- Proof of payment for an old or moved-out link (InvoiceController::instantRentPayShow). Deliberately

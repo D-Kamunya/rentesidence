@@ -349,6 +349,7 @@ class PayCardTest extends TestCase
 
         $this->get(route('instant.invoice.pay', 'inv-102'))
             ->assertOk()
+            ->assertSeeInOrder(['<title>', 'Pay invoice -', '</title>'], false)
             ->assertSee('Pay December · KES 12,000')
             ->assertSee('You also owe')
             ->assertSee('October')
@@ -434,6 +435,7 @@ class PayCardTest extends TestCase
         $this->get(route('instant.invoice.pay', 'inv-103'))
             ->assertOk()
             ->assertSee('Payment confirmation')
+            ->assertSeeInOrder(['<title>', 'Payment confirmed -', '</title>'], false) // the tab says what this is
             ->assertSee('Riverside Court')
             ->assertSee('#INV103')
             ->assertSee('September')
