@@ -457,7 +457,6 @@ class PaymentController extends Controller
 
                 $order  = Order::find($order_id);
                 $isPaid = $order && (int) $order->payment_status === INVOICE_STATUS_PAID;
-                $isRentTransaction = $order && $order->isPlatformRoutedRent();
 
                 // SECURITY: the browser `stk_success` flag is client-set and cannot
                 // authorise settlement — confirm the STK result server-side before marking
@@ -465,57 +464,10 @@ class PaymentController extends Controller
                 // (and phantom commission) without paying. The authenticated M-Pesa callback
                 // stays the primary settlement path (it may already have marked it paid).
                 if ($order && !$isPaid && mpesaStkConfirmed($order->payment_id)) {
-                    DB::beginTransaction();
-                    try {
-                        $order->payment_status = INVOICE_STATUS_PAID;
-                        $order->save();
-
-                        // Commission guard — idempotent, safe to call from
-                        // multiple code paths (Pusher + polling fallback).
-                        if ($isRentTransaction) {
-                            $alreadyProcessed = WalletTransaction::where('invoice_order_id', $order->id)->exists();
-                            if (!$alreadyProcessed) {
-                                $this->commissionService->processRentCommission($order);
-                            }
-                        }
-
-                        DB::commit();
-                        $isPaid = true;
-
-                        // Centresidence facility repayment / settlement. This branch may
-                        // mark the order paid before the webhook arrives; the webhook only
-                        // settles while status is PENDING, so it would then skip settlement.
-                        // Run it here too — idempotent per order (rent_transaction_id guard)
-                        // so at most one path actually deducts. Scoped to the RENT portion.
-                        if (
-                            $isRentTransaction && config('centresidence.enabled', true)
-                            && ($invoice = Invoice::find($order->invoice_id))
-                            && ($rentPortion = min((float) $invoice->rentPortion(), (float) $order->transaction_amount)) > 0
-                            && app(\App\Centresidence\Services\PaymentModeService::class)
-                                ->isTransactionMode((int) $invoice->owner_user_id)
-                        ) {
-                            try {
-                                app(\App\Centresidence\Services\RentSettlementService::class)->handleRentPayment(
-                                    (int) $invoice->property_id,
-                                    (int) $invoice->owner_user_id,
-                                    \App\Centresidence\Support\Money::fromDecimal((string) $rentPortion),
-                                    ['rent_transaction_id' => (int) $order->id]
-                                );
-                            } catch (\Throwable $settlementException) {
-                                Log::error('Centresidence rent settlement failed in verify (Pusher branch)', [
-                                    'order_id' => $order->id,
-                                    'error'    => $settlementException->getMessage(),
-                                ]);
-                            }
-                        }
-                    } catch (\Exception $e) {
-                        DB::rollBack();
-                        Log::error('Rent commission failed in verify (Pusher branch)', [
-                            'order_id' => $order_id,
-                            'error'    => $e->getMessage(),
-                            'trace'    => $e->getTraceAsString(),
-                        ]);
-                    }
+                    // Same exactly-once settler as the callback: if the callback already won, this
+                    // settles nothing; if this wins, the callback will settle nothing.
+                    app(\App\Services\Payment\RentOrderSettler::class)->settle($order);
+                    $isPaid = (int) $order->fresh()->payment_status === ORDER_PAYMENT_STATUS_PAID;
                 }
 
                 // Not yet confirmed (callback still in flight) — don't claim success.

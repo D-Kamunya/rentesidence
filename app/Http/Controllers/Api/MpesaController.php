@@ -147,65 +147,11 @@ class MpesaController extends Controller
                 $gateway = Gateway::find($order->gateway_id);
                 $invoice = Invoice::find($order->invoice_id);
                 if ($resultCode == 0) {
-                    if ($order->payment_status == ORDER_PAYMENT_STATUS_PENDING) {
-                        DB::beginTransaction();
-                        $order->payment_id    = $paymentId;
-                        $order->payment_status = ORDER_PAYMENT_STATUS_PAID;
-                        $order->transaction_id = str_replace('-', '', uuid_create());
-                        $order->mpesa_transaction_code = $mpesaReceipt;
-                        $order->save();
-                        $invoice->status   = INVOICE_STATUS_PAID;
-                        $invoice->order_id = $order->id;
-                        $invoice->save();
-                        DB::commit();
-
-                        // Record any deposit line on this now-PAID invoice as a HELD liability
-                        // (held == collected). Idempotent per line; never disturbs the payment.
-                        app(\App\Services\DepositService::class)->recordFromPaidInvoice($invoice);
-
-                        // ââ Rent commission âââââââââââââââââââââââââââââââââ
-                        // Where the money went is fixed by the order's gateway at checkout — not the
-                        // owner's plan NOW (it can change while the STK is in flight).
-                        $isRentTransaction = $order->isPlatformRoutedRent();
-                        if ($isRentTransaction) {
-                            try {
-                                $commissionService = new \App\Services\CommissionService();
-                                $commissionService->processRentCommission($order);
-                            } catch (\Exception $e) {
-                                Log::error('Rent commission failed in webhook', [
-                                    'order_id' => $order->id,
-                                    'error'    => $e->getMessage(),
-                                ]);
-                            }
-                        }
-
-                        // Centresidence facility repayment / settlement: the webhook is
-                        // the authoritative STK path, so it must deduct active facility
-                        // repayments from this rent too (not just the polling fallback in
-                        // handlePaymentConfirmation). Scoped to the RENT portion only —
-                        // late fees, deposits and other charges pass through untouched.
-                        // Idempotent per order; a no-op when there are no obligations.
-                        $rentPortion = min((float) $invoice->rentPortion(), (float) $order->transaction_amount);
-                        if (
-                            $isRentTransaction && config('centresidence.enabled', true) && $rentPortion > 0
-                            && app(\App\Centresidence\Services\PaymentModeService::class)
-                                ->isTransactionMode((int) $invoice->owner_user_id)
-                        ) {
-                            try {
-                                app(\App\Centresidence\Services\RentSettlementService::class)->handleRentPayment(
-                                    (int) $invoice->property_id,
-                                    (int) $invoice->owner_user_id,
-                                    \App\Centresidence\Support\Money::fromDecimal((string) $rentPortion),
-                                    ['rent_transaction_id' => (int) $order->id]
-                                );
-                            } catch (\Throwable $settlementException) {
-                                Log::error('Centresidence rent settlement failed in webhook', [
-                                    'order_id' => $order->id,
-                                    'error'    => $settlementException->getMessage(),
-                                ]);
-                            }
-                        }
-                        // ââââââââââââââââââââââââââââââââââââââââââââââââââââ
+                    // Exactly-once settlement shared by every rent path (atomic claim; routing from the
+                    // order's gateway; deposit, owner credit and Centresidence settlement inside).
+                    // A repeated or late callback, or the browser fallback having won, settles nothing.
+                    if (app(\App\Services\Payment\RentOrderSettler::class)->settle($order, $paymentId, $mpesaReceipt)) {
+                        $invoice = Invoice::find($order->invoice_id);
 
                         config(['queue.default' => 'sync']);
                         $success = true;
