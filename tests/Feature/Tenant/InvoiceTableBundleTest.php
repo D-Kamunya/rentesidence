@@ -17,10 +17,11 @@ class InvoiceTableBundleTest extends TestCase
         return file_get_contents(resource_path('views/tenant/invoices/index.blade.php'));
     }
 
-    public function test_only_payable_invoices_get_a_tick_box_and_they_start_ticked(): void
+    public function test_only_payable_invoices_get_a_tick_box_and_none_starts_ticked(): void
     {
         $src = $this->source();
-        $this->assertMatchesRegularExpression('/@if \(in_array\(\(int\) \$invoice->id, \$payIds, true\)\)\s*<input type="checkbox" class="inv-pick cs-bundle__pick".{0,160}?@checked\(empty\(\$preselect\)/s', $src);
+        $this->assertMatchesRegularExpression('/@if \(in_array\(\(int\) \$invoice->id, \$payIds, true\)\)\s*<input type="checkbox" class="inv-pick cs-bundle__pick".{0,160}?@checked\(in_array\(\(int\) \$invoice->id, \$preselect, true\)\)/s', $src); // only pay-ahead's own months
+        $this->assertStringNotContainsString('data-cs-bundle-all checked', $src);
         $this->assertStringContainsString("\$payIds  = isset(\$bundleRows) ? \$bundleRows->pluck('id')", $src); // payable list from RentBundleService::payable
     }
 
@@ -63,11 +64,18 @@ class InvoiceTableBundleTest extends TestCase
         $controller = file_get_contents(app_path('Http/Controllers/Tenant/InvoiceController.php'));
         $this->assertStringContainsString("->with('bundle_focus', true)", $controller); // lands on the pay panel…
         $this->assertStringContainsString("->with('bundle_preselect', \$prepared)", $controller); // …with ONLY the prepared months ticked
-        $this->assertStringContainsString('@checked(empty($preselect) || in_array((int) $invoice->id, $preselect, true))', $src);
+        $this->assertStringContainsString('@checked(in_array((int) $invoice->id, $preselect, true))', $src);
     }
 
     public function test_the_month_column_shows_the_year_billed_not_the_year_created(): void
     {
         $this->assertStringContainsString("\$invoice->billing_period ? \\Carbon\\Carbon::parse(\$invoice->billing_period)->format('Y')", $this->source());
+    }
+
+    public function test_the_pay_link_list_starts_unticked_too(): void
+    {
+        $partial = file_get_contents(resource_path('views/tenant/invoices/partials/pay-bundle.blade.php'));
+        $this->assertMatchesRegularExpression('/<input type="checkbox" class="cs-bundle__pick".{0,120}?\$row->amount \}\}">/', $partial); // no `checked`
+        $this->assertStringContainsString('data-cs-bundle-select-all', $partial);
     }
 }
