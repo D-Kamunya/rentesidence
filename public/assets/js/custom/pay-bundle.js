@@ -31,13 +31,15 @@
 
     function refresh() {
         var chosen = picks(), n = chosen.length, t = total(chosen), every = allPicks();
-        var unit = (n === 1 ? (btn.dataset.unitOne || "1 invoice") : (btn.dataset.unit || ":count invoices")).replace(":count", n);
+        var unit = n === 0 && btn.dataset.unitNone ? btn.dataset.unitNone
+            : (n === 1 ? (btn.dataset.unitOne || "1 invoice") : (btn.dataset.unit || ":count invoices")).replace(":count", n);
         var label = (n === 1 ? btn.dataset.labelOne : btn.dataset.label).replace(":count", n).replace(":total", money(t));
         fill("[data-cs-bundle-count]", unit);
         fill("[data-cs-bundle-total]", "KES " + money(t));
         document.querySelectorAll("[data-cs-bundle-label]").forEach(function (el) { el.textContent = n ? label : (btn.dataset.none || "Tick invoices to pay"); });
         btn.textContent = n ? label : (btn.dataset.none || "Tick invoices to pay");
-        btn.disabled = n === 0;
+        // With a folded list (pay link) the empty button stays tappable: it opens the list to choose from.
+        btn.disabled = n === 0 && !panel.querySelector("details");
         document.querySelectorAll("[data-cs-bundle-proxy]").forEach(function (el) { el.disabled = n === 0; });
         document.querySelectorAll("[data-cs-bundle-bar]").forEach(function (el) { el.classList.toggle("is-empty", n === 0); });
         var all = document.querySelector("[data-cs-bundle-all]");
@@ -59,8 +61,10 @@
     document.querySelectorAll("[data-cs-bundle-select-all]").forEach(function (el) {
         el.addEventListener("click", function (e) {
             e.preventDefault();
+            var fold = panel.querySelector("details");
+            if (fold) fold.open = true;
             setAll(true);
-            panel.scrollIntoView({ behavior: "smooth", block: "center" });
+            if (!panel.contains(el)) panel.scrollIntoView({ behavior: "smooth", block: "center" });
         });
     });
     // The phone bar's button just presses the panel's own button.
@@ -101,10 +105,15 @@
     btn.addEventListener("click", function () {
         var phone = document.querySelector(panel.dataset.phone);
         var account = panel.dataset.account ? document.querySelector(panel.dataset.account) : null;
+        var chosen = picks();
+        if (!chosen.length) {
+            var fold = panel.querySelector("details");
+            if (fold && !fold.open) { fold.open = true; panel.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
+            error("Tick at least one invoice to pay.");
+            return;
+        }
         if (!phone || !phone.value.trim()) { error("Please enter the M-Pesa number to send the prompt to."); if (phone) phone.focus(); return; }
         if (account && !account.value) { error("Please choose the account you're paying to."); return; }
-        var chosen = picks();
-        if (!chosen.length) { error("Tick at least one invoice to pay."); return; }
 
         var fd = new FormData();
         fd.append("_token", panel.dataset.csrf);

@@ -210,8 +210,8 @@
                         // One-PIN bundle: the invoices that get a tick box (unpaid, payable, the tenant's own).
                         $payIds  = isset($bundleRows) ? $bundleRows->pluck('id')->map(fn ($id) => (int) $id)->all() : [];
                         $canPick = count($payIds) > 0;
-                        // Arriving from "Pay rent ahead": tick only the months just prepared (never add what the
-                        // tenant didn't pick). Otherwise every unpaid invoice starts ticked.
+                        // Money surface: nothing starts ticked (no pre-filled totals). Arriving from "Pay rent ahead",
+                        // only the months the tenant just prepared are ticked, because they chose them.
                         $preselect = array_map('intval', (array) session('bundle_preselect', []));
                         $paidCount    = $invoices->where('status', INVOICE_STATUS_PAID)->count();
                         $pendingCount = $invoices->where('status', INVOICE_STATUS_PENDING)->count();
@@ -268,7 +268,7 @@
                     @if ($canPick)
                         <div class="inv-paynote mb-3">
                             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.8"/><path d="M12 11v5M12 8v.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-                            <span>{{ __('Tick the invoices you want to pay and pay them together with one M-Pesa prompt. Or use Pay Now on any invoice to pay it on its own.') }}</span>
+                            <span>{{ __('Tick the invoices you want to pay, then pay them together with one M-Pesa prompt. Or use Pay Now on any invoice to pay it on its own.') }}</span>
                         </div>
                     @endif
                     <div class="{{ $canPick ? 'inv-paygrid' : '' }}">
@@ -306,7 +306,7 @@
                                 <thead>
                                     <tr class="inv-table__head">
                                         <th class="inv-th all" style="width:58px;">
-                                            @if ($canPick)<input type="checkbox" class="inv-pick inv-pick--all" data-cs-bundle-all checked aria-label="{{ __('Select all unpaid invoices') }}">@else#@endif
+                                            @if ($canPick)<input type="checkbox" class="inv-pick inv-pick--all" data-cs-bundle-all aria-label="{{ __('Select all unpaid invoices') }}">@else#@endif
                                         </th>
                                         <th class="inv-th all">{{ __('Invoice No.') }}</th>
                                         <th class="inv-th all">{{ __('Name') }}</th>
@@ -329,7 +329,7 @@
                                             {{-- SL + pick (unpaid, payable invoices only) --}}
                                             <td class="inv-td" style="color:#9ca3af;font-size:11px;white-space:nowrap;">
                                                 @if (in_array((int) $invoice->id, $payIds, true))
-                                                    <input type="checkbox" class="inv-pick cs-bundle__pick" value="{{ $invoice->id }}" data-amount="{{ (float) $invoice->amount }}" @checked(empty($preselect) || in_array((int) $invoice->id, $preselect, true))
+                                                    <input type="checkbox" class="inv-pick cs-bundle__pick" value="{{ $invoice->id }}" data-amount="{{ (float) $invoice->amount }}" @checked(in_array((int) $invoice->id, $preselect, true))
                                                            aria-label="{{ __('Pay :no', ['no' => $invoice->invoice_no]) }}">
                                                 @endif
                                                 {{ $loop->iteration }}
@@ -503,7 +503,9 @@
                                         data-label="{{ __('Pay :count invoices · KES :total') }}"
                                         data-label-one="{{ __('Pay 1 invoice · KES :total') }}"
                                         data-none="{{ __('Tick invoices to pay') }}"
+                                        data-unit-none="{{ __('Nothing selected yet') }}"
                                         data-unit-one="{{ __('1 invoice selected') }}" data-unit="{{ __(':count invoices selected') }}"></button>
+                                <button type="button" class="inv-paypanel__all" data-cs-bundle-select-all>{{ __('Select all unpaid (:amount)', ['amount' => 'KES ' . number_format((float) $bundleRows->sum('amount'))]) }}</button>
                                 <p class="inv-paypanel__hint">{{ __('One M-Pesa prompt goes to this phone. Enter your PIN once; each invoice gets its own receipt.') }}</p>
                             </div>
                         </aside>
@@ -547,6 +549,8 @@
     .inv-paypanel__btn:hover { background: #18773F; }
     .inv-paypanel__btn:disabled { background: #9CC9AE; cursor: not-allowed; }
     .inv-paypanel__hint { font-size: 12px; color: #6B7280; margin: 10px 0 0; }
+    .inv-paypanel__all { width: 100%; margin-top: 8px; border: 1px solid #C9DAEE; background: #fff; color: #185FA5; border-radius: 10px; padding: 9px 12px; font-size: 13.5px; font-weight: 700; }
+    .inv-paypanel__all:hover { background: #EEF4FB; }
     .inv-strip__item--action { cursor: pointer; border-radius: 10px; transition: background .15s; }
     .inv-strip__item--action:hover, .inv-strip__item--action:focus { background: #F3FAF6; outline: none; }
     .inv-paybar { display: none; }

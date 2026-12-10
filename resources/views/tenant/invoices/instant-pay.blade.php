@@ -390,6 +390,8 @@
                                         <button type="button" id="instantBundleBtn" class="btn btn-cs-ghost btn-lg mt-2 shadow-sm fw-bold py-3"
                                                 data-label="{{ __('Pay :count invoices together · KES :total') }}"
                                                 data-label-one="{{ __('Pay 1 invoice · KES :total') }}"
+                                                data-none="{{ __('Choose invoices to pay together') }}"
+                                                data-unit-none="{{ __('Nothing selected yet') }}"
                                                 data-unit-one="{{ __('1 invoice') }}" data-unit="{{ __(':count invoices') }}"></button>
                                     @endif
                                 @endif

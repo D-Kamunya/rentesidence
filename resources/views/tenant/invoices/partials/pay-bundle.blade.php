@@ -1,4 +1,4 @@
-{{-- One-PIN bundle panel (2026-12-10): a tenant's unpaid invoices, all ticked, one M-Pesa prompt for
+{{-- One-PIN bundle panel (2026-12-10): a tenant's unpaid invoices (nothing pre-ticked: money surface), one M-Pesa prompt for
      the ticked total. Shared by the pay-link page and the tenant portal. The server re-checks every
      invoice (the tenant's own, unpaid, payable) and recomputes the total; this list is only a choice.
      $rows (Invoice collection), $url (POST endpoint), $phoneInput (CSS selector of the phone field),
@@ -20,6 +20,7 @@
     .cs-bundle__fold > summary::-webkit-details-marker { display: none; }
     .cs-bundle__fold > summary::after { content: ' ▾'; }
     .cs-bundle__fold[open] > summary::after { content: ' ▴'; }
+    .cs-bundle__all { border: 0; background: none; padding: 2px 0 6px; font-size: 12.5px; font-weight: 700; color: #185FA5; text-decoration: underline; text-underline-offset: 2px; }
     .cs-bundle__tag { display: inline-block; font-size: 11px; font-weight: 700; color: #B42318; background: #FEE4E2; border-radius: 999px; padding: 1px 8px; }
 </style>
 @endonce
@@ -34,9 +35,10 @@
         <p class="cs-bundle__title">{{ __('You owe :count invoices', ['count' => $rows->count()]) }}</p>
         <p class="cs-bundle__sub">{{ __('Tick what to pay now: one M-Pesa PIN for all of it, and a receipt for each.') }}</p>
     @endif
+    <button type="button" class="cs-bundle__all" data-cs-bundle-select-all>{{ __('Select all (:amount)', ['amount' => 'KES ' . number_format((float) $rows->sum('amount'))]) }}</button>
     @foreach ($rows as $row)
         <label class="cs-bundle__row">
-            <input type="checkbox" class="cs-bundle__pick" value="{{ $row->id }}" data-amount="{{ (float) $row->amount }}" checked>
+            <input type="checkbox" class="cs-bundle__pick" value="{{ $row->id }}" data-amount="{{ (float) $row->amount }}">
             <span class="cs-bundle__what"><b>{{ $row->month }}</b> @include('partials.invoice-type-pills', ['invoice' => $row])
                 @if (invoiceIsOverdue($row))<span class="cs-bundle__tag">{{ __('Overdue') }}</span>@endif
                 <span class="cs-bundle__no">#{{ $row->invoice_no }} · {{ __('due :date', ['date' => \Carbon\Carbon::parse($row->due_date)->format('j M Y')]) }}</span></span>
