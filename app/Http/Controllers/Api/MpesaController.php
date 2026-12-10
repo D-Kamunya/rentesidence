@@ -147,65 +147,11 @@ class MpesaController extends Controller
                 $gateway = Gateway::find($order->gateway_id);
                 $invoice = Invoice::find($order->invoice_id);
                 if ($resultCode == 0) {
-                    if ($order->payment_status == ORDER_PAYMENT_STATUS_PENDING) {
-                        DB::beginTransaction();
-                        $order->payment_id    = $paymentId;
-                        $order->payment_status = ORDER_PAYMENT_STATUS_PAID;
-                        $order->transaction_id = str_replace('-', '', uuid_create());
-                        $order->mpesa_transaction_code = $mpesaReceipt;
-                        $order->save();
-                        $invoice->status   = INVOICE_STATUS_PAID;
-                        $invoice->order_id = $order->id;
-                        $invoice->save();
-                        DB::commit();
-
-                        // Record any deposit line on this now-PAID invoice as a HELD liability
-                        // (held == collected). Idempotent per line; never disturbs the payment.
-                        app(\App\Services\DepositService::class)->recordFromPaidInvoice($invoice);
-
-                        // ââ Rent commission âââââââââââââââââââââââââââââââââ
-                        // Where the money went is fixed by the order's gateway at checkout — not the
-                        // owner's plan NOW (it can change while the STK is in flight).
-                        $isRentTransaction = $order->isPlatformRoutedRent();
-                        if ($isRentTransaction) {
-                            try {
-                                $commissionService = new \App\Services\CommissionService();
-                                $commissionService->processRentCommission($order);
-                            } catch (\Exception $e) {
-                                Log::error('Rent commission failed in webhook', [
-                                    'order_id' => $order->id,
-                                    'error'    => $e->getMessage(),
-                                ]);
-                            }
-                        }
-
-                        // Centresidence facility repayment / settlement: the webhook is
-                        // the authoritative STK path, so it must deduct active facility
-                        // repayments from this rent too (not just the polling fallback in
-                        // handlePaymentConfirmation). Scoped to the RENT portion only —
-                        // late fees, deposits and other charges pass through untouched.
-                        // Idempotent per order; a no-op when there are no obligations.
-                        $rentPortion = min((float) $invoice->rentPortion(), (float) $order->transaction_amount);
-                        if (
-                            $isRentTransaction && config('centresidence.enabled', true) && $rentPortion > 0
-                            && app(\App\Centresidence\Services\PaymentModeService::class)
-                                ->isTransactionMode((int) $invoice->owner_user_id)
-                        ) {
-                            try {
-                                app(\App\Centresidence\Services\RentSettlementService::class)->handleRentPayment(
-                                    (int) $invoice->property_id,
-                                    (int) $invoice->owner_user_id,
-                                    \App\Centresidence\Support\Money::fromDecimal((string) $rentPortion),
-                                    ['rent_transaction_id' => (int) $order->id]
-                                );
-                            } catch (\Throwable $settlementException) {
-                                Log::error('Centresidence rent settlement failed in webhook', [
-                                    'order_id' => $order->id,
-                                    'error'    => $settlementException->getMessage(),
-                                ]);
-                            }
-                        }
-                        // ââââââââââââââââââââââââââââââââââââââââââââââââââââ
+                    // Exactly-once settlement shared by every rent path (atomic claim; routing from the
+                    // order's gateway; deposit, owner credit and Centresidence settlement inside).
+                    // A repeated or late callback, or the browser fallback having won, settles nothing.
+                    if (app(\App\Services\Payment\RentOrderSettler::class)->settle($order, $paymentId, $mpesaReceipt)) {
+                        $invoice = Invoice::find($order->invoice_id);
 
                         config(['queue.default' => 'sync']);
                         $success = true;
@@ -264,6 +210,48 @@ class MpesaController extends Controller
                     $success = false;
                     MpesaTransactionProcessed::dispatch($order, $success);
                     config(['queue.default' => $originalQueueConnection]);
+                }
+
+            } elseif ($paymentType == 'RentBundle') {
+                // One-PIN bundle: one STK for several months. Claimed once; every month settled once
+                // through RentOrderSettler; the paid amount must equal the bundle total.
+                $bundle = \App\Models\PaymentBundle::findOrFail($orderId);
+                $this->assertCallbackAuthentic($bundle->payment_id, $paymentId);
+                $bundles = app(\App\Services\Payment\RentBundleService::class);
+
+                if ($resultCode == 0) {
+                    $paidAmount = null;
+                    foreach (($response['Body']['stkCallback']['CallbackMetadata']['Item'] ?? []) as $item) {
+                        if (($item['Name'] ?? null) === 'Amount' && is_numeric($item['Value'] ?? null)) {
+                            $paidAmount = (float) $item['Value'];
+                        }
+                    }
+                    $result = $bundles->settleFromCallback($bundle, $paymentId, $mpesaReceipt, $paidAmount);
+
+                    if ($result && $result['settled']->isNotEmpty()) {
+                        $bundle->refresh();
+                        config(['queue.default' => 'sync']);
+                        MpesaTransactionProcessed::dispatch($bundle, true);
+                        config(['queue.default' => $originalQueueConnection]);
+
+                        $months = $result['settled']->map(fn ($o) => optional(Invoice::find($o->invoice_id))->month)->filter()->implode(', ');
+                        addNotification(
+                            __('Rent payment successful'),
+                            trans_choice('{1} 1 invoice paid: :months|[2,*] :count invoices paid in one go: :months', $result['settled']->count(), ['count' => $result['settled']->count(), 'months' => $months]),
+                            route('tenant.invoice.index'),
+                            null,
+                            $bundle->user_id,
+                            $bundle->owner_user_id
+                        );
+                        app(\App\Services\Payment\RentBundleNotifier::class)->paid($bundle, $result['settled']);
+                    }
+                } else {
+                    if ($bundles->cancel($bundle, $paymentId)) {
+                        $bundle->refresh();
+                        config(['queue.default' => 'sync']);
+                        MpesaTransactionProcessed::dispatch($bundle, false);
+                        config(['queue.default' => $originalQueueConnection]);
+                    }
                 }
 
             } elseif ($paymentType == 'ProductOrder') {

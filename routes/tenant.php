@@ -32,6 +32,8 @@ Route::group(['prefix' => 'tenant', 'as' => 'tenant.', 'middleware' => ['auth', 
         Route::get('pay/{id}', [InvoiceController::class, 'pay'])->name('pay');
         Route::get('receipt/{id}', [InvoiceController::class, 'receipt'])->name('receipt');
         Route::post('pay-upcoming', [InvoiceController::class, 'generateUpcoming'])->name('pay.upcoming');
+        // One-PIN bundle: several unpaid months in ONE M-Pesa prompt (2026-12-10).
+        Route::post('pay-bundle', [PaymentController::class, 'bundleCheckout'])->middleware('throttle:6,1')->name('pay.bundle');
         Route::get('get-currency-by-gateway', [InvoiceController::class, 'getCurrencyByGateway'])->name('get.currency');
     });
 
@@ -135,4 +137,9 @@ Route::get('/pay/invoice/{token}/receipt', [InvoiceController::class, 'instantRe
 Route::post('/instant-invoice-pay/{token}', [PaymentController::class, 'instantCheckout'])
     ->middleware('throttle:6,1')
     ->name('instant.payment.checkout');
+
+// One-PIN bundle from a pay link: the token's tenant's own unpaid months only, same throttle.
+Route::post('/instant-invoice-pay/{token}/bundle', [PaymentController::class, 'instantBundleCheckout'])
+    ->middleware('throttle:6,1')
+    ->name('instant.payment.bundle');
 

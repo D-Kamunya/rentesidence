@@ -89,6 +89,24 @@ class SendPaymentsSuccessEmailJob implements ShouldQueue
                     $this->message, $this->title, $this->method,
                     $this->status, $this->amount, $items
                 );
+            } elseif ($this->paymentType == 'RentBundle') {
+                // One-PIN bundle: ONE email for the whole payment, one PDF receipt per month attached.
+                $bundle   = $this->order; // a PaymentBundle
+                $invoices = \App\Models\Invoice::whereIn('id', \App\Models\Order::where('bundle_id', $bundle->id)
+                        ->where('payment_status', ORDER_PAYMENT_STATUS_PAID)->pluck('invoice_id'))
+                    ->orderBy('due_date')->orderBy('id')->get();
+                if ($invoices->isNotEmpty()) {
+                    $mailService->sendRentPaymentSuccessMail(
+                        $bundle->user_id, $this->emails, $this->subject,
+                        $this->message, $this->title, $this->method,
+                        $this->status, $this->amount,
+                        $invoices->pluck('invoice_no')->implode(', '),
+                        $invoices->pluck('month')->implode(', '),
+                        $bundle->mpesa_transaction_code,
+                        $invoices->first()->id,
+                        $invoices->pluck('id')->all()
+                    );
+                }
             } elseif ($this->paymentType == 'RentPayment') {
                 // Rent receipt email (mirrors the product order success email). Pull the
                 // invoice for the receipt fields; the M-Pesa code lives on the order.

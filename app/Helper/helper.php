@@ -1470,88 +1470,20 @@ if (!function_exists('handlePaymentConfirmation')) {
 
             if ($payment_data['success'] && ($payment_data['data']['payment_status'] ?? null) === 'success') {
 
-                // ââ Guard: only mark paid if not already paid ââââââââââââââââ
-                // Prevents double-processing when both Pusher callback and
-                // timeout redirect reach this function for the same order.
-                if ($order->payment_status !== INVOICE_STATUS_PAID) {
-                    $order->payment_status = INVOICE_STATUS_PAID;
-                    $order->transaction_id = str_replace('-', '', uuid_create());
-                    $order->save();
-                }
-
-                // ââ Mark invoice paid ââââââââââââââââââââââââââââââââââââââââ
-                // Use order->invoice_id (reliable) NOT Invoice::where('order_id')
-                // because invoices.order_id may not be set yet at this point.
-                $invoice = $order->invoice ?? \App\Models\Invoice::find($order->invoice_id);
-
-                if ($invoice) {
-                    $invoice->status   = INVOICE_STATUS_PAID;
-                    $invoice->order_id = $order->id;
-                    $invoice->save();
-
-                    // Record any deposit line on this now-PAID invoice as a HELD liability
-                    // (held == collected). Idempotent per line; never disturbs the payment.
-                    app(\App\Services\DepositService::class)->recordFromPaidInvoice($invoice);
-                } else {
-                    \Illuminate\Support\Facades\Log::warning('handlePaymentConfirmation: invoice not found', [
-                        'order_id'   => $order->id,
-                        'invoice_id' => $order->invoice_id,
-                    ]);
-                }
-
-                // ââ Rent commission ââââââââââââââââââââââââââââââââââââââââââ
-                // Uses WalletTransaction.invoice_order_id as the idempotency key.
-                // Safe to call from multiple code paths â will not double-credit.
-                if ($isRentTransaction) {
-                    $alreadyProcessed = \App\Models\WalletTransaction::where('invoice_order_id', $order->id)->exists();
-
-                    if (!$alreadyProcessed) {
-                        try {
-                            $commissionService = new \App\Services\CommissionService();
-                            $commissionService->processRentCommission($order);
-                        } catch (\Exception $commissionException) {
-                            // Commission failure must NOT roll back the payment.
-                            // The tenant's rent is paid â commission is secondary.
-                            // Log for manual review.
-                            \Illuminate\Support\Facades\Log::error(
-                                'Rent commission failed in handlePaymentConfirmation',
-                                [
-                                    'order_id' => $order->id,
-                                    'error'    => $commissionException->getMessage(),
-                                    'trace'    => $commissionException->getTraceAsString(),
-                                ]
-                            );
-                        }
-                    }
-                }
-
-                // ââ Centresidence facility repayment / settlement ââââââââââââ
-                // Layered on top of the owner-wallet credit above: deducts active
-                // facility repayments + overdue commission from this rent in strict
-                // priority order. Idempotent per order; a no-op for properties with
-                // no Centresidence obligations; never rolls back the rent payment.
-                if (
-                    $isRentTransaction && $invoice && config('centresidence.enabled', true)
-                    && ($rentPortion = min((float) $invoice->rentPortion(), (float) $order->transaction_amount)) > 0
-                    && app(\App\Centresidence\Services\PaymentModeService::class)
-                        ->isTransactionMode((int) $invoice->owner_user_id)
-                ) {
-                    try {
-                        app(\App\Centresidence\Services\RentSettlementService::class)->handleRentPayment(
-                            (int) $invoice->property_id,
-                            (int) $invoice->owner_user_id,
-                            \App\Centresidence\Support\Money::fromDecimal((string) $rentPortion),
-                            ['rent_transaction_id' => (int) $order->id]
-                        );
-                    } catch (\Throwable $settlementException) {
-                        \Illuminate\Support\Facades\Log::error(
-                            'Centresidence rent settlement failed in handlePaymentConfirmation',
-                            ['order_id' => $order->id, 'error' => $settlementException->getMessage()]
-                        );
-                    }
-                }
+                // Exactly-once settlement shared with the M-Pesa callback (atomic claim; routing from
+                // the order's gateway, never the request; deposit, owner credit and Centresidence
+                // settlement inside). If the callback already settled it, nothing happens here.
+                $settledNow = app(\App\Services\Payment\RentOrderSettler::class)->settle($order);
+                $invoice    = \App\Models\Invoice::find($order->invoice_id);
 
                 DB::commit();
+
+                if (! $settledNow) {
+                    // Already settled by the callback: just show the receipt, no second notification.
+                    $successRedirect = (auth()->check() && $invoice) ? route('tenant.invoice.receipt', $invoice->id) : $redirect;
+
+                    return redirect($successRedirect)->with('success', __($formattedGateway . ' Payment Successful. Rent Paid!'));
+                }
 
                 // ââ Invoice paid notification ââââââââââââââââââââââââââââââââ
                 // Bell notification only (mirrors the marketplace order flow). The

@@ -355,7 +355,10 @@ class PayCardTest extends TestCase
             ->assertSee('October')
             ->assertSee(route('instant.invoice.switch', ['token' => 'inv-102', 'invoice' => 101]), false)
             ->assertDontSee('switch/201')              // never another tenant's invoice
-            ->assertDontSee('Forget this phone');
+            ->assertDontSee('Forget this phone')
+            // One-PIN bundle under the "also owe" box: this invoice + October, posting to the link's own bundle endpoint.
+            ->assertSee(route('instant.payment.bundle', 'inv-102'), false)
+            ->assertSee('Choose what to pay together (2 invoices)');
 
         // After paying December: "still unpaid" October, and the receipt names the month.
         DB::table('invoices')->where('id', 102)->update(['status' => INVOICE_STATUS_PAID]);

@@ -121,6 +121,18 @@ class InvoiceController extends Controller
         $data['upcomingRentMonths'] = $canPayAhead
             ? app(\App\Services\InvoiceRecurringService::class)->upcomingRentMonths(auth()->user()->tenant)
             : [];
+
+        // One-PIN bundle (2026-12-10): with 2+ payable invoices, offer them all (ticked) in ONE M-Pesa
+        // prompt. Not for an ownerless tenant (nobody to pay). The server re-checks on submit.
+        $tenantModel = auth()->user()->tenant;
+        $data['bundleRows'] = (! auth()->user()->isOwnerlessTenant() && $tenantModel && (int) $tenantModel->status === TENANT_STATUS_ACTIVE)
+            ? app(\App\Services\Payment\RentBundleService::class)->payable($tenantModel)->load('invoiceItems.invoiceType')
+            : collect();
+        $data['bundleAccounts'] = $data['bundleRows']->count() > 1
+            && app(\App\Centresidence\Services\PaymentModeService::class)->currentMode((int) $tenantModel->owner_user_id) !== 'transaction'
+            ? app(\App\Services\MpesaAccountResolver::class)->forInvoice($data['bundleRows']->first())
+            : collect();
+
         return view('tenant.invoices.index', $data);
     }
 
@@ -164,13 +176,14 @@ class InvoiceController extends Controller
      */
     public function instantReceiptPdf($token)
     {
-        $invoice = Invoice::with(['tenant.user', 'landlord', 'property', 'propertyUnit', 'order', 'invoiceItems.invoiceType'])
+        $invoice = Invoice::with(['tenant.user', 'landlord', 'property', 'propertyUnit', 'paidOrder', 'order', 'invoiceItems.invoiceType'])
             ->where('payment_token', $token)
             ->firstOrFail();
 
         abort_unless((int) $invoice->status === INVOICE_STATUS_PAID, 404);
 
-        $order  = $invoice->order;
+        // The PAID order: an invoice can also carry a cancelled attempt (e.g. a declined bundle).
+        $order  = $invoice->paidOrder ?? $invoice->order;
         // Never "now": a receipt downloaded later must still show when it was paid (as the proof page does).
         $paidAt = $order?->updated_at ?? $order?->created_at ?? $invoice->updated_at;
 
@@ -304,8 +317,10 @@ class InvoiceController extends Controller
             $count++;
         }
 
+        // Straight to the one-prompt card, with everything owed already ticked (one-PIN bundle).
         return redirect()->route('tenant.invoice.index')
-            ->with('success', __(':n rent invoice(s) prepared — pay them below.', ['n' => $count]));
+            ->with('success', __(':n rent invoice(s) prepared. Pay them all below with one M-Pesa prompt.', ['n' => $count]))
+            ->with('bundle_focus', true);
     }
 
     public function getCurrencyByGateway(Request $request)
