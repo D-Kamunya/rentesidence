@@ -106,6 +106,8 @@
         color: #185FA5;
         transition: border-color .15s ease, background .15s ease, color .15s ease;
     }
+    /* The secondary "pay together" button: a calmer size than the main pay button. */
+    .cs-bundle-btn { font-size: 15px; padding: 11px 14px; line-height: 1.3; }
     .btn-cs-ghost:hover {
         border-color: #185FA5;
         background: #f0f4fa;
@@ -387,7 +389,7 @@
                                         {{ \App\Services\PayCard\PayCardService::payLabel($invoice) }}
                                     </button>
                                     @if ($bundleRows->count() > 1)
-                                        <button type="button" id="instantBundleBtn" class="btn btn-cs-ghost btn-lg mt-2 shadow-sm fw-bold py-3"
+                                        <button type="button" id="instantBundleBtn" class="btn btn-cs-ghost mt-2 shadow-sm fw-bold cs-bundle-btn"
                                                 data-label="{{ __('Pay :count invoices together · KES :total') }}"
                                                 data-label-one="{{ __('Pay 1 invoice · KES :total') }}"
                                                 data-none="{{ __('Choose invoices to pay together') }}"

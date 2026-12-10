@@ -1026,6 +1026,9 @@ class InvoiceService
     {
         $invoices = Invoice::where('invoices.owner_user_id', auth()->user()->owner_user_id)
             ->where('invoices.tenant_id', $id)
+            // The item-type label under each name reads these; load them for all rows at once
+            // (it was 2 queries per invoice).
+            ->with('invoiceItems.invoiceType')
             ->leftJoin('orders', 'invoices.order_id', '=', 'orders.id')
             ->orderByDesc('invoices.id')
             ->select(['invoices.*', DB::raw('orders.updated_at as paidDate')])
