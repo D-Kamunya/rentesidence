@@ -313,4 +313,17 @@ class RentBundleTest extends RentPaymentTestCase
         $this->assertStringContainsString('A receipt for each invoice is attached', $many);
         $this->assertStringContainsString('Your receipt is also attached', $one);
     }
+
+    public function test_an_owner_opening_a_tenants_pay_link_never_becomes_the_payer(): void
+    {
+        $this->stkAccepted();
+        $oct = $this->unpaid('October', 9000, '2026-10-05', 1, self::OWNER, 'tok-oct');
+
+        $this->actingAs(\App\Models\User::find(self::OWNER))
+            ->postJson('/instant-invoice-pay/tok-oct/bundle', ['mpesa_number' => '0712345678', 'invoice_ids' => [$oct]])
+            ->assertOk();
+
+        $this->assertSame(31, (int) PaymentBundle::first()->user_id);                      // the tenant, not the owner
+        $this->assertSame(31, (int) Order::where('bundle_id', PaymentBundle::first()->id)->value('user_id'));
+    }
 }
