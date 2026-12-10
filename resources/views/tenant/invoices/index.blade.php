@@ -569,7 +569,10 @@
         .inv-paybar__sum b { font-size: 17px; }
         .inv-paybar__sum span { font-size: 12px; color: #D6E6F7; }
         .inv-paybar__btn { flex: none; border: 0; border-radius: 12px; background: #1F8F4E; color: #fff; font-weight: 800; padding: 11px 22px; font-size: 15px; }
-        .page-content { padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
+        /* Room under the table for the floating bar (bar ~66px + 12px gap + breathing space), so the
+           last invoice row and the pager scroll clear of it. On our own element: the theme resets
+           .page-content padding. */
+        .inv-paygrid { margin-bottom: calc(104px + env(safe-area-inset-bottom, 0px)); }
     }
 
     /* ── Page header ─────────────────────────────────────────── */
