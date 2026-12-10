@@ -298,6 +298,54 @@ class PropertyTwinPageTest extends TestCase
         $this->assertSame(['Riverside'], $thin->pluck('name')->all());
     }
 
+    // ── Dashboard card: compact + collapsible, but the count and the weakest page always show ───────
+
+    private function renderCard(int $asOwner = 10): string
+    {
+        $this->actingAs(\App\Models\User::find($asOwner));
+
+        return view('owner.partials.page-strength-card')->render();
+    }
+
+    public function test_the_dashboard_card_shows_the_three_weakest_and_folds_the_rest(): void
+    {
+        foreach ([7 => 'Bare One', 8 => 'Bare Two', 9 => 'Bare Three'] as $id => $name) {
+            DB::table('properties')->insert(['id' => $id, 'owner_user_id' => 10, 'name' => $name]);
+            DB::table('property_units')->insert(['property_id' => $id, 'unit_name' => 'U' . $id]);
+        }
+        DB::table('properties')->insert(['id' => 6, 'owner_user_id' => 20, 'name' => 'Not mine']);
+        DB::table('property_units')->insert(['property_id' => 6, 'unit_name' => 'X']);
+
+        $thin = app(\App\Services\PropertyPageService::class)->thinPages(10);
+        $html = $this->renderCard();
+
+        $this->assertStringContainsString('4 property pages need a little more', $html);
+        $this->assertSame(4, substr_count($html, 'class="pgs-row"'), 'every thin page is in the card');
+        $this->assertSame(1, substr_count($html, 'hidden data-pgs-extra'), 'only pages past the weakest 3 are folded');
+        $this->assertStringContainsString('Show all 4 pages', $html);
+        $this->assertStringContainsString('id="pgsToggle"', $html);
+        // The collapsed band still names the weakest page and its next step.
+        $this->assertMatchesRegularExpression('/pgs-card__nudge.*?<strong>' . preg_quote(e($thin->first()['name']), '/') . '<\/strong>/s', $html);
+        $this->assertStringContainsString(e($thin->first()['missing'][0]['label']), $html);
+        // Weakest first: the folded row is the strongest of the four.
+        $this->assertMatchesRegularExpression('/hidden data-pgs-extra\s*>\s*<a[^>]*>' . preg_quote(e($thin->last()['name']), '/') . ' ↗/', $html);
+        // Never another owner's property.
+        $this->assertStringNotContainsString('Not mine', $html);
+    }
+
+    public function test_the_dashboard_card_has_no_show_all_with_three_or_fewer(): void
+    {
+        $html = $this->renderCard();
+        $this->assertStringContainsString('1 property page needs a little more', $html);
+        $this->assertStringNotContainsString('id="pgsMore"', $html);
+        $this->assertStringNotContainsString('hidden data-pgs-extra', $html);
+    }
+
+    public function test_no_card_once_nothing_is_thin(): void
+    {
+        $this->assertSame('', trim($this->renderCard(20)));
+    }
+
     // ── Paused owners can keep enriching their page; nearby places stay the owner's own ───────
 
     public function test_photos_and_nearby_places_stay_open_while_paused(): void
