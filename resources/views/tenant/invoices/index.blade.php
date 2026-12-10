@@ -207,6 +207,9 @@
 
                     {{-- Invoice Summary Strip --}}
                     @php
+                        // One-PIN bundle: the invoices that get a tick box (unpaid, payable, the tenant's own).
+                        $payIds  = isset($bundleRows) ? $bundleRows->pluck('id')->map(fn ($id) => (int) $id)->all() : [];
+                        $canPick = count($payIds) > 0;
                         $paidCount    = $invoices->where('status', INVOICE_STATUS_PAID)->count();
                         $pendingCount = $invoices->where('status', INVOICE_STATUS_PENDING)->count();
                         $overdueCount = $invoices->filter(fn($i) => $i->status != INVOICE_STATUS_PAID && $i->due_date < date('Y-m-d'))->count();
@@ -245,7 +248,8 @@
 
                         @if ($totalOwed > 0)
                             <div class="inv-strip__divider inv-strip__divider--hide-sm"></div>
-                            <div class="inv-strip__item inv-strip__item--hide-sm">
+                            <div class="inv-strip__item inv-strip__item--hide-sm {{ $canPick ? 'inv-strip__item--action' : '' }}"
+                                 @if ($canPick) role="button" tabindex="0" data-cs-bundle-select-all title="{{ __('Select every unpaid invoice to pay together') }}" @endif>
                                 <div>
                                     <p class="inv-strip__label">Outstanding</p>
                                     <p class="inv-strip__val inv-strip__val--coral">{{ currencyPrice($totalOwed) }}</p>
@@ -255,55 +259,16 @@
 
                     </div>
 
-                    {{-- One-PIN bundle (2026-12-10): every unpaid invoice, ticked, paid with ONE M-Pesa prompt.
-                         After "Pay ahead" prepares months, they land here already ticked. --}}
-                    @if (isset($bundleRows) && $bundleRows->count() > 1)
-                        <style>
-                            .pb-card { border: 1px solid #DCE8F6; border-radius: 16px; background: #fff; padding: 18px 20px; margin-bottom: 1.5rem; scroll-margin-top: 90px; }
-                            .pb-card--focus { box-shadow: 0 0 0 3px rgba(15,110,86,.25); }
-                            .pb-card__grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 18px; align-items: start; }
-                            .pb-card__pay label { font-size: 13px; font-weight: 600; color: #374151; margin-bottom: 4px; display: block; }
-                            .pb-card__pay input, .pb-card__pay select { width: 100%; border: 1px solid #D1D5DB; border-radius: 10px; padding: 10px 12px; font-size: 15px; }
-                            .pb-card__hint { font-size: 12px; color: #6B7280; margin: 4px 0 12px; }
-                            .pb-card__btn { width: 100%; border: 0; border-radius: 10px; background: #1F8F4E; color: #fff; font-weight: 700; font-size: 15px; padding: 12px 14px; }
-                            .pb-card__btn:hover { background: #18773F; }
-                            .pb-card__btn:disabled { opacity: .55; }
-                            .pb-card__to { font-size: 13px; color: #374151; background: #F4F6F9; border-radius: 10px; padding: 9px 12px; margin-bottom: 12px; }
-                            @media (max-width: 767.98px) { .pb-card__grid { grid-template-columns: 1fr; } .pb-card { padding: 14px; } }
-                        </style>
-                        <div class="pb-card {{ session('bundle_focus') ? 'pb-card--focus' : '' }}" id="payBundle">
-                            <div class="pb-card__grid">
-                                @include('tenant.invoices.partials.pay-bundle', ['rows' => $bundleRows, 'url' => route('tenant.invoice.pay.bundle'),
-                                    'phoneInput' => '#bundle_mpesa_number', 'accountInput' => $bundleAccounts->count() > 1 ? '#bundle_mpesa_account_id' : null,
-                                    'button' => 'portalBundleBtn'])
-                                <div class="pb-card__pay">
-                                    <label for="bundle_mpesa_number">{{ __('M-Pesa number') }}</label>
-                                    <input type="tel" id="bundle_mpesa_number" value="{{ auth()->user()->contact_number }}" placeholder="07XXXXXXXX">
-                                    <p class="pb-card__hint">{{ __('The prompt goes to this phone. Enter your PIN once.') }}</p>
-                                    @if ($bundleAccounts->count() === 1)
-                                        <div class="pb-card__to">{{ __('Paying to') }}: <b>{{ $bundleAccounts->first()->payingToLabel() }}</b></div>
-                                    @elseif ($bundleAccounts->count() > 1)
-                                        <label for="bundle_mpesa_account_id">{{ __('Paying to') }}</label>
-                                        <select id="bundle_mpesa_account_id" class="mb-3">
-                                            <option value="">{{ __('Choose the account') }}</option>
-                                            @foreach ($bundleAccounts as $acc)<option value="{{ $acc->id }}">{{ $acc->payingToLabel() }}</option>@endforeach
-                                        </select>
-                                    @endif
-                                    <button type="button" id="portalBundleBtn" class="pb-card__btn"
-                                            data-label="{{ __('Pay :count invoices together · KES :total') }}"
-                                            data-label-one="{{ __('Pay 1 invoice · KES :total') }}"
-                                            data-unit-one="{{ __('1 invoice') }}" data-unit="{{ __(':count invoices') }}"></button>
-                                </div>
-                            </div>
+                    {{-- One-PIN bundle in the table (user mockup, 2026-12-10): tick unpaid invoices, pay them
+                         with one M-Pesa prompt from the panel; every unpaid invoice starts ticked. "Pay Now"
+                         on a row still pays that invoice alone (and offers bank / cash / M-Pesa code). --}}
+                    @if ($canPick)
+                        <div class="inv-paynote mb-3">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.8"/><path d="M12 11v5M12 8v.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                            <span>{{ __('Tick the invoices you want to pay and pay them together with one M-Pesa prompt. Or use Pay Now on any invoice to pay it on its own.') }}</span>
                         </div>
-                        @push('script')
-                            <script src="{{ asset('assets/js/custom/pay-bundle.js') }}?v={{ @filemtime(public_path('assets/js/custom/pay-bundle.js')) }}"></script>
-                            @if (session('bundle_focus'))
-                                <script>document.addEventListener('DOMContentLoaded', function () { var c = document.getElementById('payBundle'); if (c) c.scrollIntoView({ behavior: 'smooth', block: 'start' }); });</script>
-                            @endif
-                        @endpush
                     @endif
-
+                    <div class="{{ $canPick ? 'inv-paygrid' : '' }}">
                     {{-- Table Card --}}
                     <div class="dash-card">
                         <div class="dash-card__head d-flex align-items-center justify-content-between flex-wrap gap-2">
@@ -337,7 +302,9 @@
                             <table id="allDataTable" class="table inv-table dt-responsive align-middle mb-0">
                                 <thead>
                                     <tr class="inv-table__head">
-                                        <th class="inv-th" style="width:44px;">#</th>
+                                        <th class="inv-th all" style="width:58px;">
+                                            @if ($canPick)<input type="checkbox" class="inv-pick inv-pick--all" data-cs-bundle-all checked aria-label="{{ __('Select all unpaid invoices') }}">@else#@endif
+                                        </th>
                                         <th class="inv-th all">{{ __('Invoice No.') }}</th>
                                         <th class="inv-th all">{{ __('Name') }}</th>
                                         <th class="inv-th desktop">{{ __('Month') }}</th>
@@ -356,8 +323,12 @@
                                         @endphp
                                         <tr class="inv-table__row {{ $isOverdue ? 'inv-table__row--overdue' : '' }}">
 
-                                            {{-- SL --}}
-                                            <td class="inv-td" style="color:#9ca3af;font-size:11px;">
+                                            {{-- SL + pick (unpaid, payable invoices only) --}}
+                                            <td class="inv-td" style="color:#9ca3af;font-size:11px;white-space:nowrap;">
+                                                @if (in_array((int) $invoice->id, $payIds, true))
+                                                    <input type="checkbox" class="inv-pick cs-bundle__pick" value="{{ $invoice->id }}" data-amount="{{ (float) $invoice->amount }}" checked
+                                                           aria-label="{{ __('Pay :no', ['no' => $invoice->invoice_no]) }}">
+                                                @endif
                                                 {{ $loop->iteration }}
                                             </td>
 
@@ -501,6 +472,46 @@
                         </div>
                     </div>
                     {{-- End Table Card --}}
+                    @if ($canPick)
+                        <aside class="inv-paypanel {{ session('bundle_focus') ? 'inv-paypanel--focus' : '' }}" id="payBundle"
+                               data-cs-bundle data-source="#allDataTable"
+                               data-url="{{ route('tenant.invoice.pay.bundle') }}" data-csrf="{{ csrf_token() }}"
+                               data-phone="#bundle_mpesa_number" data-account="{{ $bundleAccounts->count() > 1 ? '#bundle_mpesa_account_id' : '' }}"
+                               data-button="#portalBundleBtn">
+                            <div class="inv-paypanel__head">
+                                <p class="inv-paypanel__eyebrow">{{ __('Pay selected invoices') }}</p>
+                                <p class="inv-paypanel__total" data-cs-bundle-total></p>
+                                <p class="inv-paypanel__count" data-cs-bundle-count></p>
+                            </div>
+                            <div class="inv-paypanel__body">
+                                <label for="bundle_mpesa_number">{{ __('M-Pesa number') }}</label>
+                                <input type="tel" id="bundle_mpesa_number" value="{{ auth()->user()->contact_number }}" placeholder="07XXXXXXXX" autocomplete="tel">
+                                @if ($bundleAccounts->count() === 1)
+                                    <p class="inv-paypanel__to">{{ __('Paying to') }}: <b>{{ $bundleAccounts->first()->payingToLabel() }}</b></p>
+                                @elseif ($bundleAccounts->count() > 1)
+                                    <label for="bundle_mpesa_account_id">{{ __('Paying to') }}</label>
+                                    <select id="bundle_mpesa_account_id">
+                                        <option value="">{{ __('Choose the account') }}</option>
+                                        @foreach ($bundleAccounts as $acc)<option value="{{ $acc->id }}">{{ $acc->payingToLabel() }}</option>@endforeach
+                                    </select>
+                                @endif
+                                <button type="button" id="portalBundleBtn" class="inv-paypanel__btn"
+                                        data-label="{{ __('Pay :count invoices · KES :total') }}"
+                                        data-label-one="{{ __('Pay 1 invoice · KES :total') }}"
+                                        data-none="{{ __('Tick invoices to pay') }}"
+                                        data-unit-one="{{ __('1 invoice selected') }}" data-unit="{{ __(':count invoices selected') }}"></button>
+                                <p class="inv-paypanel__hint">{{ __('One M-Pesa prompt goes to this phone. Enter your PIN once; each invoice gets its own receipt.') }}</p>
+                            </div>
+                        </aside>
+                    @endif
+                    </div>
+                    @if ($canPick)
+                        {{-- Phones: a bar that stays in reach while scrolling the table. --}}
+                        <div class="inv-paybar" data-cs-bundle-bar>
+                            <div class="inv-paybar__sum"><b data-cs-bundle-total></b><span data-cs-bundle-count></span></div>
+                            <button type="button" class="inv-paybar__btn" data-cs-bundle-proxy>{{ __('Pay') }}</button>
+                        </div>
+                    @endif
 
                 </div>
             </div>
@@ -509,6 +520,51 @@
 </div>
 
 <style>
+    /* ── One-PIN bundle in the table ─────────────────────────── */
+    .inv-paynote { display: flex; gap: 9px; align-items: flex-start; background: #EEF4FB; border: 0.5px solid #D5E4F5; color: #1E3A5F; border-radius: 12px; padding: 10px 14px; font-size: 13px; }
+    .inv-paynote svg { flex: none; margin-top: 1px; color: #185FA5; }
+    .inv-paygrid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
+    .inv-paygrid > .inv-paypanel { order: -1; }
+    .inv-pick { width: 16px; height: 16px; accent-color: #0F6E56; vertical-align: -3px; margin-right: 6px; cursor: pointer; }
+    .inv-table__row.is-picked { background: #F3FAF6; }
+    .inv-paypanel { background: #fff; border: 0.5px solid #e5e7eb; border-radius: 14px; overflow: hidden; box-shadow: 0 10px 26px -22px rgba(20,23,28,.35); scroll-margin-top: 90px; }
+    .inv-paypanel--focus { box-shadow: 0 0 0 3px rgba(15,110,86,.28); }
+    .inv-paypanel__head { background: linear-gradient(140deg, #0E5A45, #0F6E56); color: #fff; padding: 16px 18px; }
+    .inv-paypanel .inv-paypanel__eyebrow { font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: #BDEBD8; margin: 0 0 6px; }
+    .inv-paypanel .inv-paypanel__total { font-size: 26px; font-weight: 800; margin: 0; line-height: 1.15; color: #fff; }
+    .inv-paypanel .inv-paypanel__count { font-size: 13px; color: #D5F2E6; margin: 4px 0 0; }
+    .inv-paypanel__body { padding: 14px 18px 16px; }
+    .inv-paypanel__body label { display: block; font-size: 12.5px; font-weight: 600; color: #374151; margin: 0 0 4px; }
+    .inv-paypanel__body input, .inv-paypanel__body select { width: 100%; border: 1px solid #D1D5DB; border-radius: 10px; padding: 9px 12px; font-size: 15px; margin-bottom: 10px; }
+    .inv-paypanel__to { font-size: 13px; color: #374151; background: #F4F6F9; border-radius: 10px; padding: 8px 12px; margin: 0 0 10px; }
+    .inv-paypanel__btn { width: 100%; border: 0; border-radius: 10px; background: #1F8F4E; color: #fff; font-weight: 700; font-size: 15px; padding: 12px 14px; }
+    .inv-paypanel__btn:hover { background: #18773F; }
+    .inv-paypanel__btn:disabled { background: #9CC9AE; cursor: not-allowed; }
+    .inv-paypanel__hint { font-size: 12px; color: #6B7280; margin: 10px 0 0; }
+    .inv-strip__item--action { cursor: pointer; border-radius: 10px; transition: background .15s; }
+    .inv-strip__item--action:hover, .inv-strip__item--action:focus { background: #F3FAF6; outline: none; }
+    .inv-paybar { display: none; }
+    @media (min-width: 768px) and (max-width: 1699.98px) {
+        /* Tablet / small laptop: the panel is a compact strip above the table. */
+        .inv-paypanel { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); }
+        .inv-paypanel__head { display: flex; flex-direction: column; justify-content: center; }
+    }
+    @media (min-width: 1700px) {
+        /* Wide screens: the panel sits beside the table (the sidebar takes ~240px, so not before this). */
+        .inv-paygrid { grid-template-columns: minmax(0, 1fr) 320px; align-items: start; }
+        .inv-paygrid > .inv-paypanel { order: 0; position: sticky; top: 90px; }
+    }
+    @media (max-width: 767.98px) {
+        .inv-paybar { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 1030; align-items: center; gap: 12px;
+            background: #0F6E56; color: #fff; padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px)); box-shadow: 0 -8px 20px -12px rgba(0,0,0,.35); }
+        .inv-paybar.is-empty { display: none; }
+        .inv-paybar__sum { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+        .inv-paybar__sum b { font-size: 17px; }
+        .inv-paybar__sum span { font-size: 12px; color: #D5F2E6; }
+        .inv-paybar__btn { flex: none; border: 0; border-radius: 10px; background: #fff; color: #0F6E56; font-weight: 800; padding: 10px 22px; font-size: 15px; }
+        .page-content { padding-bottom: 80px; }
+    }
+
     /* ── Page header ─────────────────────────────────────────── */
     .dash-header {
         display: flex;
@@ -1137,6 +1193,12 @@
 @push('script')
     @include('common.layouts.datatable-script')
     <script src="{{ asset('/') }}assets/js/pages/alldatatables.init.js"></script>
+    @if (isset($bundleRows) && $bundleRows->isNotEmpty())
+        <script src="{{ asset('assets/js/custom/pay-bundle.js') }}?v={{ @filemtime(public_path('assets/js/custom/pay-bundle.js')) }}"></script>
+        @if (session('bundle_focus'))
+            <script>document.addEventListener('DOMContentLoaded', function () { var c = document.getElementById('payBundle'); if (c) setTimeout(function () { c.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 300); });</script>
+        @endif
+    @endif
     <script>
         (function () {
             // Pay-ahead modal: live selection summary, quick-picks ("first N available months"), and a
