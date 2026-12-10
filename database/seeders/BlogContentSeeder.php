@@ -40,9 +40,30 @@ class BlogContentSeeder extends Seeder
         $this->seedBatch('blog_content_batch_v6', $this->batch6($catId), $authorId);
         $this->seedBatch('blog_content_batch_v7', $this->batch7($catId), $authorId);
         $this->seedBatch('blog_content_batch_v8', $this->batch8($catId), $authorId);
+        $this->seedBatch('blog_content_batch_v9', $this->batch9($catId), $authorId);
     }
 
     /** Release post — every property gets its own live page behind a permanent QR (2026-12-05). */
+    /** Release post — several invoices in one M-Pesa prompt (one-PIN bundle, 2026-12-10). */
+    private function batch9(array $catId): array
+    {
+        return [
+            [
+                'category_id'      => $catId['rent-and-payments'],
+                'title'            => 'Pay several months of rent with one M-Pesa PIN',
+                'excerpt'          => 'Paying ahead, or catching up on more than one bill, used to mean one M-Pesa prompt per invoice. Now it is one prompt for everything you tick, with a receipt for each.',
+                'meta_description' => 'Tenants can now pay several rent invoices, water bills or repair charges in a single M-Pesa STK prompt: one PIN for the total, a separate receipt for every invoice, and the landlord\'s records stay exact.',
+                'meta_keywords'    => 'pay rent M-Pesa, pay rent in advance Kenya, M-Pesa STK rent, pay several months rent, rent receipt M-Pesa',
+                'body'             =>
+                    "<p>Paying rent ahead is one of the kindest things a tenant can do for their own peace of mind, and one of the best things that can happen to a landlord's cash flow. Until now it came with a small tax on patience: three months meant three M-Pesa prompts and three PINs.</p>"
+                    . "<h3>One prompt, one PIN</h3><p>On the invoice page, every unpaid invoice is listed and ticked. Untick anything you want to leave for later, check the total, and tap <em>Pay together</em>. One M-Pesa prompt arrives for the whole amount. Enter your PIN once and you're done.</p>"
+                    . "<h3>Still a receipt for each</h3><p>Paying together doesn't blur your records. Every invoice is settled on its own, so each month, water bill or repair charge gets its own receipt, and all of them arrive in a single email. Your landlord sees each one paid, exactly as if you'd paid them one by one.</p>"
+                    . "<h3>Works from the payment link too</h3><p>The link in your rent SMS opens on the month it was sent for. If you owe more than that, the same page offers to pay them together. You don't need to log in.</p>"
+                    . "<h3>Safe by design</h3><p>The amount is worked out by the system from your unpaid invoices, never typed in. Only your own invoices can be included, and a payment is only applied once the M-Pesa confirmation arrives. If something doesn't add up, nothing is applied until a person has checked it. <a href=\"/\">See how Centresidence handles rent</a>.</p>",
+            ],
+        ];
+    }
+
     private function batch8(array $catId): array
     {
         return [

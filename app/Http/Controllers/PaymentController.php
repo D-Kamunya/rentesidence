@@ -56,6 +56,15 @@ class PaymentController extends Controller
                 : redirect()->back()->with('error', $blocker);
         }
 
+        // A month inside a one-PIN bundle that's still waiting for M-Pesa can't be pushed again alone.
+        if (\App\Services\Payment\RentBundleService::inPendingBundle($invoice)) {
+            $msg = __('This month is part of a combined payment in progress. Check your phone, or try again in a few minutes.');
+
+            return ($request->expectsJson() || $request->ajax())
+                ? response()->json(['success' => false, 'error' => $msg])
+                : redirect()->back()->with('error', $msg);
+        }
+
         // Editable STK target (defaults to the tenant's registered number when blank —
         // MpesaService falls back to auth()->user()->contact_number). Set once up front so
         // every M-Pesa path below (transaction-model and standard owner-gateway) uses it.
@@ -315,6 +324,11 @@ class PaymentController extends Controller
             return response()->json(['success' => false, 'error' => $blocker], 409);
         }
 
+        // A month inside a one-PIN bundle that's still waiting for M-Pesa can't be pushed again alone.
+        if (\App\Services\Payment\RentBundleService::inPendingBundle($invoice)) {
+            return response()->json(['success' => false, 'error' => __('This month is part of a combined payment in progress. Check your phone, or try again in a few minutes.')], 409);
+        }
+
         // ── Transaction model: resolve company gateway and return early ────────
         // Mirrors the same pattern as checkout(). Owner may have no M-Pesa
         // gateway of their own — we must not look it up before checking this.
@@ -457,7 +471,6 @@ class PaymentController extends Controller
 
                 $order  = Order::find($order_id);
                 $isPaid = $order && (int) $order->payment_status === INVOICE_STATUS_PAID;
-                $isRentTransaction = $order && $order->isPlatformRoutedRent();
 
                 // SECURITY: the browser `stk_success` flag is client-set and cannot
                 // authorise settlement — confirm the STK result server-side before marking
@@ -465,57 +478,10 @@ class PaymentController extends Controller
                 // (and phantom commission) without paying. The authenticated M-Pesa callback
                 // stays the primary settlement path (it may already have marked it paid).
                 if ($order && !$isPaid && mpesaStkConfirmed($order->payment_id)) {
-                    DB::beginTransaction();
-                    try {
-                        $order->payment_status = INVOICE_STATUS_PAID;
-                        $order->save();
-
-                        // Commission guard — idempotent, safe to call from
-                        // multiple code paths (Pusher + polling fallback).
-                        if ($isRentTransaction) {
-                            $alreadyProcessed = WalletTransaction::where('invoice_order_id', $order->id)->exists();
-                            if (!$alreadyProcessed) {
-                                $this->commissionService->processRentCommission($order);
-                            }
-                        }
-
-                        DB::commit();
-                        $isPaid = true;
-
-                        // Centresidence facility repayment / settlement. This branch may
-                        // mark the order paid before the webhook arrives; the webhook only
-                        // settles while status is PENDING, so it would then skip settlement.
-                        // Run it here too — idempotent per order (rent_transaction_id guard)
-                        // so at most one path actually deducts. Scoped to the RENT portion.
-                        if (
-                            $isRentTransaction && config('centresidence.enabled', true)
-                            && ($invoice = Invoice::find($order->invoice_id))
-                            && ($rentPortion = min((float) $invoice->rentPortion(), (float) $order->transaction_amount)) > 0
-                            && app(\App\Centresidence\Services\PaymentModeService::class)
-                                ->isTransactionMode((int) $invoice->owner_user_id)
-                        ) {
-                            try {
-                                app(\App\Centresidence\Services\RentSettlementService::class)->handleRentPayment(
-                                    (int) $invoice->property_id,
-                                    (int) $invoice->owner_user_id,
-                                    \App\Centresidence\Support\Money::fromDecimal((string) $rentPortion),
-                                    ['rent_transaction_id' => (int) $order->id]
-                                );
-                            } catch (\Throwable $settlementException) {
-                                Log::error('Centresidence rent settlement failed in verify (Pusher branch)', [
-                                    'order_id' => $order->id,
-                                    'error'    => $settlementException->getMessage(),
-                                ]);
-                            }
-                        }
-                    } catch (\Exception $e) {
-                        DB::rollBack();
-                        Log::error('Rent commission failed in verify (Pusher branch)', [
-                            'order_id' => $order_id,
-                            'error'    => $e->getMessage(),
-                            'trace'    => $e->getTraceAsString(),
-                        ]);
-                    }
+                    // Same exactly-once settler as the callback: if the callback already won, this
+                    // settles nothing; if this wins, the callback will settle nothing.
+                    app(\App\Services\Payment\RentOrderSettler::class)->settle($order);
+                    $isPaid = (int) $order->fresh()->payment_status === ORDER_PAYMENT_STATUS_PAID;
                 }
 
                 // Not yet confirmed (callback still in flight) — don't claim success.
@@ -559,6 +525,158 @@ class PaymentController extends Controller
         }
 
         return handlePaymentConfirmation($order, $payment_token, $payerId, $gateway_slug, null, $isRentTransaction);
+    }
+
+    // ──────────────────────────────────────────────────────────────────────────
+    // ONE-PIN BUNDLE (several unpaid months, one M-Pesa prompt) — 2026-12-10
+    // ──────────────────────────────────────────────────────────────────────────
+
+    /** Tenant portal: pay the ticked months in one prompt. */
+    public function bundleCheckout(Request $request)
+    {
+        $request->merge(['mpesa_number' => preg_replace('/[\s-]/', '', (string) $request->input('mpesa_number'))]);
+        $request->validate([
+            'invoice_ids'   => ['required', 'array', 'min:1', 'max:24'],
+            'invoice_ids.*' => ['integer'],
+            'mpesa_number'  => ['nullable', 'regex:/^(?:\+?254|0)?[17]\d{8}$/'],
+        ]);
+
+        $user = auth()->user();
+        if ($user->isOwnerlessTenant() || ! $user->tenant) {
+            return response()->json(['success' => false, 'error' => __('These invoices can no longer be paid — your tenancy has ended.')]);
+        }
+
+        return $this->startBundle(
+            $user->tenant,
+            (array) $request->input('invoice_ids'),
+            $request->filled('mpesa_number') ? $request->mpesa_number : $user->contact_number,
+            $request->filled('mpesa_account_id') ? (int) $request->mpesa_account_id : null,
+            null
+        );
+    }
+
+    /** Pay link (no login): the link's own tenant's unpaid months only. */
+    public function instantBundleCheckout(InstantCheckoutRequest $request, string $token)
+    {
+        $request->validate(['invoice_ids' => ['required', 'array', 'min:1', 'max:24'], 'invoice_ids.*' => ['integer']]);
+
+        $anchor = Invoice::where('payment_token', $token)
+            ->where('payment_token_expires_at', '>', now())
+            ->firstOrFail();
+        $tenant = $anchor->tenant;
+        if (! $tenant || (int) $tenant->status === TENANT_STATUS_CLOSE) {
+            return response()->json(['success' => false, 'error' => __('This payment link is no longer active — the tenancy has ended.')], 410);
+        }
+
+        return $this->startBundle(
+            $tenant,
+            (array) $request->input('invoice_ids'),
+            $request->mpesa_number,
+            $request->filled('mpesa_account_id') ? (int) $request->mpesa_account_id : null,
+            $token
+        );
+    }
+
+    /**
+     * Shared: validate the months (server-side, the tenant's own only), route the money exactly as a
+     * single payment would, open the bundle and send ONE STK for the recomputed total.
+     */
+    private function startBundle(\App\Models\Tenant $tenant, array $invoiceIds, ?string $mpesaNumber, ?int $postedAccountId, ?string $paymentToken)
+    {
+        $bundles  = app(\App\Services\Payment\RentBundleService::class);
+        $invoices = $bundles->select($tenant, $invoiceIds);
+        if (is_string($invoices)) {
+            return response()->json(['success' => false, 'error' => $invoices], 422);
+        }
+        $first = $invoices->first();
+
+        // Routing: the same decision a single checkout makes for these invoices, fixed now.
+        $isRentTransaction = $this->ownerIsTransactionModel($first);
+        if ($isRentTransaction) {
+            try {
+                // Its exceptions are written for people ("not configured, contact support").
+                $rentGateway = $this->centresidenceRentGateway();
+            } catch (\Exception $e) {
+                return response()->json(['success' => false, 'error' => $e->getMessage()], 422);
+            }
+            $gateway         = $rentGateway['gateway'];
+            $gatewayCurrency = $rentGateway['gatewayCurrency'];
+            $mpesaAccount    = $rentGateway['mpesaAccount'];
+        } else {
+            $gateway = Gateway::where(['owner_user_id' => $first->owner_user_id, 'slug' => 'mpesa', 'status' => ACTIVE])->first();
+            $gatewayCurrency = $gateway
+                ? GatewayCurrency::where(['owner_user_id' => $first->owner_user_id, 'gateway_id' => $gateway->id, 'currency' => 'KES'])->first()
+                : null;
+            // Every month must be paid into the SAME account (the one serving its property).
+            $resolver = app(\App\Services\MpesaAccountResolver::class);
+            $accounts = $invoices->map(fn ($inv) => $resolver->resolveForInvoice($inv, $postedAccountId));
+            $mpesaAccount = $accounts->first();
+            if (! $gateway || ! $gatewayCurrency || ! $mpesaAccount || (int) $mpesaAccount->gateway_id !== (int) $gateway->id
+                || $accounts->contains(fn ($a) => ! $a || (int) $a->id !== (int) $mpesaAccount->id)) {
+                return response()->json(['success' => false, 'error' => __('These months can\'t be paid together. Pay them one at a time, or contact your landlord.')], 422);
+            }
+        }
+
+        $bundle = $bundles->open($invoices, $gateway, $gatewayCurrency, $mpesaAccount, (int) (auth()->id() ?? $tenant->user_id));
+
+        $payment = new Payment($gateway->slug, [
+            'id'           => $bundle->id,
+            'owner_id'     => $first->owner_user_id,
+            'gateway'      => $gateway->slug,
+            'callback_url' => route('payment.bundle.verify', $bundle->id),
+            'currency'     => $gatewayCurrency->currency,
+            'type'         => 'RentBundle',
+        ]);
+        $responseData = $payment->makePayment([
+            'amount'       => (float) $bundle->total,
+            'mpesaNumber'  => $mpesaNumber,
+            'phone'        => $mpesaNumber,
+            'mpesaAccount' => $mpesaAccount,
+        ]);
+
+        if (! $responseData['success']) {
+            $bundles->cancel($bundle, null);
+
+            return response()->json(['success' => false, 'error' => $responseData['message']]);
+        }
+        $bundles->recordPush($bundle, $responseData['payment_id']);
+
+        $url = $responseData['redirect_url']
+             . '&checkout_id=' . $responseData['checkout_request_id']
+             . ($paymentToken ? '&payment_token=' . urlencode($paymentToken) : '');
+
+        return response()->json([
+            'success'        => true,
+            'redirect_url'   => $url,
+            'transaction_id' => $responseData['checkout_request_id'],
+            'months'         => $bundle->invoice_count,
+            'total'          => (float) $bundle->total,
+        ]);
+    }
+
+    /** Where the browser lands after the bundle's STK. Reports the outcome; never settles anything. */
+    public function bundleVerify(Request $request, int $bundle)
+    {
+        $paymentToken = $request->get('payment_token');
+        $redirect = $paymentToken
+            ? route('instant.invoice.pay', ['token' => $paymentToken])
+            : (auth()->check() ? route('tenant.invoice.index') : route('login'));
+
+        $record = \App\Models\PaymentBundle::find($bundle);
+        if (! $record) {
+            return redirect($redirect)->with('error', __('Invalid payment reference.'));
+        }
+
+        return match ((int) $record->status) {
+            \App\Models\PaymentBundle::STATUS_PAID => redirect($redirect)->with('success', trans_choice(
+                '{1} Paid: 1 invoice, KES :total. Your receipt is ready.|[2,*] Paid: :count invoices in one go, KES :total. Each one has its own receipt.',
+                (int) $record->invoice_count, ['count' => $record->invoice_count, 'total' => number_format((float) $record->total)])),
+            \App\Models\PaymentBundle::STATUS_REVIEW => redirect($redirect)->with('info', __('We received your payment and are confirming it. You\'ll get your receipts shortly.')),
+            \App\Models\PaymentBundle::STATUS_CANCELLED => redirect($redirect)->with('error', __('The M-Pesa payment didn\'t go through, so nothing was paid. You can try again.')),
+            default => filter_var($request->get('stk_success', true), FILTER_VALIDATE_BOOLEAN) === false && filter_var($request->get('callback', false), FILTER_VALIDATE_BOOLEAN)
+                ? redirect($redirect)->with('error', __('The M-Pesa payment didn\'t go through, so nothing was paid. You can try again.'))
+                : redirect($redirect)->with('info', __('Your payment is being confirmed. Please refresh in a moment.')),
+        };
     }
 
     public function verifyRedirect($type = 'error')
