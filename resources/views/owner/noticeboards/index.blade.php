@@ -513,31 +513,6 @@
             border-top: 0.5px solid var(--gray-200);
             background: var(--gray-50);
         }
-        .dataTables_wrapper .dataTables_paginate .paginate_button {
-            min-width: 32px;
-            height: 32px;
-            border-radius: 7px;
-            font-size: 12px;
-            padding: 4px 8px !important;
-            border: 0.5px solid var(--gray-200) !important;
-            color: var(--gray-700) !important;
-            margin: 0 2px;
-        }
-        .dataTables_wrapper .dataTables_paginate .paginate_button.current,
-        .dataTables_wrapper .dataTables_paginate .paginate_button.current:hover {
-            background: var(--blue) !important;
-            color: var(--white) !important;
-            border-color: var(--blue) !important;
-        }
-        .dataTables_wrapper .dataTables_paginate .paginate_button:hover:not(.current):not(.disabled) {
-            background: var(--blue-light) !important;
-            color: var(--blue) !important;
-            border-color: var(--blue-border) !important;
-        }
-        .dataTables_wrapper .dataTables_paginate .paginate_button.disabled {
-            color: var(--gray-400) !important;
-            background: var(--gray-50) !important;
-        }
 
         /* ── Modal ── */
         .nb-modal-dialog { max-width: 480px; }
