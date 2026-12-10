@@ -50,26 +50,26 @@ class RentBundleService
     {
         $ids = collect($invoiceIds)->map(fn ($id) => (int) $id)->filter()->unique()->values();
         if ($ids->isEmpty()) {
-            return __('Pick at least one month to pay.');
+            return __('Pick at least one invoice to pay.');
         }
 
         $payable = $this->payable($tenant)->keyBy('id');
         if ($ids->contains(fn ($id) => ! $payable->has($id))) {
             // Someone else's invoice, a paid one, a credit, or a move-in that's gone: refuse it all.
-            return __('One of those months can no longer be paid here. Refresh the page and try again.');
+            return __('One of those invoices can no longer be paid here. Refresh the page and try again.');
         }
         $invoices = $ids->map(fn ($id) => $payable[$id])->sortBy(fn ($i) => [$i->due_date, $i->id])->values();
 
         $total = (float) $invoices->sum('amount');
         $cap   = (float) config('mpesa.stk_max_amount', 250000);
         if ($total > $cap) {
-            return __('That comes to KES :total, above the M-Pesa limit of KES :cap for one payment. Pay fewer months now and the rest after.', [
+            return __('That comes to KES :total, above the M-Pesa limit of KES :cap for one payment. Pay fewer invoices now and the rest after.', [
                 'total' => number_format($total), 'cap' => number_format($cap),
             ]);
         }
 
         if ($invoices->contains(fn ($inv) => $this->hasRecentPendingPayment($inv))) {
-            return __('One of those months has a payment in progress. Check your phone, or try again in a few minutes.');
+            return __('One of those invoices has a payment in progress. Check your phone, or try again in a few minutes.');
         }
 
         return $invoices;

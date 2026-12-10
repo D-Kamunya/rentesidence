@@ -237,7 +237,7 @@ class MpesaController extends Controller
                         $months = $result['settled']->map(fn ($o) => optional(Invoice::find($o->invoice_id))->month)->filter()->implode(', ');
                         addNotification(
                             __('Rent payment successful'),
-                            trans_choice('{1} 1 month paid: :months|[2,*] :count months paid in one go: :months', $result['settled']->count(), ['count' => $result['settled']->count(), 'months' => $months]),
+                            trans_choice('{1} 1 invoice paid: :months|[2,*] :count invoices paid in one go: :months', $result['settled']->count(), ['count' => $result['settled']->count(), 'months' => $months]),
                             route('tenant.invoice.index'),
                             null,
                             $bundle->user_id,

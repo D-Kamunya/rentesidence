@@ -282,6 +282,11 @@
                         {{-- The tenant's other unpaid months (same tenant only), right above the pay button.
                              While unpaid: "you also owe", so nobody pays one month thinking it was another.
                              After paying: "still unpaid". The oldest three, then a count. --}}
+                        @php
+                            $bundleRows = ($invoice->status != 1 && (float) $invoice->amount > 0 && isset($otherUnpaid) && $otherUnpaid->isNotEmpty())
+                                ? collect([$invoice])->merge($otherUnpaid)->sortBy(fn ($i) => [$i->due_date, $i->id])->values()
+                                : collect();
+                        @endphp
                         @if (isset($otherUnpaid) && $otherUnpaid->isNotEmpty())
                             <div class="cs-also-owe mb-4 cs-print-hide">
                                 <p class="cs-also-owe__title">
@@ -354,6 +359,16 @@
                                 </div>
                             @endif
 
+                            {{-- One-PIN bundle (2026-12-10): this invoice + the tenant's other unpaid ones, all ticked. --}}
+                            @if ($bundleRows->count() > 1)
+                                <div class="mb-3">
+                                    @include('tenant.invoices.partials.pay-bundle', ['rows' => $bundleRows,
+                                        'url' => route('instant.payment.bundle', $invoice->payment_token),
+                                        'phoneInput' => '#mpesa_number', 'accountInput' => ($mpesaAccounts ?? collect())->count() > 1 ? '#mpesa_account_id' : null,
+                                        'button' => 'instantBundleBtn', 'folded' => true])
+                                </div>
+                            @endif
+
                             <div class="d-grid mt-4">
                                 @if ($invoice->status == 1)
                                     {{-- Paid: one-tap PDF download (easiest for everyone, works for a guest who paid
@@ -377,6 +392,12 @@
                                             class="btn btn-mpesa btn-lg shadow-sm fw-bold py-3">
                                         {{ \App\Services\PayCard\PayCardService::payLabel($invoice) }}
                                     </button>
+                                    @if ($bundleRows->count() > 1)
+                                        <button type="button" id="instantBundleBtn" class="btn btn-cs-ghost btn-lg mt-2 shadow-sm fw-bold py-3"
+                                                data-label="{{ __('Pay :count invoices together · KES :total') }}"
+                                                data-label-one="{{ __('Pay 1 invoice · KES :total') }}"
+                                                data-unit-one="{{ __('1 invoice') }}" data-unit="{{ __(':count invoices') }}"></button>
+                                    @endif
                                 @endif
                             </div>
                             @if (!empty($remembered))
@@ -406,4 +427,5 @@
 
 @push('script')
     <script src="{{ asset('assets/js/custom/tenant-instant-invoice-pay.js') }}?v={{ @filemtime(public_path('assets/js/custom/tenant-instant-invoice-pay.js')) }}"></script>
+    <script src="{{ asset('assets/js/custom/pay-bundle.js') }}?v={{ @filemtime(public_path('assets/js/custom/pay-bundle.js')) }}"></script>
 @endpush

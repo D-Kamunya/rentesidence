@@ -255,6 +255,55 @@
 
                     </div>
 
+                    {{-- One-PIN bundle (2026-12-10): every unpaid invoice, ticked, paid with ONE M-Pesa prompt.
+                         After "Pay ahead" prepares months, they land here already ticked. --}}
+                    @if (isset($bundleRows) && $bundleRows->count() > 1)
+                        <style>
+                            .pb-card { border: 1px solid #DCE8F6; border-radius: 16px; background: #fff; padding: 18px 20px; margin-bottom: 1.5rem; scroll-margin-top: 90px; }
+                            .pb-card--focus { box-shadow: 0 0 0 3px rgba(15,110,86,.25); }
+                            .pb-card__grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+                            .pb-card__pay label { font-size: 13px; font-weight: 600; color: #374151; margin-bottom: 4px; display: block; }
+                            .pb-card__pay input, .pb-card__pay select { width: 100%; border: 1px solid #D1D5DB; border-radius: 10px; padding: 10px 12px; font-size: 15px; }
+                            .pb-card__hint { font-size: 12px; color: #6B7280; margin: 4px 0 12px; }
+                            .pb-card__btn { width: 100%; border: 0; border-radius: 10px; background: #1F8F4E; color: #fff; font-weight: 700; font-size: 15px; padding: 12px 14px; }
+                            .pb-card__btn:hover { background: #18773F; }
+                            .pb-card__btn:disabled { opacity: .55; }
+                            .pb-card__to { font-size: 13px; color: #374151; background: #F4F6F9; border-radius: 10px; padding: 9px 12px; margin-bottom: 12px; }
+                            @media (max-width: 767.98px) { .pb-card__grid { grid-template-columns: 1fr; } .pb-card { padding: 14px; } }
+                        </style>
+                        <div class="pb-card {{ session('bundle_focus') ? 'pb-card--focus' : '' }}" id="payBundle">
+                            <div class="pb-card__grid">
+                                @include('tenant.invoices.partials.pay-bundle', ['rows' => $bundleRows, 'url' => route('tenant.invoice.pay.bundle'),
+                                    'phoneInput' => '#bundle_mpesa_number', 'accountInput' => $bundleAccounts->count() > 1 ? '#bundle_mpesa_account_id' : null,
+                                    'button' => 'portalBundleBtn'])
+                                <div class="pb-card__pay">
+                                    <label for="bundle_mpesa_number">{{ __('M-Pesa number') }}</label>
+                                    <input type="tel" id="bundle_mpesa_number" value="{{ auth()->user()->contact_number }}" placeholder="07XXXXXXXX">
+                                    <p class="pb-card__hint">{{ __('The prompt goes to this phone. Enter your PIN once.') }}</p>
+                                    @if ($bundleAccounts->count() === 1)
+                                        <div class="pb-card__to">{{ __('Paying to') }}: <b>{{ $bundleAccounts->first()->payingToLabel() }}</b></div>
+                                    @elseif ($bundleAccounts->count() > 1)
+                                        <label for="bundle_mpesa_account_id">{{ __('Paying to') }}</label>
+                                        <select id="bundle_mpesa_account_id" class="mb-3">
+                                            <option value="">{{ __('Choose the account') }}</option>
+                                            @foreach ($bundleAccounts as $acc)<option value="{{ $acc->id }}">{{ $acc->payingToLabel() }}</option>@endforeach
+                                        </select>
+                                    @endif
+                                    <button type="button" id="portalBundleBtn" class="pb-card__btn"
+                                            data-label="{{ __('Pay :count invoices together · KES :total') }}"
+                                            data-label-one="{{ __('Pay 1 invoice · KES :total') }}"
+                                            data-unit-one="{{ __('1 invoice') }}" data-unit="{{ __(':count invoices') }}"></button>
+                                </div>
+                            </div>
+                        </div>
+                        @push('script')
+                            <script src="{{ asset('assets/js/custom/pay-bundle.js') }}?v={{ @filemtime(public_path('assets/js/custom/pay-bundle.js')) }}"></script>
+                            @if (session('bundle_focus'))
+                                <script>document.addEventListener('DOMContentLoaded', function () { var c = document.getElementById('payBundle'); if (c) c.scrollIntoView({ behavior: 'smooth', block: 'start' }); });</script>
+                            @endif
+                        @endpush
+                    @endif
+
                     {{-- Table Card --}}
                     <div class="dash-card">
                         <div class="dash-card__head d-flex align-items-center justify-content-between flex-wrap gap-2">

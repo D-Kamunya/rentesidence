@@ -120,7 +120,7 @@ class RentBundleTest extends RentPaymentTestCase
         $error = app(RentBundleService::class)->select($this->tenant(), [$a, $b]);
 
         $this->assertIsString($error);
-        $this->assertStringContainsString('Pay fewer months', $error);
+        $this->assertStringContainsString('Pay fewer invoices', $error);
     }
 
     // ── The callback ────────────────────────────────────────────────────────────────────────────
@@ -261,5 +261,39 @@ class RentBundleTest extends RentPaymentTestCase
 
         $this->postJson('/instant-invoice-pay/tok-oct', ['mpesa_number' => '0712345678'])
             ->assertStatus(409)->assertJson(['success' => false]);
+    }
+
+    public function test_the_tenant_portal_bundles_the_logged_in_tenants_own_invoices(): void
+    {
+        $this->stkAccepted();
+        $oct = $this->unpaid('October', 9000, '2026-10-05');
+        $nov = $this->unpaid('November', 10000, '2026-11-05');
+        $theirs = $this->unpaid('October', 5000, '2026-10-05', 2, 20);
+
+        $this->actingAs(\App\Models\User::find(31))
+            ->postJson('/tenant/invoice/pay-bundle', ['mpesa_number' => '0712345678', 'invoice_ids' => [$oct, $theirs]])
+            ->assertStatus(422);
+        $this->assertSame(0, PaymentBundle::count());
+
+        $this->actingAs(\App\Models\User::find(31))
+            ->postJson('/tenant/invoice/pay-bundle', ['mpesa_number' => '0712345678', 'invoice_ids' => [$oct, $nov]])
+            ->assertOk()->assertJson(['success' => true, 'months' => 2, 'total' => 19000]);
+        $this->assertSame(31, (int) PaymentBundle::first()->user_id);
+    }
+
+    public function test_the_landing_page_only_reports_the_outcome(): void
+    {
+        $oct = $this->unpaid('October', 9000, '2026-10-05');
+        $nov = $this->unpaid('November', 10000, '2026-11-05');
+        $bundle = $this->openPlatformBundle([$oct, $nov]);
+
+        // Still pending: "being confirmed", and nothing is settled by landing here.
+        $this->get('/payment/bundle/' . $bundle->id . '/verify?id=' . $bundle->id . '&gateway=mpesa&payment_token=tok-x&callback=true&stk_success=true')
+            ->assertRedirect('/pay/invoice/tok-x')->assertSessionHas('info');
+        $this->assertSame(INVOICE_STATUS_PENDING, $this->invoiceStatus($oct));
+
+        $this->bundleCallback($bundle, 0, 19000);
+        $this->get('/payment/bundle/' . $bundle->id . '/verify?payment_token=tok-x')
+            ->assertSessionHas('success', fn ($m) => str_contains($m, '2 invoices') && str_contains($m, '19,000'));
     }
 }

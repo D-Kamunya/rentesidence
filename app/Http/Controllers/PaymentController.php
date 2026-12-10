@@ -669,7 +669,7 @@ class PaymentController extends Controller
 
         return match ((int) $record->status) {
             \App\Models\PaymentBundle::STATUS_PAID => redirect($redirect)->with('success', trans_choice(
-                '{1} Paid: 1 month, KES :total. Your receipt is ready.|[2,*] Paid: :count months in one go, KES :total. Each month has its own receipt.',
+                '{1} Paid: 1 invoice, KES :total. Your receipt is ready.|[2,*] Paid: :count invoices in one go, KES :total. Each one has its own receipt.',
                 (int) $record->invoice_count, ['count' => $record->invoice_count, 'total' => number_format((float) $record->total)])),
             \App\Models\PaymentBundle::STATUS_REVIEW => redirect($redirect)->with('info', __('We received your payment and are confirming it. You\'ll get your receipts shortly.')),
             \App\Models\PaymentBundle::STATUS_CANCELLED => redirect($redirect)->with('error', __('The M-Pesa payment didn\'t go through, so nothing was paid. You can try again.')),

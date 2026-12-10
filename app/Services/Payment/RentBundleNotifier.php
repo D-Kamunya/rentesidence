@@ -23,8 +23,8 @@ class RentBundleNotifier
         $count = $settledOrders->count();
         SendPaymentsSuccessEmailJob::dispatch(
             [$email],
-            trans_choice('{1} Rent paid: 1 month|[2,*] Rent paid: :count months', $count, ['count' => $count]),
-            trans_choice('{1} Your payment for 1 month was received.|[2,*] Your one payment covered :count months. Each month\'s receipt is attached.', $count, ['count' => $count]),
+            trans_choice('{1} Payment received: 1 invoice|[2,*] Payment received: :count invoices', $count, ['count' => $count]),
+            trans_choice('{1} Your payment for 1 invoice was received.|[2,*] Your one payment covered :count invoices. A receipt for each is attached.', $count, ['count' => $count]),
             __('Payment received'),
             'mpesa',
             'Paid',
