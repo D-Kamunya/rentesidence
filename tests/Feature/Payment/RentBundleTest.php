@@ -296,4 +296,21 @@ class RentBundleTest extends RentPaymentTestCase
         $this->get('/payment/bundle/' . $bundle->id . '/verify?payment_token=tok-x')
             ->assertSessionHas('success', fn ($m) => str_contains($m, '2 invoices') && str_contains($m, '19,000'));
     }
+
+    public function test_a_malformed_post_to_the_callback_is_ignored_quietly(): void
+    {
+        $this->postJson('/api/payment/confirm?type=RentBundle&id=1', [])->assertOk();
+        $this->postJson('/api/payment/confirm', ['Body' => ['stkCallback' => []]])->assertOk();
+        $this->assertSame(0, $this->walletCredits());
+    }
+
+    public function test_the_bundle_email_says_a_receipt_for_each_invoice_is_attached(): void
+    {
+        $content = ['subject' => 's', 'message' => 'm', 'title' => 't', 'method' => 'mpesa', 'status' => 'Paid', 'amount' => 2, 'invoiceNo' => 'A, B', 'month' => 'Oct, Nov', 'code' => 'X', 'receiptUrl' => '/'];
+        $many = view('mail.rent-payment-success', ['content' => $content + ['invoiceIds' => [1, 2]]])->render();
+        $one  = view('mail.rent-payment-success', ['content' => $content + ['invoiceIds' => [1]]])->render();
+
+        $this->assertStringContainsString('A receipt for each invoice is attached', $many);
+        $this->assertStringContainsString('Your receipt is also attached', $one);
+    }
 }
