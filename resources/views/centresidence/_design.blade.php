@@ -61,7 +61,7 @@
 
     /* Buttons */
     .cs-btn { display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:500;
-        padding:7px 15px; border-radius:7px; border:none; cursor:pointer; text-decoration:none; transition:all .13s; }
+        padding:7px 15px; border-radius:7px; border:0.5px solid transparent; cursor:pointer; text-decoration:none; transition:all .13s; }
     .cs-btn--primary { background:var(--blue); color:#fff; }
     .cs-btn--primary:hover { background:var(--blue-hover); transform:translateY(-1px); color:#fff; }
     .cs-btn--purple { background:var(--purple); color:#fff; }

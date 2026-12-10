@@ -40,9 +40,9 @@
                                                     </div>
                                                     <div class="col-md-6">
                                                         <div class="property-details-right text-end">
-                                                            <button type="button" class="theme-btn" id="add" data-paused-lock
+                                                            <button type="button" class="cs-btn cs-btn--primary" id="add" data-paused-lock
                                                                 title="{{ __('Add Document Config') }}">
-                                                                {{ __('Add Document Config') }}
+                                                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg> {{ __('Add Document Config') }}
                                                             </button>
                                                         </div>
                                                     </div>
@@ -204,10 +204,10 @@
                         <!-- Modal Inner Form Box End -->
                     </div>
 
-                    <div class="modal-footer justify-content-start">
-                        <button type="button" class="theme-btn-back me-3" data-bs-dismiss="modal"
+                    <div class="modal-footer justify-content-end gap-2">
+                        <button type="button" class="cs-btn cs-btn--ghost" data-bs-dismiss="modal"
                             title="{{ __('Back') }}">{{ __('Back') }}</button>
-                        <button type="submit" class="theme-btn me-3"
+                        <button type="submit" class="cs-btn cs-btn--primary"
                             title="{{ __('Submit') }}">{{ __('Submit') }}</button>
                     </div>
                 </form>
@@ -263,10 +263,10 @@
                             </div>
                         </div>
                     </div>
-                    <div class="modal-footer justify-content-start">
-                        <button type="button" class="theme-btn-back me-3" data-bs-dismiss="modal"
+                    <div class="modal-footer justify-content-end gap-2">
+                        <button type="button" class="cs-btn cs-btn--ghost" data-bs-dismiss="modal"
                             title="{{ __('Back') }}">{{ __('Back') }}</button>
-                        <button type="submit" class="theme-btn me-3"
+                        <button type="submit" class="cs-btn cs-btn--primary"
                             title="{{ __('Update') }}">{{ __('Update') }}</button>
                     </div>
                 </form>
