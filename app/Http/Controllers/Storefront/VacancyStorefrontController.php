@@ -57,6 +57,9 @@ class VacancyStorefrontController extends Controller
             'about'    => \Illuminate\Support\Str::limit(trim((string) $g->property->description), 220) ?: null,
             'features' => array_slice($page->features($g->property), 0, 6),
             'homes'    => \App\Models\PropertyUnit::where('property_id', $g->property->id)->count(),
+            // Facts from the AVAILABLE units only (same rule as the property page).
+            'beds'     => $this->bedRange($g->units),
+            'rentFrom' => $this->rentFrom($g->units),
             // Only when there's no shared card: this property's own choice.
             'contact'  => $shared ? null : $page->contact($g->property),
             'url'      => route('storefront.property', $g->property->id),
@@ -218,13 +221,7 @@ class VacancyStorefrontController extends Controller
         $thumb = trim($property->thumbnail_image ?? '');
         $detail = $property->propertyDetail;
 
-        $beds = $units->pluck('bedroom')->map(fn ($b) => (int) $b)->filter(fn ($b) => $b > 0);
-        $bedRange = null;
-        if ($beds->isNotEmpty()) {
-            $bedRange = $beds->min() === $beds->max()
-                ? __(':count-bed', ['count' => $beds->min()])
-                : __(':min–:max bed', ['min' => $beds->min(), 'max' => $beds->max()]);
-        }
+        $bedRange = $this->bedRange($units);
 
         $address = trim((string) optional($detail)->address);
         $directions = null;
@@ -265,9 +262,28 @@ class VacancyStorefrontController extends Controller
      *
      * @return list<array{value:string, label:string}>
      */
+    /** "2-bed" or "1–3 bed" across the given (available) units; null when none has a bedroom count. */
+    private function bedRange($units): ?string
+    {
+        $beds = $units->pluck('bedroom')->map(fn ($b) => (int) $b)->filter(fn ($b) => $b > 0);
+        if ($beds->isEmpty()) {
+            return null;
+        }
+
+        return $beds->min() === $beds->max()
+            ? __(':count-bed', ['count' => $beds->min()])
+            : __(':min–:max bed', ['min' => $beds->min(), 'max' => $beds->max()]);
+    }
+
+    /** The lowest monthly rent among the given (available) units; null when none is priced. */
+    private function rentFrom($units): ?float
+    {
+        return $units->pluck('general_rent')->map(fn ($r) => (float) $r)->filter(fn ($r) => $r > 0)->min();
+    }
+
     private function stats($units, ?string $bedRange, int $features, int $nearby): array
     {
-        $rent = $units->pluck('general_rent')->map(fn ($r) => (float) $r)->filter(fn ($r) => $r > 0)->min();
+        $rent = $this->rentFrom($units);
 
         $facts = array_filter([
             $bedRange ? ['value' => $bedRange, 'label' => __('Homes open now')] : null,

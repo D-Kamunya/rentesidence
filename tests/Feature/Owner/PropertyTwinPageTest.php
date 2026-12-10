@@ -298,6 +298,50 @@ class PropertyTwinPageTest extends TestCase
         $this->assertSame(['Riverside'], $thin->pluck('name')->all());
     }
 
+    // ── All-properties page: each property's summary band (2026-12-10) ─────────────────────────
+
+    public function test_the_all_properties_band_gets_its_facts_from_available_homes_only(): void
+    {
+        Schema::table('users', fn ($t) => $t->string('storefront_token')->nullable());
+        DB::table('users')->where('id', 10)->update(['storefront_token' => 'tok-ann']);
+
+        $info = app(VacancyStorefrontController::class)->owner('tok-ann')->getData()['propertyInfo'][1];
+
+        $this->assertSame(3, $info['homes']);                // every home counts toward the total…
+        $this->assertSame('1–2 bed', $info['beds']);          // …but the occupied 5-bed penthouse is never advertised
+        $this->assertEquals(15000, $info['rentFrom']);
+        $this->assertSame(route('storefront.property', 1), $info['url']);
+    }
+
+    private function band(array $info): string
+    {
+        return view('storefront.partials.twin-property-summary', ['name' => 'Riverside', 'info' => $info + [
+            'about' => null, 'features' => [], 'contact' => null, 'homes' => 3, 'beds' => null, 'rentFrom' => null, 'url' => '/p/1',
+        ]])->render();
+    }
+
+    public function test_the_band_shows_the_facts_and_one_clear_way_in(): void
+    {
+        $html = $this->band(['beds' => '1–2 bed', 'rentFrom' => 15000.0, 'about' => 'Quiet court near the river.']);
+
+        $this->assertSame(3, substr_count($html, 'class="sf-propsum__fact"'));
+        $this->assertStringContainsString('1–2 bed', $html);
+        $this->assertStringContainsString('KES 15,000', $html);
+        $this->assertStringContainsString('Quiet court near the river.', $html);
+        $this->assertStringContainsString('href="/p/1"', $html);
+        $this->assertStringNotContainsString('24/7', $html); // no stand-in needed with three real facts
+    }
+
+    public function test_a_thin_property_still_gets_a_full_band_and_never_a_zero_rent(): void
+    {
+        $html = $this->band([]); // owner wrote nothing, no bedrooms, no rent
+
+        $this->assertStringContainsString('Riverside has 3 homes.', $html);
+        $this->assertStringContainsString('Apply online', $html);   // honest stand-in tops the strip up
+        $this->assertSame(2, substr_count($html, 'class="sf-propsum__fact"'));
+        $this->assertStringNotContainsString('KES 0', $html);
+    }
+
     // ── Dashboard card: compact + collapsible, but the count and the weakest page always show ───────
 
     private function renderCard(int $asOwner = 10): string
