@@ -44,7 +44,9 @@
 
 @extends('layouts.app')
 
-@section('title', 'Pay Invoice')
+@push('title')
+    {{ __('Pay invoice') }} -
+@endpush
 
 @section('content')
 <style>
