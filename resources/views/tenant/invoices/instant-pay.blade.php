@@ -153,15 +153,9 @@
                     
                     {{--  Card Header --}}
                     <div class="card-header custom-card-header text-center py-4">
-                        <div class="mb-2">
-                            <i class="fas fa-lock text-white-50 fa-lg"></i>
-                        </div>
-                        <h5 class="mb-1 fw-bold text-uppercase text-white" style="letter-spacing: 1px;">
-                            Secure Checkout
-                        </h5>
-                        <p class="mb-0 small text-white-50">
-                            Centresidence Real Estate Technologies
-                        </p>
+                        @include('partials.checkout-brand', $invoice->status == 1
+                            ? ['title' => __('Payment receipt')]
+                            : ['title' => __('Secure checkout'), 'secure' => true])
                     </div>
 
                     <div class="card-body p-4">

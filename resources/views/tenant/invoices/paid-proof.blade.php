@@ -36,8 +36,7 @@
 <div class="cs-proof-wrap">
     <div class="cs-proof">
         <div class="cs-proof__head">
-            <h1>{{ __('Payment confirmation') }}</h1>
-            <p>Centresidence Real Estate Technologies</p>
+            @include('partials.checkout-brand', ['title' => __('Payment confirmation')])
         </div>
         <div class="cs-proof__body">
             <div class="cs-proof__check">

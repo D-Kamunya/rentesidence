@@ -351,6 +351,10 @@ class PayCardTest extends TestCase
             ->assertOk()
             ->assertSeeInOrder(['<title>', 'Pay invoice -', '</title>'], false)
             ->assertSee('Pay December · KES 12,000')
+            ->assertSee('Secure checkout')                    // branded header: CS icon + company line + tagline
+            ->assertSee('assets/images/cs-icon.png', false)
+            ->assertSee('Centresidence Real Estate Technologies')
+            ->assertSee('Real Estate. Simplified. Connected.')
             ->assertSee('You also owe')
             ->assertSee('October')
             ->assertSee(route('instant.invoice.switch', ['token' => 'inv-102', 'invoice' => 101]), false)
@@ -365,6 +369,8 @@ class PayCardTest extends TestCase
         DB::table('orders')->insert(['invoice_id' => 102, 'payment_status' => INVOICE_STATUS_PAID, 'payment_id' => 'MPX1', 'created_at' => now()]);
         $this->get(route('instant.invoice.pay', 'inv-102'))
             ->assertSee('December is fully paid.')
+            ->assertSee('Payment receipt')                    // a paid link is a receipt, not a checkout
+            ->assertDontSee('Secure checkout')
             ->assertSee('Still unpaid')
             ->assertSee('October');
     }
@@ -438,6 +444,7 @@ class PayCardTest extends TestCase
         $this->get(route('instant.invoice.pay', 'inv-103'))
             ->assertOk()
             ->assertSee('Payment confirmation')
+            ->assertSee('Real Estate. Simplified. Connected.')
             ->assertSeeInOrder(['<title>', 'Payment confirmed -', '</title>'], false) // the tab says what this is
             ->assertSee('Riverside Court')
             ->assertSee('#INV103')
