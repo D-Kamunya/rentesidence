@@ -313,6 +313,56 @@ class PropertyTwinPageTest extends TestCase
         $this->assertSame(route('storefront.property', 1), $info['url']);
     }
 
+    public function test_public_unit_labels_never_print_zero_or_na(): void
+    {
+        $f = \App\Support\UnitFeatures::class;
+        $this->assertSame('Bedsitter', $f::bedLabel(0));      // the unit form: "0 = bedsitter / studio"
+        $this->assertSame('2 bed', $f::bedLabel(2));
+        $this->assertNull($f::bedLabel(null));
+        $this->assertNull($f::bathLabel(0));
+        $this->assertNull($f::bathLabel(null));
+        $this->assertSame('1 bath', $f::bathLabel(1));
+        $this->assertFalse($f::hasRent(0));
+        $this->assertFalse($f::hasRent(null));
+        $this->assertTrue($f::hasRent(15000));
+    }
+
+    public function test_bedsitters_count_in_the_bedroom_range_and_an_unset_count_does_not(): void
+    {
+        Schema::table('users', fn ($t) => $t->string('storefront_token')->nullable());
+        DB::table('users')->where('id', 10)->update(['storefront_token' => 'tok-ann']);
+        $beds = fn () => app(VacancyStorefrontController::class)->owner('tok-ann')->getData()['propertyInfo'][1]['beds'];
+
+        DB::table('property_units')->where('id', 1)->update(['bedroom' => 0]);
+        $this->assertSame('Bedsitter–2 bed', $beds());
+
+        DB::table('property_units')->where('id', 2)->update(['bedroom' => 0]);
+        $this->assertSame('Bedsitter', $beds());
+
+        DB::table('property_units')->whereIn('id', [1, 2])->update(['bedroom' => null]);
+        $this->assertNull($beds());                          // unknown is never shown as a bedsitter
+    }
+
+    public function test_the_public_unit_cards_say_rent_on_request_and_bedsitter_instead_of_zeros(): void
+    {
+        Schema::table('users', fn ($t) => $t->string('storefront_token')->nullable());
+        DB::table('users')->where('id', 10)->update(['storefront_token' => 'tok-ann']);
+        DB::table('property_units')->where('id', 1)->update(['bedroom' => 0, 'general_rent' => 0]);
+        // Bare public layout (the real one needs the whole site's settings tables) + the locale lookup.
+        Schema::create('languages', function ($t) { $t->id(); $t->string('name'); $t->string('code'); $t->string('default')->nullable(); $t->softDeletes(); $t->timestamps(); });
+        DB::table('languages')->insert(['name' => 'English', 'code' => 'en', 'default' => (string) ACTIVE]);
+        \Illuminate\Support\Facades\View::getFinder()->prependLocation(base_path('tests/Feature/Tenant/pay-card-views'));
+
+        $html = $this->get(route('storefront.owner', 'tok-ann'))->assertOk()->getContent();
+
+        $this->assertStringContainsString('Rent on request', $html);
+        $this->assertStringContainsString('Bedsitter', $html);
+        $this->assertStringContainsString('KES 22,000', $html);   // the priced unit still shows its rent
+        $this->assertDoesNotMatchRegularExpression('/KES 0\b/', $html);
+        $this->assertDoesNotMatchRegularExpression('/>\s*0 (bed|bath)\b/', $html);
+        $this->assertStringNotContainsString('N/A', $html);
+    }
+
     private function band(array $info): string
     {
         return view('storefront.partials.twin-property-summary', ['name' => 'Riverside', 'info' => $info + [

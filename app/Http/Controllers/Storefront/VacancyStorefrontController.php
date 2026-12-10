@@ -265,14 +265,22 @@ class VacancyStorefrontController extends Controller
     /** "2-bed" or "1–3 bed" across the given (available) units; null when none has a bedroom count. */
     private function bedRange($units): ?string
     {
-        $beds = $units->pluck('bedroom')->map(fn ($b) => (int) $b)->filter(fn ($b) => $b > 0);
+        // 0 = bedsitter (the unit form's own meaning); a missing value is skipped, never read as 0.
+        $beds = $units->pluck('bedroom')->reject(fn ($b) => $b === null || $b === '')->map(fn ($b) => (int) $b);
         if ($beds->isEmpty()) {
             return null;
         }
+        [$min, $max] = [$beds->min(), $beds->max()];
+        if ($max === 0) {
+            return __('Bedsitter');
+        }
+        if ($min === $max) {
+            return __(':count-bed', ['count' => $min]);
+        }
 
-        return $beds->min() === $beds->max()
-            ? __(':count-bed', ['count' => $beds->min()])
-            : __(':min–:max bed', ['min' => $beds->min(), 'max' => $beds->max()]);
+        return $min === 0
+            ? __('Bedsitter–:max bed', ['max' => $max])
+            : __(':min–:max bed', ['min' => $min, 'max' => $max]);
     }
 
     /** The lowest monthly rent among the given (available) units; null when none is priced. */
