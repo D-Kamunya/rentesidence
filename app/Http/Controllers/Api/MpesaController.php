@@ -164,7 +164,9 @@ class MpesaController extends Controller
                         app(\App\Services\DepositService::class)->recordFromPaidInvoice($invoice);
 
                         // ââ Rent commission âââââââââââââââââââââââââââââââââ
-                        $isRentTransaction = $this->ownerIsTransactionModel($invoice);
+                        // Where the money went is fixed by the order's gateway at checkout — not the
+                        // owner's plan NOW (it can change while the STK is in flight).
+                        $isRentTransaction = $order->isPlatformRoutedRent();
                         if ($isRentTransaction) {
                             try {
                                 $commissionService = new \App\Services\CommissionService();
@@ -834,17 +836,5 @@ class MpesaController extends Controller
             'result_code'   => $resultCode,
             'result_desc'   => $resultDesc,
         ]);
-    }
-    
-    private function ownerIsTransactionModel(Invoice $invoice): bool
-    {
-        $subscription = DB::table('owner_packages')
-            ->where('user_id', $invoice->owner_user_id)
-            ->where('status', 1)
-            ->latest()
-            ->first();
-
-        $pricingModel = $subscription?->pricing_model ?? 'free';
-        return $pricingModel === 'transaction';
     }
 }
