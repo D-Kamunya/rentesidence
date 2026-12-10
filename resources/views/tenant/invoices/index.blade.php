@@ -526,6 +526,8 @@
     .inv-paygrid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
     .inv-paygrid > .inv-paypanel { order: -1; }
     .inv-pick { width: 16px; height: 16px; accent-color: #0F6E56; vertical-align: -3px; margin-right: 6px; cursor: pointer; }
+    /* Phones: keep the tick box clear of the responsive "+" control and easy to hit with a thumb. */
+    table.dataTable.dtr-inline.collapsed > tbody > tr > td:first-child .inv-pick { width: 20px; height: 20px; margin-left: 10px; vertical-align: -5px; }
     .inv-table__row.is-picked { background: #F3FAF6; }
     .inv-paypanel { background: #fff; border: 0.5px solid #e5e7eb; border-radius: 14px; overflow: hidden; box-shadow: 0 10px 26px -22px rgba(20,23,28,.35); scroll-margin-top: 90px; }
     .inv-paypanel--focus { box-shadow: 0 0 0 3px rgba(24,95,165,.28); }
