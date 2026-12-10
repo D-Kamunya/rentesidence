@@ -557,14 +557,19 @@
         .inv-paygrid > .inv-paypanel { order: 0; position: sticky; top: 90px; }
     }
     @media (max-width: 767.98px) {
-        .inv-paybar { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 1030; align-items: center; gap: 12px;
-            background: linear-gradient(140deg, #0E3F73, #185FA5); color: #fff; padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px)); box-shadow: 0 -8px 20px -12px rgba(0,0,0,.35); }
+        /* A floating, rounded bar inset from every edge: phones with rounded or curved screen corners
+           (and the home-indicator area) would otherwise clip the amount and the Pay button. */
+        .inv-paybar { display: flex; position: fixed; z-index: 1030; align-items: center; gap: 12px;
+            left: max(12px, env(safe-area-inset-left, 0px)); right: max(12px, env(safe-area-inset-right, 0px));
+            bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+            border-radius: 18px; padding: 10px 10px 10px 18px;
+            background: linear-gradient(140deg, #0E3F73, #185FA5); color: #fff; box-shadow: 0 10px 28px -8px rgba(8,30,60,.55); }
         .inv-paybar.is-empty { display: none; }
         .inv-paybar__sum { flex: 1; min-width: 0; display: flex; flex-direction: column; }
         .inv-paybar__sum b { font-size: 17px; }
         .inv-paybar__sum span { font-size: 12px; color: #D6E6F7; }
-        .inv-paybar__btn { flex: none; border: 0; border-radius: 10px; background: #1F8F4E; color: #fff; font-weight: 800; padding: 10px 22px; font-size: 15px; }
-        .page-content { padding-bottom: 80px; }
+        .inv-paybar__btn { flex: none; border: 0; border-radius: 12px; background: #1F8F4E; color: #fff; font-weight: 800; padding: 11px 22px; font-size: 15px; }
+        .page-content { padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
     }
 
     /* ── Page header ─────────────────────────────────────────── */
