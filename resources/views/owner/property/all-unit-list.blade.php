@@ -753,14 +753,16 @@
 .ul-unit-avatar { width:72px; height:72px; object-fit:cover; border:2px solid var(--gray-200); }
 
 /* ── Field grid ───────────────────────────────────────────────── */
+/* minmax(0,1fr): equal columns whatever the content (a plain 1fr let the wide deposit split-input
+   squeeze the first column narrow). */
 .ul-field-grid {
-    display:grid; grid-template-columns:repeat(3, 1fr); gap:14px 16px;
+    display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:14px 16px;
     margin-bottom:20px;
 }
-.ul-field-grid--3 { grid-template-columns:repeat(3, 1fr); }
+.ul-field-grid--3 { grid-template-columns:repeat(3, minmax(0, 1fr)); }
 .ul-field--full { grid-column:1 / -1; }
 @media(max-width:640px){
-    .ul-field-grid { grid-template-columns:1fr 1fr; }
+    .ul-field-grid { grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); }
     .ul-field-grid--3 { grid-template-columns:1fr; }
 }
 @media(max-width:420px){
@@ -785,8 +787,9 @@
 /* ── Split input (select + number) ───────────────────────────── */
 .ul-split-input {
     display:flex; border:0.5px solid var(--gray-200); border-radius:7px;
-    overflow:hidden; transition:border-color .15s, box-shadow .15s;
+    overflow:hidden; transition:border-color .15s, box-shadow .15s; min-width:0;
 }
+.ul-split-input > * { min-width:0; }
 .ul-split-input:focus-within { border-color:var(--blue); box-shadow:0 0 0 3px rgba(24,95,165,.1); }
 .ul-split-input__select {
     border:none; border-right:0.5px solid var(--gray-200);

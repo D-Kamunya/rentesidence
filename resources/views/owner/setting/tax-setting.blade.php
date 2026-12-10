@@ -62,7 +62,7 @@
                                                         </div>
                                                     </div>
                                                 </div>
-                                                <button class="theme-btn"
+                                                <button class="cs-btn cs-btn--primary"
                                                     title="{{ __('Update') }}">{{ __('Update') }}</button>
                                             </form>
                                         </div>

@@ -41,7 +41,7 @@
                                                     </div>
                                                     <div class="col-md-6">
                                                         <div class="property-details-right text-end">
-                                                            <button type="button" class="theme-btn" id="add" data-paused-lock
+                                                            <button type="button" class="cs-btn cs-btn--primary" id="add" data-paused-lock
                                                                 title="{{ __('Add Ticket Topic') }}">{{ __('Add Ticket Topic') }}</button>
                                                         </div>
                                                     </div>
@@ -155,10 +155,10 @@
                             </div>
                         </div>
                     </div>
-                    <div class="modal-footer justify-content-start">
-                        <button type="button" class="theme-btn-back me-3" data-bs-dismiss="modal"
+                    <div class="modal-footer justify-content-end gap-2">
+                        <button type="button" class="cs-btn cs-btn--ghost" data-bs-dismiss="modal"
                             title="{{ __('Back') }}">{{ __('Back') }}</button>
-                        <button type="submit" class="theme-btn me-3"
+                        <button type="submit" class="cs-btn cs-btn--primary"
                             title="{{ __('Submit') }}">{{ __('Submit') }}</button>
                     </div>
                 </form>
@@ -198,10 +198,10 @@
                         </div>
                     </div>
 
-                    <div class="modal-footer justify-content-start">
-                        <button type="button" class="theme-btn-back me-3" data-bs-dismiss="modal"
+                    <div class="modal-footer justify-content-end gap-2">
+                        <button type="button" class="cs-btn cs-btn--ghost" data-bs-dismiss="modal"
                             title="{{ __('Back') }}">{{ __('Back') }}</button>
-                        <button type="submit" class="theme-btn me-3"
+                        <button type="submit" class="cs-btn cs-btn--primary"
                             title="{{ __('Update') }}">{{ __('Update') }}</button>
                     </div>
                 </form>

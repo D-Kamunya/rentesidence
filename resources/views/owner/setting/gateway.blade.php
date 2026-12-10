@@ -231,10 +231,10 @@
                             </div>
                         </div>
                     </div>
-                    <div class="modal-footer justify-content-start">
-                        <button type="button" class="theme-btn-back me-3" data-bs-dismiss="modal"
+                    <div class="modal-footer justify-content-end gap-2">
+                        <button type="button" class="cs-btn cs-btn--ghost" data-bs-dismiss="modal"
                             title="{{ __('Back') }}">{{ __('Back') }}</button>
-                        <button type="submit" class="theme-btn me-3 update"
+                        <button type="submit" class="cs-btn cs-btn--primary update"
                             title="{{ __('Submit') }}">{{ __('Update') }}</button>
                     </div>
                 </form>
