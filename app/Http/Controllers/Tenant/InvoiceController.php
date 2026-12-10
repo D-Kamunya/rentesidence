@@ -312,15 +312,21 @@ class InvoiceController extends Controller
         $setting->loadMissing('items');
 
         $count = 0;
+        $prepared = [];
         foreach ($selected as $periodStr) {
-            $recurringService->generateRentInvoiceForPeriod($tenant, $setting, Carbon::parse($periodStr)->startOfMonth());
+            $invoice = $recurringService->generateRentInvoiceForPeriod($tenant, $setting, Carbon::parse($periodStr)->startOfMonth());
+            if ($invoice) {
+                $prepared[] = (int) $invoice->id;
+            }
             $count++;
         }
 
-        // Straight to the one-prompt card, with everything owed already ticked (one-PIN bundle).
+        // Straight to the pay panel with ONLY the months the tenant just picked ticked. Anything else
+        // they owe stays unticked: pay-ahead never adds an amount the tenant didn't choose.
         return redirect()->route('tenant.invoice.index')
-            ->with('success', __(':n rent invoice(s) prepared. Pay them all below with one M-Pesa prompt.', ['n' => $count]))
-            ->with('bundle_focus', true);
+            ->with('success', __(':n rent invoice(s) prepared and ticked below. Pay them with one M-Pesa prompt.', ['n' => $count]))
+            ->with('bundle_focus', true)
+            ->with('bundle_preselect', $prepared);
     }
 
     public function getCurrencyByGateway(Request $request)

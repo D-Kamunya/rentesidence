@@ -210,6 +210,9 @@
                         // One-PIN bundle: the invoices that get a tick box (unpaid, payable, the tenant's own).
                         $payIds  = isset($bundleRows) ? $bundleRows->pluck('id')->map(fn ($id) => (int) $id)->all() : [];
                         $canPick = count($payIds) > 0;
+                        // Arriving from "Pay rent ahead": tick only the months just prepared (never add what the
+                        // tenant didn't pick). Otherwise every unpaid invoice starts ticked.
+                        $preselect = array_map('intval', (array) session('bundle_preselect', []));
                         $paidCount    = $invoices->where('status', INVOICE_STATUS_PAID)->count();
                         $pendingCount = $invoices->where('status', INVOICE_STATUS_PENDING)->count();
                         $overdueCount = $invoices->filter(fn($i) => $i->status != INVOICE_STATUS_PAID && $i->due_date < date('Y-m-d'))->count();
@@ -326,7 +329,7 @@
                                             {{-- SL + pick (unpaid, payable invoices only) --}}
                                             <td class="inv-td" style="color:#9ca3af;font-size:11px;white-space:nowrap;">
                                                 @if (in_array((int) $invoice->id, $payIds, true))
-                                                    <input type="checkbox" class="inv-pick cs-bundle__pick" value="{{ $invoice->id }}" data-amount="{{ (float) $invoice->amount }}" checked
+                                                    <input type="checkbox" class="inv-pick cs-bundle__pick" value="{{ $invoice->id }}" data-amount="{{ (float) $invoice->amount }}" @checked(empty($preselect) || in_array((int) $invoice->id, $preselect, true))
                                                            aria-label="{{ __('Pay :no', ['no' => $invoice->invoice_no]) }}">
                                                 @endif
                                                 {{ $loop->iteration }}
@@ -350,7 +353,8 @@
                                             {{-- Month --}}
                                             <td class="inv-td desktop">
                                                 <span class="inv-secondary-text">
-                                                    {{ $invoice->month }} {{ $invoice->created_at->format('Y') }}
+                                                    {{-- The year of the month BILLED (a paid-ahead Feb 2027 invoice is created in 2026). --}}
+                                                    {{ $invoice->month }} {{ $invoice->billing_period ? \Carbon\Carbon::parse($invoice->billing_period)->format('Y') : $invoice->created_at->format('Y') }}
                                                 </span>
                                             </td>
 
@@ -1033,6 +1037,7 @@
 {{-- Pay Upcoming / Advance Rent --}}
 <style>
     .pur-modal .modal-content { border:none; border-radius:18px; overflow:hidden; box-shadow:0 24px 60px rgba(11,30,58,.28); }
+    .pur-modal .modal-content { padding:0 !important; overflow:hidden; }
     .pur-head { display:flex; align-items:center; gap:12px; padding:18px 20px; color:#fff;
         background:linear-gradient(120deg,#0B1E3A 0%,#10294D 55%,#185FA5 100%); }
     .pur-head__ic { flex:none; width:40px; height:40px; border-radius:12px; display:grid; place-items:center; font-size:20px;
@@ -1146,8 +1151,8 @@
                                         @if ($month['state'] === 'paid')
                                             <span class="pur-badge pur-badge--paid">{{ __('Paid') }}</span>
                                         @elseif ($month['state'] === 'invoiced')
-                                            {{-- Already invoiced and unpaid: it's paid in the SAME one prompt as the months picked here. --}}
-                                            <span class="pur-badge pur-badge--ready" title="{{ __('Already invoiced. Included when you pay.') }}">{{ __('Due') }}</span>
+                                            {{-- Already invoiced and unpaid: shown for the full picture; paying it is the tenant's separate choice. --}}
+                                            <span class="pur-badge pur-badge--ready" title="{{ __('Already invoiced. Pay it from your invoice list if you want to.') }}">{{ __('Due') }}</span>
                                         @endif
                                     </span>
                                 </label>
@@ -1155,7 +1160,7 @@
                         </div>
                         <div class="pur-how">
                             <i class="ri-information-line"></i>
-                            <span>{{ __('We prepare one invoice for each month you pick. Then you pay them, together with anything already due, in one M-Pesa prompt. Nothing is charged until you confirm on your phone.') }}</span>
+                            <span>{{ __('We prepare one invoice for each month you pick, then you pay exactly those in one M-Pesa prompt. Nothing is charged until you confirm on your phone.') }}</span>
                         </div>
                     @endif
                 </div>
@@ -1171,7 +1176,7 @@
                                     data-many="{{ __(':n months selected') }}"
                                     data-none="{{ __('No months selected') }}">{{ currencyPrice(0) }}</strong>
                             @if ($purDue > 0)
-                                <span class="pur-sum__due">{{ __('+ :amount already due, in the same prompt', ['amount' => currencyPrice($purDue)]) }}</span>
+                                <span class="pur-sum__due">{{ __('You also have :amount due. It isn\'t added here.', ['amount' => currencyPrice($purDue)]) }}</span>
                             @endif
                         </div>
                     @endif
