@@ -27,6 +27,24 @@ class Order extends Model
         return $this->belongsTo(Gateway::class, 'gateway_id');
     }
 
+    /**
+     * Where this rent payment's money ACTUALLY went, fixed by the gateway the order was placed on:
+     * the platform's rent gateway (transaction mode) or the invoice owner's own gateway.
+     *
+     * Settlement must decide from this, never from a request flag (client-controlled: a forged
+     * is_rent_transaction=1 on an owner-till payment credited the owner's wallet with money the
+     * platform never received) nor from the owner's CURRENT plan (it can change while an STK is in
+     * flight). Money-routing sweep, 2026-12-10.
+     */
+    public function isPlatformRoutedRent(): bool
+    {
+        $gateway = Gateway::withTrashed()->find($this->gateway_id);
+        $invoice = Invoice::withTrashed()->find($this->invoice_id);
+
+        return $gateway !== null && $invoice !== null
+            && (int) $gateway->owner_user_id !== (int) $invoice->owner_user_id;
+    }
+
     /** The caretaker (maintainer) who confirmed this cash payment, if any — audit attribution. */
     public function confirmedBy()
     {
