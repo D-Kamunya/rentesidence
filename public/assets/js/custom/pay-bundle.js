@@ -1,29 +1,74 @@
 "use strict";
 
-// One-PIN bundle (2026-12-10): the ticked invoices in ONE M-Pesa prompt. Works on any page that
-// renders tenant.invoices.partials.pay-bundle. The server re-checks the invoices and recomputes the
-// total; after the push we wait on Pusher like a single payment, then land on the result page.
+// One-PIN bundle (2026-12-10): the ticked invoices in ONE M-Pesa prompt. The server re-checks the
+// invoices (the tenant's own, unpaid, payable) and recomputes the total; this is only the choice.
+//
+// Two layouts share this script:
+//  - checklist mode (pay link): the [data-cs-bundle] panel holds the .cs-bundle__pick checkboxes;
+//  - table mode (tenant portal): the panel has data-source="#allDataTable" and the checkboxes live
+//    in the invoice table's rows. Ticks are read from EVERY row the table holds (all pages, any
+//    filter), so changing page or tapping "Unpaid" never loses a selection.
 (function () {
     var panel = document.querySelector("[data-cs-bundle]");
     if (!panel) return;
     var btn = document.querySelector(panel.dataset.button);
     if (!btn) return;
+    var source = panel.dataset.source || null;
 
-    var unitOne = btn.dataset.unitOne || "1 invoice";
-    var unitMany = btn.dataset.unit || ":count invoices";
-
-    function picks() { return Array.prototype.slice.call(panel.querySelectorAll(".cs-bundle__pick:checked")); }
+    function allPicks() {
+        // The read-only API for an EXISTING table (calling .DataTable() mid-initialisation would try to
+        // build a second instance).
+        if (source && window.jQuery && jQuery.fn.dataTable && jQuery.fn.dataTable.isDataTable(source)) {
+            return jQuery(new jQuery.fn.dataTable.Api(source).rows().nodes()).find(".cs-bundle__pick").toArray();
+        }
+        var root = source ? document.querySelector(source) : panel;
+        return root ? Array.prototype.slice.call(root.querySelectorAll(".cs-bundle__pick")) : [];
+    }
+    function picks() { return allPicks().filter(function (el) { return el.checked; }); }
     function money(n) { return Number(n).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 }); }
-    function total() { return picks().reduce(function (s, el) { return s + (parseFloat(el.dataset.amount) || 0); }, 0); }
+    function total(list) { return (list || picks()).reduce(function (s, el) { return s + (parseFloat(el.dataset.amount) || 0); }, 0); }
+    function fill(sel, text) { document.querySelectorAll(sel).forEach(function (el) { el.textContent = text; }); }
 
     function refresh() {
-        var n = picks().length, t = total();
-        panel.querySelector("[data-cs-bundle-count]").textContent = (n === 1 ? unitOne : unitMany).replace(":count", n);
-        panel.querySelector("[data-cs-bundle-total]").textContent = "KES " + money(t);
-        btn.textContent = (n === 1 ? btn.dataset.labelOne : btn.dataset.label).replace(":count", n).replace(":total", money(t));
+        var chosen = picks(), n = chosen.length, t = total(chosen), every = allPicks();
+        var unit = (n === 1 ? (btn.dataset.unitOne || "1 invoice") : (btn.dataset.unit || ":count invoices")).replace(":count", n);
+        var label = (n === 1 ? btn.dataset.labelOne : btn.dataset.label).replace(":count", n).replace(":total", money(t));
+        fill("[data-cs-bundle-count]", unit);
+        fill("[data-cs-bundle-total]", "KES " + money(t));
+        document.querySelectorAll("[data-cs-bundle-label]").forEach(function (el) { el.textContent = n ? label : (btn.dataset.none || "Tick invoices to pay"); });
+        btn.textContent = n ? label : (btn.dataset.none || "Tick invoices to pay");
         btn.disabled = n === 0;
+        document.querySelectorAll("[data-cs-bundle-proxy]").forEach(function (el) { el.disabled = n === 0; });
+        document.querySelectorAll("[data-cs-bundle-bar]").forEach(function (el) { el.classList.toggle("is-empty", n === 0); });
+        var all = document.querySelector("[data-cs-bundle-all]");
+        if (all) {
+            all.checked = n > 0 && n === every.length;
+            all.indeterminate = n > 0 && n < every.length;
+        }
+        every.forEach(function (el) {
+            var row = el.closest("tr");
+            if (row) row.classList.toggle("is-picked", el.checked);
+        });
     }
-    panel.addEventListener("change", function (e) { if (e.target.classList.contains("cs-bundle__pick")) refresh(); });
+    function setAll(on) { allPicks().forEach(function (el) { el.checked = on; }); refresh(); }
+
+    document.addEventListener("change", function (e) {
+        if (e.target.classList && e.target.classList.contains("cs-bundle__pick")) refresh();
+        if (e.target.hasAttribute && e.target.hasAttribute("data-cs-bundle-all")) setAll(e.target.checked);
+    });
+    document.querySelectorAll("[data-cs-bundle-select-all]").forEach(function (el) {
+        el.addEventListener("click", function (e) {
+            e.preventDefault();
+            setAll(true);
+            panel.scrollIntoView({ behavior: "smooth", block: "center" });
+        });
+    });
+    // The phone bar's button just presses the panel's own button.
+    document.querySelectorAll("[data-cs-bundle-proxy]").forEach(function (el) {
+        el.addEventListener("click", function () { btn.click(); });
+    });
+    // The table may finish building after this script; recount once it has.
+    if (source && window.jQuery) jQuery(source).on("init.dt draw.dt", function () { setTimeout(refresh, 0); });
     refresh();
 
     function error(msg) { if (window.toastr) toastr.error(msg); else alert(msg); }
@@ -41,7 +86,7 @@
     btn.addEventListener("click", function () {
         var phone = document.querySelector(panel.dataset.phone);
         var account = panel.dataset.account ? document.querySelector(panel.dataset.account) : null;
-        if (!phone || !phone.value.trim()) { error("Please enter the M-Pesa number to send the prompt to."); return; }
+        if (!phone || !phone.value.trim()) { error("Please enter the M-Pesa number to send the prompt to."); if (phone) phone.focus(); return; }
         if (account && !account.value) { error("Please choose the account you're paying to."); return; }
         var chosen = picks();
         if (!chosen.length) { error("Tick at least one invoice to pay."); return; }

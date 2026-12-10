@@ -122,13 +122,13 @@ class InvoiceController extends Controller
             ? app(\App\Services\InvoiceRecurringService::class)->upcomingRentMonths(auth()->user()->tenant)
             : [];
 
-        // One-PIN bundle (2026-12-10): with 2+ payable invoices, offer them all (ticked) in ONE M-Pesa
-        // prompt. Not for an ownerless tenant (nobody to pay). The server re-checks on submit.
+        // One-PIN bundle (2026-12-10): every payable invoice gets a tick box in the table (all ticked),
+        // paid in ONE M-Pesa prompt. Not for an ownerless tenant (nobody to pay). Re-checked on submit.
         $tenantModel = auth()->user()->tenant;
         $data['bundleRows'] = (! auth()->user()->isOwnerlessTenant() && $tenantModel && (int) $tenantModel->status === TENANT_STATUS_ACTIVE)
             ? app(\App\Services\Payment\RentBundleService::class)->payable($tenantModel)->load('invoiceItems.invoiceType')
             : collect();
-        $data['bundleAccounts'] = $data['bundleRows']->count() > 1
+        $data['bundleAccounts'] = $data['bundleRows']->isNotEmpty()
             && app(\App\Centresidence\Services\PaymentModeService::class)->currentMode((int) $tenantModel->owner_user_id) !== 'transaction'
             ? app(\App\Services\MpesaAccountResolver::class)->forInvoice($data['bundleRows']->first())
             : collect();
