@@ -67,6 +67,21 @@
     document.querySelectorAll("[data-cs-bundle-proxy]").forEach(function (el) {
         el.addEventListener("click", function () { btn.click(); });
     });
+    // Phones: DataTables' responsive mode makes the WHOLE first cell the "show more" (+) control, and
+    // the tick box sits in that cell, so one tap ticked AND expanded the row. Stop taps on a tick box
+    // before they reach the table's handlers (capture phase); the box still toggles and its change
+    // event still updates the total.
+    if (source) {
+        var table = document.querySelector(source);
+        if (table) {
+            ["click", "mousedown", "mouseup", "touchstart", "touchend"].forEach(function (type) {
+                table.addEventListener(type, function (e) {
+                    if (e.target && e.target.closest && e.target.closest(".inv-pick")) e.stopPropagation();
+                }, true);
+            });
+        }
+    }
+
     // The table may finish building after this script; recount once it has.
     if (source && window.jQuery) jQuery(source).on("init.dt draw.dt", function () { setTimeout(refresh, 0); });
     refresh();
