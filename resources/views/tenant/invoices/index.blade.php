@@ -52,7 +52,7 @@
                                     </button>
                                 @endif
                             @elseif (empty($tenancyEnded) && !empty($canGiveNotice))
-                                <button type="button" class="inv-btn inv-btn--ghost" data-bs-toggle="modal" data-bs-target="#vacateModal">
+                                <button type="button" class="inv-btn inv-btn--notice" data-bs-toggle="modal" data-bs-target="#vacateModal">
                                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
                                     {{ __('Give notice to vacate') }}
                                 </button>
@@ -611,6 +611,8 @@
     /* ── Summary strip ───────────────────────────────────────── */
     .inv-header-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
     .inv-btn--ghost { background:#fff; color:#374151; border:0.5px solid #e5e7eb; }
+    .inv-btn--notice { background:#FFF4E8; color:#9A4A0B; border:0.5px solid #F2C48F; }
+    .inv-btn--notice:hover { background:#FDE7CF; color:#7A3A08; }
     .inv-btn--ghost:hover { background:#f3f4f6; color:#111827 !important; border-color:#d1d5db; }
     .inv-notice-pill { display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:600; padding:8px 14px; border-radius:99px;
         background:#FAEEDA; color:#854F0B; border:0.5px solid #F5D9A8; white-space:nowrap; }
@@ -1048,15 +1050,17 @@
         background:rgba(255,255,255,.1); color:#FFD08A; }
     .pur-head__t { font-size:16px; font-weight:700; margin:0; color:#fff; line-height:1.25; }
     .pur-head__s { font-size:12.5px; color:#C9DAEE; margin:2px 0 0; }
-    .pur-head .btn-close { margin-left:auto; filter:invert(1) grayscale(1) brightness(2); opacity:.8; }
+    .pur-close { margin-left:auto; flex:none; width:36px; height:36px; border-radius:50%; border:1px solid rgba(255,255,255,.28);
+        background:rgba(255,255,255,.12); color:#fff; display:grid; place-items:center; font-size:20px; line-height:1; padding:0; }
+    .pur-close:hover, .pur-close:focus { background:rgba(255,255,255,.22); color:#fff; outline:none; }
     .pur-body { padding:18px 20px 6px; background:#fff; }
     .pur-quick { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:14px; }
     .pur-quick__l { font-size:12px; font-weight:600; color:#6b7280; margin-right:2px; }
     .pur-qbtn { border:1px solid #cfe0f3; background:#EAF3FC; color:#185FA5; font-size:12.5px; font-weight:600; padding:6px 13px;
         border-radius:999px; cursor:pointer; transition:background .13s, color .13s; }
     .pur-qbtn:hover { background:#185FA5; color:#fff; }
-    .pur-qbtn--clear { background:transparent; border-color:transparent; color:#6b7280; font-weight:500; }
-    .pur-qbtn--clear:hover { background:#f3f4f6; color:#111827; }
+    .pur-qbtn--clear { background:#F4F6F9; border-color:#E2E6EC; color:#374151; }
+    .pur-qbtn--clear:hover { background:#E9EDF2; color:#111827; }
     .pur-list { display:flex; flex-direction:column; gap:8px; }
     .pur-row { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:0; padding:12px 14px;
         border:1.5px solid #e5e7eb; border-radius:12px; background:#fff; transition:border-color .13s, background .13s, box-shadow .13s; }
@@ -1113,7 +1117,7 @@
                         <h5 class="pur-head__t" id="payUpcomingLabel">{{ __('Pay rent ahead') }}</h5>
                         <p class="pur-head__s">{{ __('Choose the months you\'d like to cover') }}</p>
                     </div>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    <button type="button" class="pur-close" data-bs-dismiss="modal" aria-label="{{ __('Close') }}"><i class="ri-close-line"></i></button>
                 </div>
                 <div class="modal-body pur-body">
                     @if (empty($upcomingRentMonths))

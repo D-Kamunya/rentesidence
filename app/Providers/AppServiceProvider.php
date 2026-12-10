@@ -21,6 +21,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register()
     {
+        // The active currency, memoised per request / job (see App\Support\CurrentCurrency).
+        $this->app->scoped(\App\Support\CurrentCurrency::class);
+
         // Passport's oauth_* tables already exist on our databases and are managed outside our
         // migration set. Stop Passport auto-loading its 2016 create-migrations so a plain
         // `php artisan migrate` doesn't choke on "table already exists" on every deploy.

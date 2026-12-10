@@ -321,7 +321,7 @@ function getSystemCurrency()
 
 function getCurrencySymbol()
 {
-    $currency = Currency::where('current_currency', 'on')->first();
+    $currency = app(\App\Support\CurrentCurrency::class)->row();
     if ($currency) {
         $symbol = $currency->symbol . ' ';
         return $symbol;
@@ -331,7 +331,7 @@ function getCurrencySymbol()
 
 function getCurrencyPlacement()
 {
-    $currency = Currency::where('current_currency', 'on')->first();
+    $currency = app(\App\Support\CurrentCurrency::class)->row();
     $placement = 'before';
     if ($currency) {
         $placement = $currency->currency_placement;
