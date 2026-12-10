@@ -80,6 +80,12 @@
                 @if ($r['propertyLine'])<div style="color:#4A4F57;font-size:11px;margin-top:2px;">{{ $r['propertyLine'] }}</div>@endif
             </td>
             @endif
+            @if (! $r['tenantName'] && $r['propertyLine'])
+            <td>
+                <div class="lbl">Property</div>
+                <div class="nm">{{ $r['propertyLine'] }}</div>
+            </td>
+            @endif
             @if ($r['landlordName'])
             <td style="text-align:right; padding-right:0;">
                 <div class="lbl">Received by</div>
@@ -123,6 +129,9 @@
             <td class="v" style="color:#0F2A52;font-size:14px;">{{ $r['amount'] }}</td>
         </tr>
     </table>
+    @if (! empty($r['sharedCopy']))
+    <p style="color:#6B7280;font-size:10.5px;margin:12px 0 0;">{{ __('Confirmation copy from a payment link: personal details are left off. The tenant\'s full receipt is in their payment email and account.') }}</p>
+    @endif
 
     <div class="foot">
         This receipt confirms a rent payment on your {{ $r['appName'] }} account. Please keep it for your records.

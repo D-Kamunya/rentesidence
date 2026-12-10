@@ -171,14 +171,22 @@ class InvoiceController extends Controller
         abort_unless((int) $invoice->status === INVOICE_STATUS_PAID, 404);
 
         $order  = $invoice->order;
-        $paidAt = $order?->updated_at ?? $order?->created_at ?? now();
-        $tenantUser   = optional($invoice->tenant)->user;
+        // Never "now": a receipt downloaded later must still show when it was paid (as the proof page does).
+        $paidAt = $order?->updated_at ?? $order?->created_at ?? $invoice->updated_at;
+
+        // Same rule as the proof page (instantRentPayShow): once the link has lapsed or the tenant has
+        // moved out, the link is only a bare confirmation, so its receipt carries no tenant name, unit
+        // or landlord either. The full receipt stays in the payment email and the tenant's account.
+        $live       = $invoice->payment_token_expires_at && \Carbon\Carbon::parse($invoice->payment_token_expires_at)->isFuture();
+        $sharedCopy = ! $live || optional($invoice->tenant)->status == TENANT_STATUS_CLOSE;
+
+        $tenantUser   = $sharedCopy ? null : optional($invoice->tenant)->user;
         $tenantName   = $tenantUser ? trim($tenantUser->first_name . ' ' . $tenantUser->last_name) : null;
-        $landlord     = $invoice->landlord;
+        $landlord     = $sharedCopy ? null : $invoice->landlord;
         $landlordName = $landlord ? ($landlord->print_name ?: trim($landlord->first_name . ' ' . $landlord->last_name)) : null;
         $propertyLine = trim(
             (optional($invoice->property)->name ?? '')
-            . (optional($invoice->propertyUnit)->unit_name ? ' · ' . $invoice->propertyUnit->unit_name : '')
+            . (! $sharedCopy && optional($invoice->propertyUnit)->unit_name ? ' · ' . $invoice->propertyUnit->unit_name : '')
         );
         $code = optional($order)->mpesa_transaction_code;
         $type = $invoice->invoiceItems
@@ -198,6 +206,7 @@ class InvoiceController extends Controller
             'code'         => $code,
             'amount'       => currencyPrice($invoice->amount),
             'paid'         => true,
+            'sharedCopy'   => $sharedCopy,
         ];
 
         $pdf = Pdf::loadView('mail.pdf.rent-receipt', ['r' => $r]);

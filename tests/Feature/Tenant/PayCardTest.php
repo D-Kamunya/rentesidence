@@ -450,6 +450,55 @@ class PayCardTest extends TestCase
             ->assertDontSee('0712');                     // phone
     }
 
+    /** What the receipt PDF is given (a PDF's text is compressed, so read the template data instead). */
+    private function receiptDataFor(string $token): array
+    {
+        if (! Schema::hasTable('currencies')) { // the receipt formats money via currencyPrice()
+            Schema::create('currencies', function ($t) { $t->id(); $t->string('currency_code')->nullable(); $t->string('symbol')->nullable(); $t->string('currency_placement')->nullable(); $t->string('current_currency')->nullable(); $t->softDeletes(); $t->timestamps(); });
+            DB::table('currencies')->insert(['currency_code' => 'KES', 'symbol' => 'KES ', 'currency_placement' => 'before', 'current_currency' => 'on']);
+        }
+        $captured = null;
+        \Barryvdh\DomPDF\Facade\Pdf::shouldReceive('loadView')->once()
+            ->withArgs(function ($view, $data) use (&$captured) { $captured = $data['r']; return $view === 'mail.pdf.rent-receipt'; })
+            ->andReturn(tap(\Mockery::mock(\Barryvdh\DomPDF\PDF::class), fn ($m) => $m->shouldReceive('download')->andReturn(response('pdf'))));
+        $this->get(route('instant.invoice.receipt', $token))->assertOk();
+
+        return $captured;
+    }
+
+    public function test_a_live_paid_link_downloads_the_full_receipt(): void
+    {
+        $r = $this->receiptDataFor('inv-103');
+        $this->assertSame('Tia Wan', $r['tenantName']);
+        $this->assertSame('Lan Lord', $r['landlordName']);
+        $this->assertStringContainsString('A1', $r['propertyLine']);
+        $this->assertFalse($r['sharedCopy']);
+    }
+
+    public function test_a_lapsed_link_downloads_a_receipt_without_personal_details(): void
+    {
+        DB::table('invoices')->where('id', 103)->update(['payment_token_expires_at' => now()->subDay()]);
+        $r = $this->receiptDataFor('inv-103');
+        $this->assertNull($r['tenantName']);
+        $this->assertNull($r['landlordName']);
+        $this->assertSame('Riverside Court', $r['propertyLine']); // property kept, unit dropped
+        $this->assertSame('INV103', $r['receiptNo']);
+        $this->assertTrue($r['sharedCopy']);
+        // No order row: the date paid is the invoice's own, never the download time.
+        $this->assertSame(now()->subDays(3)->toDateString(), \Carbon\Carbon::parse($r['issuedAt'])->toDateString());
+    }
+
+    public function test_after_move_out_a_live_link_also_downloads_the_anonymous_receipt(): void
+    {
+        DB::table('invoices')->insert(['id' => 401, 'owner_user_id' => 10, 'tenant_id' => 4, 'property_id' => 1, 'property_unit_id' => 1, 'status' => INVOICE_STATUS_PAID,
+            'amount' => 9000, 'month' => 'June', 'due_date' => now()->subMonths(6)->toDateString(), 'invoice_no' => 'INV401', 'name' => 'June',
+            'payment_token' => 'inv-401', 'payment_token_expires_at' => now()->addDays(3), 'created_at' => now()->subMonths(6), 'updated_at' => now()->subMonths(6)]);
+        $r = $this->receiptDataFor('inv-401');
+        $this->assertNull($r['tenantName']);
+        $this->assertNull($r['landlordName']);
+        $this->assertTrue($r['sharedCopy']);
+    }
+
     public function test_an_expired_unpaid_link_stays_dead(): void
     {
         DB::table('invoices')->where('id', 102)->update(['payment_token_expires_at' => now()->subDay()]);
