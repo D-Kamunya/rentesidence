@@ -95,9 +95,26 @@
   .tw-brand__pillars li{display:flex;align-items:center;gap:8px;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.08);border-radius:99px;padding:8px 14px;font-size:13px;font-weight:650}
   .tw-brand__pillars svg{width:16px;height:16px;color:#F3B24C}
   .tw-brand__note{margin-top:24px;padding-top:16px;border-top:1px solid rgba(255,255,255,.14);font-size:12.5px;line-height:1.6;color:rgba(255,255,255,.62)}
-  .tw-summary{display:flex;flex-wrap:wrap;gap:18px;align-items:center;justify-content:space-between;padding:20px 22px;margin:0 0 20px}
-  .tw-summary__text{flex:1 1 320px;min-width:0}
-  .tw-summary__text p{margin:0;color:var(--stone-700);font-size:14.5px;line-height:1.6}
+  /* All-properties page: photo banner (top) + this summary (bottom) read as ONE card per property. */
+  .sf .sf-propbanner--joined{margin-bottom:0;border-radius:16px 16px 0 0;box-shadow:none}
+  .sf-propsum{background:var(--card);border:1px solid var(--line);border-top:0;border-radius:0 0 16px 16px;box-shadow:var(--shadow-sm);margin:0 0 20px;overflow:hidden}
+  .sf-propsum__facts{display:grid;grid-template-columns:repeat(var(--n,3),minmax(0,1fr));background:#F6F8FB;border-bottom:1px solid var(--line)}
+  .sf-propsum__fact{padding:13px 22px;min-width:0}
+  .sf-propsum__fact + .sf-propsum__fact{border-left:1px solid var(--line)}
+  .sf-propsum__fact b{display:block;font-family:var(--serif);font-size:19px;line-height:1.25;color:var(--stone-900);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .sf-propsum__fact span{display:block;margin-top:2px;font-size:10.5px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--stone-500)}
+  .sf-propsum__body{display:flex;flex-wrap:wrap;gap:16px 24px;align-items:center;justify-content:space-between;padding:18px 22px 20px}
+  .sf-propsum__text{flex:1 1 320px;min-width:0}
+  .sf-propsum__text p{margin:0;color:var(--stone-700);font-size:14.5px;line-height:1.6;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+  .sf-propsum__text .tw-chips{margin-top:10px}
+  .sf .sf-propsum__cta{flex:none;padding:11px 18px}
+  @media (max-width:575.98px){
+    .sf-propsum__fact{padding:11px 14px}
+    .sf-propsum__fact b{font-size:16px}
+    .sf-propsum__fact span{font-size:9.5px;letter-spacing:.06em}
+    .sf-propsum__body{padding:16px}
+    .sf .sf-propsum__cta{width:100%}
+  }
   .tw-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
   .tw-chip{display:inline-flex;align-items:center;gap:6px;background:var(--cs-blue-tint);color:var(--cs-blue);border-radius:999px;padding:6px 12px;font-size:12.5px;font-weight:650}
   .tw-chip svg{width:14px;height:14px}
