@@ -389,6 +389,11 @@ class PaymentController extends Controller
 
         $paymentData['mpesaNumber'] = $request->mpesa_number;
         $order = $this->placeOrder($invoice, $gateway, $gatewayCurrency);
+        // A pay link is the invoice tenant's: whoever opens it, the payer of record is that tenant.
+        if ($invoice->tenant && (int) $order->user_id !== (int) $invoice->tenant->user_id) {
+            $order->user_id = $invoice->tenant->user_id;
+            $order->save();
+        }
 
         $object = [
             'id'                  => $order->id,
@@ -617,7 +622,10 @@ class PaymentController extends Controller
             }
         }
 
-        $bundle = $bundles->open($invoices, $gateway, $gatewayCurrency, $mpesaAccount, (int) (auth()->id() ?? $tenant->user_id));
+        // The payer of record: the logged-in tenant in the portal; on a pay link ALWAYS the link's tenant
+        // (an owner or admin who opens a tenant's link must not become the payer of the tenant's rent).
+        $payerId = $paymentToken ? (int) $tenant->user_id : (int) (auth()->id() ?? $tenant->user_id);
+        $bundle = $bundles->open($invoices, $gateway, $gatewayCurrency, $mpesaAccount, $payerId);
 
         $payment = new Payment($gateway->slug, [
             'id'           => $bundle->id,
