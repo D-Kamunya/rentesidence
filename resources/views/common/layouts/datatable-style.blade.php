@@ -54,6 +54,11 @@
         display: inline-block; min-width: 34px; text-align: center; line-height: 1.4;
         border-radius: 7px !important; border: 0.5px solid #e5e7eb !important; padding: 5px 11px !important;
         background: #fff !important; color: #374151 !important; font-size: 13px; font-weight: 500; box-shadow: none !important;
+        /* Smooth hover between neighbours: no Bootstrap -1px overlap, no jump to the front on hover, and a
+           quick colour change instead of the theme's slow 0.6s fade (two links fading out of step read
+           as flicker while the cursor crossed from one number to the next). */
+        margin-left: 0 !important; position: static !important; z-index: auto !important;
+        transition: background-color .1s ease, border-color .1s ease, color .1s ease !important;
     }
     .dataTables_wrapper .dataTables_paginate li.paginate_button:not(.disabled):not(.active) > .page-link:hover {
         background: #E6F1FB !important; border-color: #B5D4F4 !important; color: #0C447C !important;
