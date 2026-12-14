@@ -151,42 +151,30 @@ class ProductPaymentController extends Controller
                             ->with('info', __('Your payment is being confirmed. This page will update shortly.'));
                     }
 
-                    DB::beginTransaction();
-                    try {
-                        $order->payment_status = ORDER_PAYMENT_STATUS_PAID;
-                        $order->transaction_id = str_replace('-', '', uuid_create());
-                        $order->save();
+                    // Same exactly-once settler as the callback: whichever arrives first settles,
+                    // the other changes nothing.
+                    app(\App\Services\Payment\ProductOrderSettler::class)->settle($order);
+                }
 
-                        // ── Escrow: hold proceeds on payment; released on delivery ─────
-                        $order->load('orderItems.product');
-                        $this->commissionService->holdOnPayment($order);
-
-                        DB::commit();
-                    } catch (\Exception $e) {
-                        DB::rollBack();
-                        Log::error('Commission processing failed: ' . $e->getMessage(), [
-                            'order_id' => $order_id,
-                            'trace'     => $e->getTraceAsString(),
-                        ]);
-                    }
+                // Report what the order really is, not what the browser said.
+                $status = (int) optional($order?->fresh())->payment_status;
+                if ($order && $status === ORDER_PAYMENT_STATUS_CANCELLED) {
+                    return redirect()->route('tenant.product.index')
+                        ->with('error', __($formattedGateway . ' STK Payment Declined!'));
+                }
+                if (! $order || $status !== ORDER_PAYMENT_STATUS_PAID) {
+                    return redirect()->route('tenant.product.order.receipt', $order_id)
+                        ->with('info', __('Your payment is being confirmed. This page will update shortly.'));
                 }
 
                 return redirect()->route('tenant.product.order.receipt', $order_id)
                     ->with('success', __($formattedGateway . ' Payment Successful.'));
 
             } else {
-                $order = ProductOrder::find($order_id);
-                if ($order && $order->payment_status === ORDER_PAYMENT_STATUS_PENDING) {
-                    DB::beginTransaction();
-                    try {
-                        $order->payment_status = PRODUCT_ORDER_STATUS_CANCELLED;
-                        $order->save();
-                        DB::commit();
-                    } catch (\Exception $e) {
-                        DB::rollBack();
-                    }
-                }
-
+                // The browser's "declined" flag is client-set on a public URL: it must never cancel
+                // the order. Only Safaricom's signed callback does that. (Cancelling here let a
+                // payment that DID go through be ignored by the later callback, which only settles
+                // pending orders: the buyer paid and the order showed cancelled.)
                 return redirect()->route('tenant.product.index')
                     ->with('error', __($formattedGateway . ' STK Payment Declined!'));
             }
