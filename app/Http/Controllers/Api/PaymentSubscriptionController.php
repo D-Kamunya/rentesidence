@@ -155,48 +155,12 @@ class PaymentSubscriptionController extends Controller
 
             if ($payment_data['success']) {
                 if ($payment_data['data']['payment_status'] == 'success') {
-                    $order->payment_status = ORDER_PAYMENT_STATUS_PAID;
-                    $order->transaction_id = str_replace('-', '', uuid_create());
-                    $order->save();
-                    $package = Package::find($order->package_id);
-                    $duration = 0;
-                    if ($order->duration_type == PACKAGE_DURATION_TYPE_MONTHLY) {
-                        $duration = 30;
-                    } elseif ($order->duration_type == PACKAGE_DURATION_TYPE_YEARLY) {
-                        $duration = 365;
-                    }
+                    // Exactly-once settler shared with the M-Pesa callback and the web verify page
+                    // (atomic claim). The plan goes to the order's owner: this public route has no
+                    // session, so auth()->id() was null and the paid plan was attached to nobody.
+                    DB::commit(); // close this method's transaction; the settler opens its own
+                    app(\App\Services\Payment\SubscriptionOrderSettler::class)->settle($order);
 
-                    setUserPackage(auth()->id(), $package, $duration, $order->quantity, $order->id);
-
-                    DB::commit();
-                    if (getOption('send_email_status', 0) == ACTIVE) {
-                        $emails = [$order->user->email];
-                        $subject = __('Payment Successful!');
-                        $title = __('Congratulations!');
-                        $message = __('You have successfully been payment');
-                        $ownerUserId = auth()->id();
-                        $method = $gateway->slug;
-                        $status = 'Paid';
-                        $amount = $order->amount;
-                        $duration = $duration;
-
-                        $mailService = new MailService;
-                        $template = EmailTemplate::where('owner_user_id', $ownerUserId)->where('category', EMAIL_TEMPLATE_SUBSCRIPTION_SUCCESS)->where('status', ACTIVE)->first();
-                        if ($template) {
-                            $customizedFieldsArray = [
-                                '{{amount}}' => $order->amount,
-                                '{{status}}' => $status,
-                                '{{duration}}' => $duration,
-                                '{{gateway}}' => $method,
-                                '{{app_name}}' => getOption('app_name')
-                            ];
-                            $content = getEmailTemplate($template->body, $customizedFieldsArray);
-                            $mailService->sendCustomizeMail($emails, $template->subject, $content);
-                        } else {
-                            $mailService->sendSubscriptionSuccessMail($ownerUserId, $emails, $subject, $message, $title, $method, $status, $amount, $duration);
-                        }
-
-                    }
                     return $this->success([], __('Payment Successful!'));
                 }
             } else {

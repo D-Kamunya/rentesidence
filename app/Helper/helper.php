@@ -1215,55 +1215,11 @@ if (!function_exists('handleSubscriptionPaymentConfirmation')) {
             
             if ($payment_data['success']) {
                 if ($payment_data['data']['payment_status'] == 'success') {
-                    $order->payment_status = ORDER_PAYMENT_STATUS_PAID;
-                    $order->transaction_id = str_replace('-', '', uuid_create());
-                    $order->save();
+                    // Exactly-once settler shared with the M-Pesa callback (atomic claim). The plan goes
+                    // to the order's owner, never to whoever is logged in on this public verify URL.
+                    DB::commit(); // close this helper's transaction; the settler opens its own
+                    app(\App\Services\Payment\SubscriptionOrderSettler::class)->settle($order);
 
-                    $package = Package::find($order->package_id);
-                    $duration = 0;
-                    if ($order->duration_type == PACKAGE_DURATION_TYPE_MONTHLY) {
-                        $duration = 30;
-                    } elseif ($order->duration_type == PACKAGE_DURATION_TYPE_YEARLY) {
-                        $duration = 365;
-                    }
-
-                    setUserPackage(auth()->id(), $package, $duration, $order->quantity, $order->id);
-
-                    DB::commit();
-
-                    // Invite-a-landlord: a paid subscription is the clearest "real customer"
-                    // signal, so confirm any pending tenant referral for this owner. Idempotent
-                    // (rewards once) and fail-safe — a referral hiccup must never break a payment.
-                    try {
-                        app(\App\Services\LandlordReferralService::class)
-                            ->confirmForOwnerUser((int) $order->user_id, 'first_subscription');
-                    } catch (\Throwable $e) {
-                        report($e);
-                    }
-
-                    $invoiceUrl = route('owner.subscription.index');
-                    $title = __("Subscription activated");
-                    $body = __("Your subscription payment was received — your plan is now active.");
-                    $adminUser = User::where('role', USER_ROLE_ADMIN)->first();
-                    addNotification($title, $body, $invoiceUrl, null,$order->user_id,$adminUser->id);
-
-                    if (getOption('send_email_status', 0) == ACTIVE) {
-                        $emails = [$order->user->email];
-                        $subject = __('Subscription Payment Successful!');
-                        $title = __('Congratulations!');
-                        $message = __('You have successfully made the payment');
-                        $ownerUserId =$order->user_id;
-                        $method = $gateway->slug;
-                        $status = 'Paid';
-                        $amount = $order->amount;
-                        $paymentType = "subscription";
-
-                        SendPaymentsSuccessEmailJob::dispatch(
-                            $emails, $subject, $message, $title, $method, 
-                            $status, $amount,$paymentType, $order, $duration
-                        );
-                    }
-                    
                     if ($gateway_slug == 'mpesa') {
                         return redirect()->route('owner.subscription.index')->with('success', __('Mpesa Payment Successful!'));
                     }
@@ -1328,60 +1284,10 @@ if (!function_exists('handleProductPaymentConfirmation')) {
 
             if ($payment_data['success'] && $payment_data['data']['payment_status'] === 'success') {
 
-                // ââ Guard: only update + process if not already paid âââââââââ
-                if ($order->payment_status !== ORDER_PAYMENT_STATUS_PAID) {
-                    $order->payment_status = ORDER_PAYMENT_STATUS_PAID;
-                    $order->transaction_id = str_replace('-', '', uuid_create());
-                    $order->save();
-                }
-
-                // ââ Guard: only process commission if not already recorded âââ
-                $alreadyProcessed = \App\Models\WalletTransaction::where('product_order_id', $order->id)->exists();
-
-                if (!$alreadyProcessed) {
-                    try {
-                        $order->load('orderItems.product');
-                        $commissionService = new \App\Services\CommissionService();
-                        $commissionService->holdOnPayment($order); // escrow: hold until delivered
-                    } catch (\Exception $commissionException) {
-                        \Illuminate\Support\Facades\Log::error('Commission processing failed in handleProductPaymentConfirmation', [
-                            'order_id' => $order->id,
-                            'error'    => $commissionException->getMessage(),
-                            'trace'    => $commissionException->getTraceAsString(),
-                        ]);
-                    }
-                }
-
-                DB::commit();
-
-                // ââ Notifications ââââââââââââââââââââââââââââââââââââââââââââ
-                $invoiceUrl  = route('tenant.order.index');
-                $title       = __('Payment received');
-                $body        = __('Your product order payment was received successfully.');
-                $ownerUserID = $gateway->owner_user_id;
-                addNotification($title, $body, $invoiceUrl, null, $order->user_id, $ownerUserID);
-
-                if (getOption('send_email_status', 0) == ACTIVE) {
-                    $emails       = [$order->user->email];
-                    $subject      = __('Product Payment Successful!');
-                    $title        = __('Congratulations!');
-                    $message      = __('You have successfully made the product order payment');
-                    $tenantUserId = $order->user_id;
-                    $method       = $gateway->slug;
-                    $status       = 'Paid';
-                    $amount       = $order->amount;
-                    $paymentType  = 'ProductOrder';
-
-                    SendPaymentsSuccessEmailJob::dispatch(
-                        $emails, $subject, $message, $title, $method,
-                        $status, $amount, $paymentType, $order
-                    );
-                }
-
-                // Owner/maintainer dispatch alert is handled once by SendSellerDispatchAlertJob
-                // (dispatched from CommissionService::holdOnPayment above) — every payment path +
-                // email + in-app + the caretaker, SMS carved from the owner's credit pool. No inline
-                // owner SMS here (this confirmation can run more than once → would re-send).
+                // Exactly-once settler shared with the M-Pesa callback and the browser fallback
+                // (atomic claim; escrow hold, seller alert and buyer notice inside).
+                DB::commit(); // close this helper's transaction; the settler claims on its own
+                app(\App\Services\Payment\ProductOrderSettler::class)->settle($order);
 
                 if ($gateway_slug === 'mpesa') {
                     return redirect()->route('tenant.product.order.receipt', $order->id)
@@ -2016,6 +1922,13 @@ if (!function_exists('mpesaStkConfirmed')) {
      * result returns false — the authenticated M-Pesa server callback remains the primary
      * settlement path, so a false here only defers (the user refreshes), it never loses a
      * real payment.
+     *
+     * Queries with the PLATFORM credentials (MpesaStkService), because every STK push is sent from
+     * the platform shortcode whatever account receives the money. (Until 2026-12-14 this built a
+     * gateway Payment object that needed a logged-in landlord gateway + a currency, so it threw and
+     * returned false every time: the fallback never confirmed anything.) Safe to answer true for
+     * every caller because each one settles through an exactly-once claim (RentOrderSettler,
+     * ProductOrderSettler, SubscriptionOrderSettler, the credit row lock).
      */
     function mpesaStkConfirmed(?string $checkoutRequestId): bool
     {
@@ -2023,11 +1936,11 @@ if (!function_exists('mpesaStkConfirmed')) {
             return false;
         }
         try {
-            $confirm = (new \App\Services\Payment\Payment('mpesa', ['type' => 'RentPayment']))
-                ->paymentConfirmation($checkoutRequestId);
+            $result = json_decode((string) app(\App\Services\Payment\MpesaStkService::class)->stkquery($checkoutRequestId));
 
-            return ($confirm['success'] ?? false)
-                && (($confirm['data']['payment_status'] ?? null) === 'success');
+            // Only an explicit ResultCode 0 is a payment. "Still processing" comes back without a
+            // ResultCode (an errorCode instead), and every other code is a failure.
+            return isset($result->ResultCode) && (string) $result->ResultCode === '0';
         } catch (\Throwable $e) {
             \Illuminate\Support\Facades\Log::error('mpesaStkConfirmed failed: ' . $e->getMessage());
             return false;

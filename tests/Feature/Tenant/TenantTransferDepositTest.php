@@ -54,6 +54,7 @@ class TenantTransferDepositTest extends TestCase
             $t->unsignedBigInteger('property_id')->nullable();
             $t->unsignedBigInteger('unit_id')->nullable();
             $t->unsignedTinyInteger('status')->nullable();
+            $t->string('pay_token', 48)->nullable(); // Tenant::creating mints one (2026-10-29 migration)
             $t->decimal('general_rent', 14, 2)->nullable();
             $t->decimal('security_deposit', 14, 2)->nullable();
             $t->unsignedTinyInteger('security_deposit_type')->nullable();
