@@ -18,6 +18,10 @@ class Kernel extends ConsoleKernel
         $schedule->command('reminder:invoice')->dailyAt('06:00')
         ->appendOutputTo(storage_path('logs/invoice_reminder_scheduler.log'));
         // Lapsed plan → grace → pause: refresh owners.standing and send each message once (platform-paid SMS).
+        // Lost-callback cure: ask the provider about payments still pending after 5 minutes and settle
+        // them exactly once (PaymentReconciler). Quiet log: only the table when something happened.
+        $schedule->command('payments:reconcile')->everyFiveMinutes()->withoutOverlapping(10)
+            ->appendOutputTo(storage_path('logs/payments_reconcile.log'));
         $schedule->command('owner:standing')->dailyAt('05:50')->withoutOverlapping()
             ->appendOutputTo(storage_path('logs/owner_standing_scheduler.log'));
         $schedule->command('reminder:subscription')->dailyAt('06:00')

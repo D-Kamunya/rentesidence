@@ -118,39 +118,12 @@ class MpesaController extends Controller
                     // order's gateway; deposit, owner credit and Centresidence settlement inside).
                     // A repeated or late callback, or the browser fallback having won, settles nothing.
                     if (app(\App\Services\Payment\RentOrderSettler::class)->settle($order, $paymentId, $mpesaReceipt)) {
-                        $invoice = Invoice::find($order->invoice_id);
-
                         config(['queue.default' => 'sync']);
-                        $success = true;
-                        MpesaTransactionProcessed::dispatch($order, $success);
+                        MpesaTransactionProcessed::dispatch($order, true);
                         config(['queue.default' => $originalQueueConnection]);
 
-                        // In-app bell notification (mirrors the marketplace order flow).
-                        addNotification(
-                            __('Rent payment successful'),
-                            $invoice->invoice_no . ' ' . __('paid successfully'),
-                            route('tenant.invoice.receipt', $invoice->id),
-                            null,
-                            $order->user_id,
-                            $invoice->owner_user_id
-                        );
-
-                        // Rent receipt email â the single tenant-facing payment email
-                        // (mirrors the product order success email). Not paired with the
-                        // generic invoice email, to avoid double-emailing on one payment.
-                        if (getOption('send_email_status', 0) == ACTIVE) {
-                            SendPaymentsSuccessEmailJob::dispatch(
-                                [$order->user->email],
-                                __('Invoice Payment Successful!'),
-                                __('You have successfully made your payment.'),
-                                __('Congratulations!'),
-                                $gateway->slug,
-                                'Paid',
-                                $order->amount,
-                                'RentPayment',
-                                $order
-                            );
-                        }
+                        // Bell + receipt email, shared with the reconciler (one way of telling the tenant).
+                        app(\App\Services\Payment\RentOrderSettler::class)->announce($order);
                     }
                 } elseif ($resultCode == 1032) {
                     DB::beginTransaction();

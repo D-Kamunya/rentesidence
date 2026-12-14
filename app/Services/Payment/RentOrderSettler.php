@@ -83,6 +83,43 @@ class RentOrderSettler
         return true;
     }
 
+    /**
+     * Tell the tenant their rent is paid: bell + the receipt email (the single tenant-facing payment
+     * email). Called once, by whichever path settled the order (callback or reconciler). Never throws.
+     */
+    public function announce(Order $order): void
+    {
+        try {
+            $invoice = Invoice::find($order->invoice_id);
+            if ($invoice) {
+                addNotification(
+                    __('Rent payment successful'),
+                    $invoice->invoice_no . ' ' . __('paid successfully'),
+                    route('tenant.invoice.receipt', $invoice->id),
+                    null,
+                    $order->user_id,
+                    $invoice->owner_user_id
+                );
+            }
+
+            if (getOption('send_email_status', 0) == ACTIVE && $order->user?->email) {
+                \App\Jobs\SendPaymentsSuccessEmailJob::dispatch(
+                    [$order->user->email],
+                    __('Invoice Payment Successful!'),
+                    __('You have successfully made your payment.'),
+                    __('Congratulations!'),
+                    optional(\App\Models\Gateway::find($order->gateway_id))->slug ?? 'mpesa',
+                    'Paid',
+                    $order->amount,
+                    'RentPayment',
+                    $order
+                );
+            }
+        } catch (\Throwable $e) {
+            Log::warning('Rent payment notice failed', ['order_id' => $order->id, 'error' => $e->getMessage()]);
+        }
+    }
+
     /** The owner's wallet credit (rent less 1%) for money that landed in the platform account. */
     private function creditOwner(Order $order): void
     {
