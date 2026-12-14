@@ -74,50 +74,12 @@ class MpesaController extends Controller
                 $this->assertCallbackAuthentic($order->payment_id, $paymentId);
                 $gateway = Gateway::find($order->gateway_id);
                 if ($resultCode == 0) {
-                    if ($order->payment_status == ORDER_PAYMENT_STATUS_PENDING) {
-                        DB::beginTransaction();
-                        $order->payment_id    = $paymentId;
-                        $order->payment_status = ORDER_PAYMENT_STATUS_PAID;
-                        $order->transaction_id = str_replace('-', '', uuid_create());
-                        $order->mpesa_transaction_code = $mpesaReceipt;
-                        $order->save();
-
-                        $package  = Package::find($order->package_id);
-                        $duration = 0;
-                        if ($order->duration_type == PACKAGE_DURATION_TYPE_MONTHLY) {
-                            $duration = 30;
-                        } elseif ($order->duration_type == PACKAGE_DURATION_TYPE_YEARLY) {
-                            $duration = 365;
-                        }
-
-                        setUserPackage($order->user_id, $package, $duration, $order->quantity, $order->id);
-                        DB::commit();
-
+                    // Exactly-once (atomic claim): plan to the order's owner, affiliate commission,
+                    // referral, bell + email all inside. A repeated callback or a won fallback changes nothing.
+                    if (app(\App\Services\Payment\SubscriptionOrderSettler::class)->settle($order, $paymentId, $mpesaReceipt)) {
                         config(['queue.default' => 'sync']);
-                        $success = true;
-                        MpesaTransactionProcessed::dispatch($order, $success);
+                        MpesaTransactionProcessed::dispatch($order, true);
                         config(['queue.default' => $originalQueueConnection]);
-
-                        $invoiceUrl = route('owner.subscription.index');
-                        $title      = __("Subscription activated");
-                        $body       = __("Your subscription payment was received — your plan is now active.");
-                        $adminUser  = User::where('role', USER_ROLE_ADMIN)->first();
-                        addNotification($title, $body, $invoiceUrl, null, $order->user_id, $adminUser->id);
-
-                        if (getOption('send_email_status', 0) == ACTIVE) {
-                            $emails  = [$order->user->email];
-                            $subject = __('Subscription Payment Successful!');
-                            $title   = __('Congratulations!');
-                            $message = __('You have successfully made the payment');
-                            $method  = $gateway->slug;
-                            $status  = 'Paid';
-                            $amount  = $order->amount;
-
-                            SendPaymentsSuccessEmailJob::dispatch(
-                                $emails, $subject, $message, $title, $method,
-                                $status, $amount, $paymentType, $order, $duration
-                            );
-                        }
                     }
                 } elseif ($resultCode == 1032) {
                     DB::beginTransaction();
@@ -265,59 +227,12 @@ class MpesaController extends Controller
                 $gateway     = Gateway::find($order->gateway_id);
                 $ownerNumber = $order->gateway->owner->contact_number;
                 if ($resultCode == 0) {
-                    if ($order->payment_status == ORDER_PAYMENT_STATUS_PENDING) {
-                        DB::beginTransaction();
-                        $order->payment_id    = $paymentId;
-                        $order->payment_status = ORDER_PAYMENT_STATUS_PAID;
-                        $order->transaction_id = str_replace('-', '', uuid_create());
-                        $order->mpesa_transaction_code = $mpesaReceipt;
-                        $order->save();
-                        DB::commit();
-                        
-                        // ââ Product commission âââââââââââââââââââââââââââââââ
-                        try {
-                            $order->load('orderItems.product');
-                            $commissionService = new \App\Services\CommissionService();
-                            $commissionService->holdOnPayment($order); // escrow: hold until delivered
-                        } catch (\Exception $e) {
-                            Log::error('Product commission failed in webhook', [
-                                'order_id' => $order->id,
-                                'error'    => $e->getMessage(),
-                            ]);
-                        }
-                        // ââââââââââââââââââââââââââââââââââââââââââââââââââââ
-
+                    // Exactly-once (atomic claim): escrow hold + seller alert + buyer notice inside.
+                    // A repeated callback or a won fallback changes nothing.
+                    if (app(\App\Services\Payment\ProductOrderSettler::class)->settle($order, $paymentId, $mpesaReceipt)) {
                         config(['queue.default' => 'sync']);
-                        $success = true;
-                        MpesaTransactionProcessed::dispatch($order, $success);
+                        MpesaTransactionProcessed::dispatch($order, true);
                         config(['queue.default' => $originalQueueConnection]);
-
-                        $invoiceUrl  = route('tenant.order.index');
-                        $title       = __("Payment received");
-                        $body        = __("Your product order payment was received successfully.");
-                        $ownerUserID = $gateway->owner_user_id;
-                        addNotification($title, $body, $invoiceUrl, null, $order->user_id, $ownerUserID);
-
-                        if (getOption('send_email_status', 0) == ACTIVE) {
-                            $emails       = [$order->user->email];
-                            $subject      = __('Product Payment Successful!');
-                            $title        = __('Congratulations!');
-                            $message      = __('You have successfully made the product order payment');
-                            $tenantUserId = $order->user_id;
-                            $method       = $gateway->slug;
-                            $status       = 'Paid';
-                            $amount       = $order->amount;
-
-                            SendPaymentsSuccessEmailJob::dispatch(
-                                $emails, $subject, $message, $title, $method,
-                                $status, $amount, $paymentType, $order
-                            );
-                        }
-
-                        // Owner/maintainer dispatch alert is handled once by SendSellerDispatchAlertJob
-                        // (dispatched from CommissionService::holdOnPayment above) — covering every
-                        // payment path + email + in-app + the caretaker, with the SMS carved from the
-                        // owner's credit pool. No inline owner SMS here (would double-send on STK).
                     }
                 } elseif ($resultCode == 1032) {
                     DB::beginTransaction();

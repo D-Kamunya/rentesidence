@@ -29,11 +29,24 @@ class TermsAcceptanceGateTest extends TestCase
         }
     }
 
-    private function pass(User $user): bool
+    /** A request as the web group hands it to the gate: with a session (the gate reads demo_mode). */
+    private function request(User $user, array $session = []): Request
+    {
+        $request = Request::create('/owner');
+        $store = app('session')->driver('array');
+        foreach ($session as $k => $v) {
+            $store->put($k, $v);
+        }
+        $request->setLaravelSession($store);
+        $request->setUserResolver(fn () => $user);
+
+        return $request;
+    }
+
+    private function pass(User $user, array $session = []): bool
     {
         config(['settings.terms_version' => '1.0']);
-        $request = Request::create('/owner');
-        $request->setUserResolver(fn () => $user);
+        $request = $this->request($user, $session);
 
         $response = (new EnsureTermsAccepted())->handle($request, fn () => response('OK'));
 
@@ -74,12 +87,17 @@ class TermsAcceptanceGateTest extends TestCase
     public function the_redirect_target_is_the_accept_screen(): void
     {
         config(['settings.terms_version' => '1.0']);
-        $request = Request::create('/owner');
-        $request->setUserResolver(fn () => $this->owner(null));
+        $request = $this->request($this->owner(null));
 
         $response = (new EnsureTermsAccepted())->handle($request, fn () => response('OK'));
 
         $this->assertSame(302, $response->getStatusCode());
         $this->assertStringContainsString('accept-terms', $response->getTargetUrl());
+    }
+
+    /** @test */
+    public function the_guided_demo_sandbox_is_never_walled_behind_the_terms(): void
+    {
+        $this->assertTrue($this->pass($this->owner(null), ['demo_mode' => true]));
     }
 }
