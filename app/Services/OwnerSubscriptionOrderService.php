@@ -245,20 +245,9 @@ class OwnerSubscriptionOrderService
             if ($request->status == ORDER_PAYMENT_STATUS_PAID) {
                 $order->payment_status = ORDER_PAYMENT_STATUS_PAID;
                 $order->transaction_id = str_replace("-", "", uuid_create(UUID_TYPE_RANDOM));
-                $duration = 0;
-                if ($order->duration_type == PACKAGE_DURATION_TYPE_MONTHLY) {
-                    $duration = 30;
-                } elseif ($order->duration_type == PACKAGE_DURATION_TYPE_YEARLY) {
-                    $duration = 365;
-                }
-                $package = Package::find($order->package_id);
-                setUserPackage(
-                    $order->user_id,
-                    $package,
-                    $duration,
-                    $order->quantity,
-                    $order->id
-                );
+                // Same activation rule as the M-Pesa paths (renewal continues from the current end; a
+                // prorated upgrade keeps the renewal date it was priced against).
+                app(\App\Services\Subscription\PlanChangeService::class)->activate($order);
 
             } elseif ($request->status == ORDER_PAYMENT_STATUS_CANCELLED) {
                 $order->payment_status = ORDER_PAYMENT_STATUS_CANCELLED;

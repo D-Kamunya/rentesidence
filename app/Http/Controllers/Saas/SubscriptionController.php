@@ -156,6 +156,13 @@ class SubscriptionController extends Controller
             }
         }
 
+        // A switch to Free/Transaction the owner scheduled for when the paid period ends.
+        $scheduled = app(\App\Services\Subscription\PlanChangeService::class)->scheduledFor((int) auth()->id());
+        if ($scheduled) {
+            $scheduled->package_name = optional(Package::find($scheduled->package_id))->name ?? __('new');
+        }
+        $data['scheduledChange'] = $scheduled;
+
         if (!is_null($request->id)) {
             // Renew/switch flow. Run the facility lock here so a blocked owner gets a clean
             // message — never the raw JSON error object rendered into a hidden input (which
@@ -166,6 +173,11 @@ class SubscriptionController extends Controller
             } else {
                 $gateways = $this->order($request);
                 $data['gateways'] = is_string($gateways) ? $gateways : null;
+                // A change that waits for renewal (or any other refusal) comes back as a JSON error:
+                // show its message rather than silently opening nothing.
+                if (! is_string($gateways) && $gateways instanceof \Illuminate\Http\JsonResponse) {
+                    $data['renewBlockedMessage'] = $gateways->getData(true)['message'] ?? null;
+                }
             }
         }
         return view('saas.owner.subscriptions.index', $data);
@@ -199,19 +211,24 @@ class SubscriptionController extends Controller
                 return $this->error([], __('This plan can’t be bought here. Choose a plan from the plans page.'));
             }
 
+            // What this change costs now and which dates it covers (PlanChangeService): an upgrade pays
+            // only the difference for the days left; a move to a cheaper plan waits for renewal.
+            $durationType = (int) ($request->duration_type ?? PACKAGE_DURATION_TYPE_MONTHLY);
+            $quote = app(\App\Services\Subscription\PlanChangeService::class)->quote((int) auth()->id(), $targetPlan, $durationType);
+            if (! $quote->isPayableNow()) {
+                return $this->error([], \App\Http\Controllers\PaymentSubscriptionController::atRenewalMessage($quote));
+            }
+
             $gateWayService = new GatewayService;
             $data['gateways'] = $gateWayService->getActiveAll($user->id);
             $data['plan'] = $this->subscriptionService->getById($request->id);
-            $data['durationType'] = $request->duration_type ?? 1;
+            $data['durationType'] = $durationType;
             $data['quantity'] = $request->quantity ?? 1;
             $data['banks'] = Bank::where('owner_user_id', $user->id)->where('status', ACTIVE)->get();
             $data['mpesaAccounts'] = MpesaAccount::where('owner_user_id', $user->id)->where('status', ACTIVE)->get();
-            $data['startDate'] = now();
-            if ($request->duration_type == PACKAGE_DURATION_TYPE_MONTHLY) {
-                $data['endDate'] = Carbon::now()->addMonth();
-            } else {
-                $data['endDate'] = Carbon::now()->addYear();
-            }
+            $data['quote'] = $quote;
+            $data['startDate'] = $quote->startsAt?->format('j M Y');
+            $data['endDate'] = $quote->endsAt?->format('j M Y');
             // Outstanding module-infra bundled into this checkout (shown as a line so
             // the Total Due matches the actual KES charge; server-side placeOrder is
             // the source of truth and only bundles it on a KES transaction).
@@ -256,6 +273,16 @@ class SubscriptionController extends Controller
         }
     }
 
+    /** Keep the current plan: drop a switch the owner scheduled for when the paid period ends. */
+    public function cancelScheduledChange()
+    {
+        $n = app(\App\Services\Subscription\PlanChangeService::class)->cancelScheduled((int) auth()->id(), 'owner');
+
+        return redirect()->route('owner.subscription.index')->with('success', $n
+            ? __('Cancelled. You will stay on your current plan.')
+            : __('There was no scheduled plan change to cancel.'));
+    }
+
     public function confirmFreeView(Request $request)
     {
         $request->validate([
@@ -276,7 +303,15 @@ class SubscriptionController extends Controller
             return $this->error([], $msg);
         }
 
-        return view('saas.owner.subscriptions.partials.confirm-free')->render();
+        // Paid days left on a subscription → the owner chooses: switch now (those days are given up)
+        // or when the paid period ends. Nothing is pre-chosen.
+        $paid = app(\App\Services\Subscription\PlanChangeService::class)->livePaidPlan((int) auth()->id());
+
+        return view('saas.owner.subscriptions.partials.confirm-free', [
+            'paidPlan'     => $paid,
+            'paidEnd'      => $paid ? Carbon::parse($paid->end_date) : null,
+            'paidDaysLeft' => $paid ? (int) ceil(now()->diffInSeconds(Carbon::parse($paid->end_date), false) / 86400) : 0,
+        ])->render();
     }
  
     /**
@@ -291,9 +326,16 @@ class SubscriptionController extends Controller
      */
     public function activateFree(Request $request)
     {
+        $planChanges = app(\App\Services\Subscription\PlanChangeService::class);
+        $paid        = $planChanges->livePaidPlan((int) auth()->id());
+
         $request->validate([
             'package_id' => ['required', 'integer', 'exists:packages,id'],
             'confirmed'  => ['required', 'accepted'],
+            // With paid days left the owner must say WHEN (never assumed).
+            'when'       => $paid ? ['required', 'in:now,renewal'] : ['nullable', 'in:now,renewal'],
+        ], [
+            'when.required' => __('Choose whether to switch now or when your paid period ends.'),
         ]);
  
         $package = Package::findOrFail($request->package_id);
@@ -323,11 +365,24 @@ class SubscriptionController extends Controller
             );
         }
 
+        // Chose to switch when the paid period ends: keep the current plan, schedule the change
+        // (plans:apply-scheduled applies it). Buying a paid plan meanwhile cancels it.
+        if ($paid && $request->input('when') === 'renewal') {
+            $planChanges->scheduleNoFeeSwitch((int) auth()->id(), $package);
+
+            return redirect()->route('owner.subscription.index')->with('success', __('Done. You stay on :current until :date, then move to the :target plan automatically. You can cancel this from your plan page.', [
+                'current' => $paid->name,
+                'date'    => Carbon::parse($paid->end_date)->format('j M Y'),
+                'target'  => $package->name,
+            ]));
+        }
+
         // 50-year duration → effectively never expires; active until cancelled.
         // setUserPackage does Carbon::now()->addDays($duration) internally.
         $duration = 365 * 50;
 
         setUserPackage(auth()->id(), $package, $duration, 1, null);
+        $planChanges->cancelScheduled((int) auth()->id(), 'superseded'); // switched now: any earlier choice is moot
  
         $message = $package->pricing_model === 'transaction'
             ? __('Transaction plan activated! Rent payments will be collected via the Centresidence M-Pesa account and held in your Centresidence Wallet.')

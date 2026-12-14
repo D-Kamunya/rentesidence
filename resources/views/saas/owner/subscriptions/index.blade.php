@@ -808,6 +808,22 @@
                                 </div>
                             </div>
 
+                            {{-- A switch the owner scheduled for when the paid period ends (PlanChangeService). --}}
+                            @if (!empty($scheduledChange))
+                                <div style="margin:0 20px 14px; padding:12px 14px; border-radius:10px; background:#FFFBEB; border:0.5px solid #FDE68A; display:flex; gap:12px; align-items:center; justify-content:space-between; flex-wrap:wrap;">
+                                    <span style="font-size:12px; color:#92400E; line-height:1.5;">
+                                        {{ __('Scheduled: you move to the :plan plan on :date, when this paid period ends.', ['plan' => $scheduledChange->package_name, 'date' => \Carbon\Carbon::parse($scheduledChange->effective_at)->format('j M Y')]) }}
+                                    </span>
+                                    <form method="POST" action="{{ route('owner.subscription.scheduled.cancel') }}" style="margin:0;"
+                                          data-cs-confirm="{{ __('Your current plan stays, and the switch on that date is cancelled.') }}"
+                                          data-cs-confirm-title="{{ __('Keep your current plan?') }}"
+                                          data-cs-confirm-ok="{{ __('Yes, keep it') }}">
+                                        @csrf
+                                        <button type="submit" class="sub-btn sub-btn--ghost">{{ __('Keep my current plan') }}</button>
+                                    </form>
+                                </div>
+                            @endif
+
                             {{-- Footer --}}
                             <div class="sub-card-footer">
                                 @php $canOfferRenew = ($userPlan->pricing_model ?? '') === 'subscription' && ! $planIsTrial; @endphp

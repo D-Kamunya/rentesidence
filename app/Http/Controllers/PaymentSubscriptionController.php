@@ -36,6 +36,11 @@ class PaymentSubscriptionController extends Controller
             if (! Package::isPurchasable($package)) {
                 throw new Exception(__('This plan can’t be bought here. Choose a plan from the plans page.'));
             }
+            // Mid-period changes (PlanChangeService): a move to a cheaper plan waits for renewal.
+            $quote = app(\App\Services\Subscription\PlanChangeService::class)->quote((int) auth()->id(), $package, (int) $durationType);
+            if (! $quote->isPayableNow()) {
+                throw new Exception(self::atRenewalMessage($quote));
+            }
             $gateway  = Gateway::where([
                 'owner_user_id' => $user->id,
                 'slug'          => $request->gateway,
@@ -126,7 +131,7 @@ class PaymentSubscriptionController extends Controller
             ];
 
             $payment      = new Payment($gateway->slug, $object);
-            $paymentData['amount'] = $order->total;
+            $paymentData['amount'] = self::chargeAmount($order);
             $responseData = $payment->makePayment($paymentData);
 
             if ($responseData['success']) {
@@ -217,16 +222,11 @@ class PaymentSubscriptionController extends Controller
 
     public function placeOrder($package, $durationType, $quantity, $gateway, $gatewayCurrency, $bank_id = null, $bank_name = null, $bank_account_number = null, $deposit_by = null, $deposit_slip_id = null, $mpesa_transaction_code = null)
     {
-        $price    = 0;
-        $perPrice = 0;
-        if ($durationType == PACKAGE_DURATION_TYPE_MONTHLY) {
-            $price    = $package->monthly_price;
-            $perPrice = $package->per_monthly_price * $quantity;
-        } else {
-            $price    = $package->yearly_price;
-            $perPrice = $package->per_yearly_price * $quantity;
-        }
-        $total = $price + $perPrice;
+        // What this purchase costs NOW for this owner: full price for a new plan or a renewal; only the
+        // difference for the days left on an upgrade (PlanChangeService). Per-unit prices are display
+        // only — the plan's flat price is what is charged.
+        $quote = app(\App\Services\Subscription\PlanChangeService::class)->quote((int) auth()->id(), $package, (int) $durationType);
+        $price = $quote->charge;
 
         // MERGE (B2 stage 4): bundle the owner's outstanding module-infra into the
         // actual charge. Infra is KES, so only bundle when the transaction currency
@@ -261,6 +261,32 @@ class PaymentSubscriptionController extends Controller
             'deposit_by'            => $deposit_by,
             'deposit_slip_id'       => $deposit_slip_id,
             'mpesa_transaction_code'=> $mpesa_transaction_code,
+            'change_type'           => $quote->kind,
+            'period_end_at'         => $quote->kind === \App\Services\Subscription\PlanChangeQuote::UPGRADE ? $quote->endsAt : null,
+            'credit_amount'         => $quote->credit > 0 ? $quote->credit : null,
+        ]);
+    }
+
+    /**
+     * What the payment provider is asked to collect, in the plan currency: the plan charge PLUS any
+     * module infra bundled into the order. (Until 2026-12-14 only the plan was charged, yet a paid
+     * order still marked the bundled infra bill paid — the bill was cleared without being collected.)
+     */
+    public static function chargeAmount(SubscriptionOrder $order): float
+    {
+        $rate  = (float) ($order->conversion_rate ?: 1);
+        $infra = (float) ($order->infra_amount ?? 0);
+
+        return round((float) $order->total + ($infra > 0 ? $infra / $rate : 0), 2);
+    }
+
+    public static function atRenewalMessage(\App\Services\Subscription\PlanChangeQuote $quote): string
+    {
+        return __('You are on :current until :end. Moving to :target takes effect when that period ends: from :opens you can renew straight onto :target, and the days left on :current are kept.', [
+            'current' => $quote->current->name ?? __('your plan'),
+            'end'     => $quote->startsAt?->format('j M Y'),
+            'target'  => $quote->target->name,
+            'opens'   => $quote->renewalOpensAt?->format('j M Y'),
         ]);
     }
 }

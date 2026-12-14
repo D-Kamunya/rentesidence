@@ -774,13 +774,18 @@ if (!function_exists('grantFreeWelcomeSms')) {
 }
 
 if (!function_exists('setUserPackage')) {
-    function setUserPackage($userId, $package, $duration, $quantity = 1, $orderId = NULL, $grantSms = true)
+    /**
+     * @param \DateTimeInterface|null $endsAt an explicit end for the new period (an upgrade keeps the
+     *        owner's renewal date — PlanChangeService); null = now + $duration days.
+     */
+    function setUserPackage($userId, $package, $duration, $quantity = 1, $orderId = NULL, $grantSms = true, ?\DateTimeInterface $endsAt = null)
     {
         // The Transaction plan is never paid for by period (we earn per rent payment), so it must
         // never lapse — whatever route assigns it (plan page, mode switch, a checkout order, admin).
         // Free/trial assignments keep their own durations on purpose (trials must expire).
         if (($package->pricing_model ?? null) === 'transaction') {
             $duration = max((int) $duration, 365 * 50);
+            $endsAt   = null;
         }
 
         OwnerPackage::where(['user_id' => $userId])->whereIn('status', [ACTIVE])->update(['status' => DEACTIVATE]);
@@ -807,7 +812,7 @@ if (!function_exists('setUserPackage')) {
             'order_id'          => $orderId,
             'is_trail'          => $package->is_trail,
             'start_date'        => now(),
-            'end_date'          => Carbon::now()->addDays($duration),
+            'end_date'          => $endsAt ? Carbon::instance($endsAt) : Carbon::now()->addDays($duration),
             'status'            => ACTIVE,
         ]);
 
