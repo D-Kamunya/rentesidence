@@ -1367,12 +1367,29 @@ if (!function_exists('handlePaymentConfirmation')) {
 
             $payment_id = $order->payment_id;
 
-            $gatewayBasePayment = new Payment(
-                $gateway->slug,
-                ['currency' => $order->gateway_currency, 'type' => 'RentPayment']
-            );
+            $statusChecker = app(\App\Services\Payment\Status\MpesaStkStatusChecker::class);
+            if ($statusChecker->supports((string) $gateway->slug, (string) $payment_id)) {
+                // M-Pesa STK: ask Safaricom with the PLATFORM credentials. The gateway Payment object
+                // needs the logged-in user's landlord gateway, so a guest on the instant-pay link (the
+                // page's 2-minute fallback when the callback never came) was told "Payment Failed!"
+                // and nothing was recorded although they had paid.
+                $st = $statusChecker->check((string) $payment_id);
+                if ($st->isOpen()) {
+                    DB::rollBack();
 
-            $payment_data = $gatewayBasePayment->paymentConfirmation($payment_id, $payerId);
+                    return redirect($redirect)->with('info', __('Your rent payment is being confirmed. Please refresh in a moment.'));
+                }
+                $payment_data = $st->isPaid()
+                    ? ['success' => true, 'data' => ['payment_status' => 'success']]
+                    : ['success' => false, 'data' => ['error' => $st->code === '1032' ? MPESA_REQUEST_CANCELLED : ($st->description ?: 'Payment Failed! Rent Not Paid')]];
+            } else {
+                $gatewayBasePayment = new Payment(
+                    $gateway->slug,
+                    ['currency' => $order->gateway_currency, 'type' => 'RentPayment']
+                );
+
+                $payment_data = $gatewayBasePayment->paymentConfirmation($payment_id, $payerId);
+            }
 
             if ($payment_data['success'] && ($payment_data['data']['payment_status'] ?? null) === 'success') {
 
@@ -1936,11 +1953,8 @@ if (!function_exists('mpesaStkConfirmed')) {
             return false;
         }
         try {
-            $result = json_decode((string) app(\App\Services\Payment\MpesaStkService::class)->stkquery($checkoutRequestId));
-
-            // Only an explicit ResultCode 0 is a payment. "Still processing" comes back without a
-            // ResultCode (an errorCode instead), and every other code is a failure.
-            return isset($result->ResultCode) && (string) $result->ResultCode === '0';
+            // One reader of Safaricom's codes for every path (verify pages, reconciler).
+            return app(\App\Services\Payment\Status\MpesaStkStatusChecker::class)->check($checkoutRequestId)->isPaid();
         } catch (\Throwable $e) {
             \Illuminate\Support\Facades\Log::error('mpesaStkConfirmed failed: ' . $e->getMessage());
             return false;
