@@ -601,6 +601,16 @@
                             </span>
                         </div>
 
+                        @php
+                            // PlanChangeService quote: an upgrade pays only the difference for the days left.
+                            $q          = $quote ?? null;
+                            $listPrice  = $durationType == PACKAGE_DURATION_TYPE_MONTHLY ? $plan->monthly_price : $plan->yearly_price;
+                            $chargeNow  = $q ? $q->charge : $listPrice;
+                            $isUpgrade  = $q && $q->kind === \App\Services\Subscription\PlanChangeQuote::UPGRADE;
+                            $isRenewal  = $q && in_array($q->kind, [\App\Services\Subscription\PlanChangeQuote::RENEW, \App\Services\Subscription\PlanChangeQuote::RENEW_INTO], true);
+                            $keepsDate  = $isUpgrade && $q->endsAt && $q->current && \Carbon\Carbon::parse($q->current->end_date)->equalTo($q->endsAt);
+                        @endphp
+
                         {{-- Amount --}}
                         <div class="gw-summary-row">
                             <span class="gw-summary-label">
@@ -608,18 +618,25 @@
                                     <circle cx="6" cy="6" r="4.5" stroke="currentColor" stroke-width="1.2"/>
                                     <text x="3.5" y="7.5" font-size="7" fill="currentColor" font-weight="600">$</text>
                                 </svg>
-                                {{ __('Amount') }}
+                                {{ $keepsDate ? __(':plan for :d days', ['plan' => $plan->name, 'd' => $q->wholeDaysLeft()]) : ($isUpgrade ? __(':plan price', ['plan' => $plan->name]) : __('Amount')) }}
                             </span>
-                            <span class="gw-summary-value gw-summary-value--highlight">
-                                @if ($durationType == PACKAGE_DURATION_TYPE_MONTHLY)
-                                    <input type="hidden" id="planAmount" value="{{ $plan->monthly_price }}">
-                                    {{ currencyPrice($plan->monthly_price) }}
-                                @else
-                                    <input type="hidden" id="planAmount" value="{{ $plan->yearly_price }}">
-                                    {{ currencyPrice($plan->yearly_price) }}
-                                @endif
+                            <span class="gw-summary-value {{ $isUpgrade ? '' : 'gw-summary-value--highlight' }}">
+                                <input type="hidden" id="planAmount" value="{{ $chargeNow }}">
+                                {{ currencyPrice($isUpgrade ? $q->coveredPrice : $listPrice) }}
                             </span>
                         </div>
+
+                        @if ($isUpgrade)
+                            {{-- Upgrade: only the difference for the days left on the current plan. --}}
+                            <div class="gw-summary-row">
+                                <span class="gw-summary-label">{{ __('Credit for :d days left on :plan', ['d' => $q->wholeDaysLeft(), 'plan' => $q->current->name]) }}</span>
+                                <span class="gw-summary-value">− {{ currencyPrice($q->credit) }}</span>
+                            </div>
+                            <div class="gw-summary-row">
+                                <span class="gw-summary-label">{{ __('Due now') }}</span>
+                                <span class="gw-summary-value gw-summary-value--highlight">{{ currencyPrice($chargeNow) }}</span>
+                            </div>
+                        @endif
 
                         {{-- Start Date --}}
                         <div class="gw-summary-row">
@@ -628,9 +645,9 @@
                                     <rect x="1.5" y="2" width="9" height="8.5" rx="1.5" stroke="currentColor" stroke-width="1.2"/>
                                     <path d="M3.5 1v2M8.5 1v2" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
                                 </svg>
-                                {{ __('Start Date') }}
+                                {{ $isRenewal ? __('Starts when your current plan ends') : __('Start Date') }}
                             </span>
-                            <span class="gw-summary-value">{{ $startDate }}</span>
+                            <span class="gw-summary-value">{{ $isUpgrade ? __('Today') : $startDate }}</span>
                         </div>
 
                         {{-- End Date --}}
@@ -639,13 +656,13 @@
                                 <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
                                     <path d="M2 8.5L6 4L10 8.5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
                                 </svg>
-                                {{ __('End Date') }}
+                                {{ $keepsDate ? __('Renews on (unchanged)') : __('End Date') }}
                             </span>
                             <span class="gw-summary-value">{{ $endDate }}</span>
                         </div>
 
                         @php
-                            $planPrice = $durationType == PACKAGE_DURATION_TYPE_MONTHLY ? $plan->monthly_price : $plan->yearly_price;
+                            $planPrice = $chargeNow; // what this checkout charges for the plan (prorated on an upgrade)
                             $infraDue  = (float) ($infraOutstanding ?? 0);
                         @endphp
 
@@ -670,6 +687,11 @@
                         </div>
                         @if ($infraDue > 0)
                             <p style="font-size:10.5px;color:#9ca3af;margin:8px 4px 0;text-align:right;">{{ __('Includes your outstanding module-infrastructure bill.') }}</p>
+                        @endif
+                        @if ($keepsDate)
+                            <p style="font-size:10.5px;color:#6b7280;margin:8px 4px 0;text-align:right;">{{ __(':plan starts today. From :date you renew at :price.', ['plan' => $plan->name, 'date' => $endDate, 'price' => currencyPrice($listPrice)]) }}</p>
+                        @elseif ($isRenewal)
+                            <p style="font-size:10.5px;color:#6b7280;margin:8px 4px 0;text-align:right;">{{ __('The days left on your current plan are kept.') }}</p>
                         @endif
                     </div>
                 </div>

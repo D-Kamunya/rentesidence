@@ -22,6 +22,9 @@ class Kernel extends ConsoleKernel
         // them exactly once (PaymentReconciler). Quiet log: only the table when something happened.
         $schedule->command('payments:reconcile')->everyFiveMinutes()->withoutOverlapping(10)
             ->appendOutputTo(storage_path('logs/payments_reconcile.log'));
+        // Switches to Free/Transaction scheduled for the end of a paid period (PlanChangeService).
+        $schedule->command('plans:apply-scheduled')->hourlyAt(5)->withoutOverlapping()
+            ->appendOutputTo(storage_path('logs/plans_scheduler.log'));
         $schedule->command('owner:standing')->dailyAt('05:50')->withoutOverlapping()
             ->appendOutputTo(storage_path('logs/owner_standing_scheduler.log'));
         $schedule->command('reminder:subscription')->dailyAt('06:00')

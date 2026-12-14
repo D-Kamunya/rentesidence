@@ -2,7 +2,6 @@
 
 namespace App\Services\Payment;
 
-use App\Models\Package;
 use App\Models\SubscriptionOrder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -26,7 +25,7 @@ class SubscriptionOrderSettler
     {
         $duration = $this->durationDays($order);
 
-        $claimed = DB::transaction(function () use ($order, $paymentId, $mpesaReceipt, $duration) {
+        $claimed = DB::transaction(function () use ($order, $paymentId, $mpesaReceipt) {
             $changes = [
                 'payment_status' => ORDER_PAYMENT_STATUS_PAID,
                 'transaction_id' => str_replace('-', '', uuid_create()),
@@ -46,14 +45,9 @@ class SubscriptionOrderSettler
                 return false;
             }
 
-            $package = Package::find($order->package_id);
-            if (! $package) {
-                throw new \RuntimeException("Subscription order #{$order->id}: package {$order->package_id} not found");
-            }
-            // Renewing early must not cost paid days: a renewal of the SAME plan starts where the
-            // current period ends (renew opens plan_expiry_notice_days before expiry).
-            $carry = $duration > 0 ? $this->daysLeftOnSamePlan($order) : 0;
-            setUserPackage((int) $order->user_id, $package, $duration + $carry, $order->quantity, $order->id);
+            // One activation rule for every path (renewal continues from the current end, a prorated
+            // upgrade keeps the renewal date, a scheduled switch is superseded) — PlanChangeService.
+            app(\App\Services\Subscription\PlanChangeService::class)->activate($order->fresh());
 
             return true;
         });
@@ -82,31 +76,6 @@ class SubscriptionOrderSettler
         $this->tellOwner($order, $duration);
 
         return true;
-    }
-
-    /**
-     * Whole days still paid for on the owner's live plan when this order renews that same plan.
-     * 0 for a different plan (switching is a pricing decision, not settled here), a trial, the
-     * Transaction plan, or a plan already ended.
-     */
-    private function daysLeftOnSamePlan(SubscriptionOrder $order): int
-    {
-        $current = \App\Models\OwnerPackage::where('user_id', $order->user_id)
-            ->where('status', ACTIVE)
-            ->orderByDesc('id')
-            ->first();
-
-        if (! $current
-            || (int) $current->package_id !== (int) $order->package_id
-            || (int) $current->is_trail === 1
-            || ($current->pricing_model ?? null) === 'transaction'
-            || empty($current->end_date)) {
-            return 0;
-        }
-
-        $left = now()->startOfDay()->diffInDays(\Carbon\Carbon::parse($current->end_date)->startOfDay(), false);
-
-        return (int) max(0, min($left, 366));
     }
 
     private function durationDays(SubscriptionOrder $order): int
