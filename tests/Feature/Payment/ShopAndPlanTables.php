@@ -36,8 +36,13 @@ trait ShopAndPlanTables
         Schema::create('subscription_orders', function ($t) {
             $t->id();
             $t->unsignedTinyInteger('payment_status')->default(0);
+            $t->string('change_type', 16)->nullable();
+            $t->dateTime('period_end_at')->nullable();
+            $t->decimal('credit_amount', 12, 2)->nullable();
             foreach (['user_id', 'package_id', 'gateway_id', 'payment_id', 'transaction_id', 'mpesa_transaction_code',
-                'duration_type', 'quantity', 'amount', 'transaction_amount', 'infra_amount', 'gateway_currency'] as $c) {
+                'duration_type', 'quantity', 'amount', 'transaction_amount', 'infra_amount', 'gateway_currency',
+                'package_type', 'pricing_model', 'system_currency', 'subtotal', 'total', 'conversion_rate', 'bank_id', 'bank_name',
+                'bank_account_number', 'deposit_by', 'deposit_slip_id'] as $c) {
                 $t->string($c)->nullable();
             }
             $t->softDeletes();
@@ -45,9 +50,11 @@ trait ShopAndPlanTables
         });
         Schema::create('packages', function ($t) {
             $t->id();
+            $t->unsignedTinyInteger('status')->default(1);   // integers, as in production (compared with ===)
+            $t->unsignedTinyInteger('is_trail')->default(0);
             foreach (['name', 'type', 'pricing_model', 'max_unit', 'max_maintainer', 'max_property', 'max_tenant', 'max_invoice',
                 'max_auto_invoice', 'ticket_support', 'notice_support', 'monthly_price', 'yearly_price', 'per_monthly_price',
-                'per_yearly_price', 'is_trail', 'monthly_sms_credits', 'status'] as $c) {
+                'per_yearly_price', 'monthly_sms_credits'] as $c) {
                 $t->string($c)->nullable();
             }
             $t->softDeletes();

@@ -251,6 +251,7 @@ class StkFallbackSettlementTest extends RentPaymentTestCase
     {
         DB::table('owner_packages')->insert(array_merge([
             'user_id' => self::OWNER, 'package_id' => $packageId, 'pricing_model' => 'subscription', 'is_trail' => 0,
+            'monthly_price' => 2500, 'yearly_price' => 25000, // the plan snapshot always records what was paid
             'status' => ACTIVE, 'start_date' => now()->subDays(30 - $daysLeft), 'end_date' => now()->addDays($daysLeft),
         ], $extra));
     }

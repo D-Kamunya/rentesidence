@@ -32,6 +32,16 @@ class OwnerStandingSweep extends Command
         }
         $dry = (bool) $this->option('dry-run');
 
+        // Apply any switch to Free/Transaction that falls due first, so an owner who chose one is never
+        // messaged as "lapsed" in the gap before the hourly plans:apply-scheduled run.
+        if (! $dry) {
+            try {
+                app(\App\Services\Subscription\PlanChangeService::class)->applyDue();
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::error('owner:standing — applying scheduled plan changes failed: ' . $e->getMessage());
+            }
+        }
+
         $ids = $this->option('owner') ? collect([(int) $this->option('owner')]) : $this->candidates();
         $counts = ['grace' => 0, 'midgrace' => 0, 'paused' => 0, 'renewed' => 0];
 

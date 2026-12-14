@@ -154,5 +154,6 @@ Route::group(['prefix' => 'owner', 'as' => 'owner.', 'middleware' => ['auth', 'o
         Route::post('cancel', [SaasSubscriptionController::class, 'cancel'])->name('cancel');
         Route::get('/subscription/confirm-free', [SaasSubscriptionController::class, 'confirmFreeView']) ->name('confirm.free.view');
         Route::post('/subscription/activate-free', [SaasSubscriptionController::class, 'activateFree'])->name('activate.free')->middleware(['throttle:10,1']);
+        Route::post('/scheduled-change/cancel', [SaasSubscriptionController::class, 'cancelScheduledChange'])->name('scheduled.cancel');
     });
 });

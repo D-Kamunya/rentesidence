@@ -31,6 +31,15 @@ class PaymentSubscriptionController extends Controller
             $durationType = $request->duration_type == PACKAGE_DURATION_TYPE_MONTHLY ? PACKAGE_DURATION_TYPE_MONTHLY : PACKAGE_DURATION_TYPE_YEARLY;
             $quantity = (int) $request->quantity > 0 ? $request->quantity : 1;
             $package = Package::findOrFail($request->package_id);
+            // Same rules as the web checkout: only a paid tier is bought here, and a mid-period change
+            // is priced by PlanChangeService (a move to a cheaper plan waits for renewal).
+            if (! Package::isPurchasable($package)) {
+                throw new Exception(__('This plan can’t be bought here. Choose a plan from the plans page.'));
+            }
+            $quote = app(\App\Services\Subscription\PlanChangeService::class)->quote((int) auth()->id(), $package, (int) $request->duration_type);
+            if (! $quote->isPayableNow()) {
+                throw new Exception(\App\Http\Controllers\PaymentSubscriptionController::atRenewalMessage($quote));
+            }
             $gateway = Gateway::where(['owner_user_id' => $user->id, 'slug' => $request->gateway, 'status' => ACTIVE])->firstOrFail();
             $gatewayCurrency = GatewayCurrency::where(['gateway_id' => $gateway->id, 'currency' => $request->currency])->firstOrFail();
             if ($gateway->slug == 'bank') {
@@ -95,16 +104,11 @@ class PaymentSubscriptionController extends Controller
 
     public function placeOrder($package, $durationType, $quantity, $gateway, $gatewayCurrency, $bank_id = null, $bank_name = null, $bank_account_number = null, $deposit_by = null, $deposit_slip_id = null)
     {
-        $price = 0;
-        $perPrice = 0;
-        if ($durationType == PACKAGE_DURATION_TYPE_MONTHLY) {
-            $price = $package->monthly_price;
-            $perPrice = $package->per_monthly_price * $quantity;
-        } else {
-            $price = $package->yearly_price;
-            $perPrice = $package->per_yearly_price * $quantity;
-        }
-        $total = $price + $perPrice;
+        // Priced exactly like the web checkout (PlanChangeService): the plan's flat price, or only the
+        // difference for the days left on an upgrade. (This used to add per-unit price × quantity on top.)
+        $quote = app(\App\Services\Subscription\PlanChangeService::class)->quote((int) auth()->id(), $package, (int) $durationType);
+        $price = $quote->charge;
+        $total = $price;
 
         return SubscriptionOrder::create([
             'user_id' => auth()->id(),
@@ -121,6 +125,9 @@ class PaymentSubscriptionController extends Controller
             'transaction_amount' => $total * $gatewayCurrency->conversion_rate,
             'conversion_rate' => $gatewayCurrency->conversion_rate,
             'payment_status' => ORDER_PAYMENT_STATUS_PENDING,
+            'change_type' => $quote->kind,
+            'period_end_at' => $quote->kind === \App\Services\Subscription\PlanChangeQuote::UPGRADE ? $quote->endsAt : null,
+            'credit_amount' => $quote->credit > 0 ? $quote->credit : null,
             'bank_id' => $bank_id,
             'bank_name' => $bank_name,
             'bank_account_number' => $bank_account_number,

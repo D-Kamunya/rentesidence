@@ -207,6 +207,19 @@
 }
 .cfm-tx-alert svg { flex-shrink: 0; margin-top: 1px; }
 
+/* ── When to switch (paid days left) ────────────────────────── */
+.cfm-when { margin-bottom: 18px; }
+.cfm-when-title { font-size: 12px; font-weight: 600; color: var(--gray-900,#111827); margin: 0 0 8px; }
+.cfm-when-opt {
+    display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; margin-bottom: 8px;
+    border: 0.5px solid var(--gray-200,#e5e7eb); border-radius: 10px; cursor: pointer; background: #fff;
+}
+.cfm-when-opt:has(input:checked) { border-color: var(--blue,#185FA5); background: var(--blue-ghost,#185ea51c); }
+.cfm-when-opt input { margin-top: 2px; accent-color: var(--blue,#185FA5); flex-shrink: 0; }
+.cfm-when-name { font-size: 12px; font-weight: 600; color: var(--gray-900,#111827); margin: 0 0 2px; }
+.cfm-when-desc { font-size: 11px; color: var(--gray-500,#6b7280); margin: 0; line-height: 1.5; }
+.cfm-when-desc strong { color: #92400E; }
+
 /* ── Spin animation for loading state ───────────────────────── */
 @keyframes cfm-spin { to { transform: rotate(360deg); } }
 .cfm-spinning { animation: cfm-spin .7s linear infinite; }
@@ -242,6 +255,27 @@
     {{-- Points list (populated by JS) ───────────────────────── --}}
     <div class="cfm-points" id="cfmPoints"></div>
 
+    {{-- When to switch — only with paid days left on a subscription. Nothing pre-chosen. --}}
+    @if (!empty($paidPlan))
+        <div class="cfm-when" id="cfmWhen">
+            <p class="cfm-when-title">{{ __('When should the switch happen?') }}</p>
+            <label class="cfm-when-opt">
+                <input type="radio" name="cfm_when" value="now">
+                <span>
+                    <p class="cfm-when-name">{{ __('Switch now') }}</p>
+                    <p class="cfm-when-desc">{!! __('Starts immediately. <strong>The :d paid days left on :plan are given up</strong> (no refund).', ['d' => $paidDaysLeft, 'plan' => e($paidPlan->name)]) !!}</p>
+                </span>
+            </label>
+            <label class="cfm-when-opt">
+                <input type="radio" name="cfm_when" value="renewal">
+                <span>
+                    <p class="cfm-when-name">{{ __('Switch when my paid period ends (:date)', ['date' => $paidEnd->format('j M Y')]) }}</p>
+                    <p class="cfm-when-desc">{{ __('Keep :plan until then, and the switch happens automatically. You can cancel it any time before.', ['plan' => $paidPlan->name]) }}</p>
+                </span>
+            </label>
+        </div>
+    @endif
+
     {{-- Acknowledgement checkbox ─────────────────────────────── --}}
     <label class="cfm-ack" for="cfmAckCheck">
         <input type="checkbox" id="cfmAckCheck">
@@ -253,6 +287,7 @@
         @csrf
         <input type="hidden" name="package_id" id="cfmPackageId">
         <input type="hidden" name="confirmed"   value="1">
+        <input type="hidden" name="when"        id="cfmWhenInput" value="">
     </form>
 
     {{-- Footer ──────────────────────────────────────────────── --}}
@@ -436,14 +471,28 @@
     var ackCheck   = document.getElementById('cfmAckCheck');
     var confirmBtn = document.getElementById('cfmConfirmBtn');
 
-    // Enable confirm only when checkbox is ticked
-    ackCheck.addEventListener('change', function () {
-        confirmBtn.disabled = !this.checked;
+    // Enable confirm only when the box is ticked AND, with paid days left, a "when" is chosen.
+    var needsWhen  = !!document.getElementById('cfmWhen');
+    var whenInput  = document.getElementById('cfmWhenInput');
+    var labelEl    = document.getElementById('cfmConfirmLabel');
+    var baseLabel  = labelEl.textContent;
+    function refreshConfirm() {
+        confirmBtn.disabled = !ackCheck.checked || (needsWhen && !whenInput.value);
+    }
+    ackCheck.addEventListener('change', refreshConfirm);
+    document.querySelectorAll('input[name="cfm_when"]').forEach(function (r) {
+        r.addEventListener('change', function () {
+            whenInput.value = this.value;
+            labelEl.textContent = this.value === 'renewal'
+                ? (isTx ? 'Schedule switch to Transaction' : 'Schedule switch to Free')
+                : baseLabel;
+            refreshConfirm();
+        });
     });
 
     // Confirm -> submit form
     confirmBtn.addEventListener('click', function () {
-        if (!ackCheck.checked) return;
+        if (!ackCheck.checked || (needsWhen && !whenInput.value)) return;
         confirmBtn.disabled = true;
         confirmBtn.innerHTML =
             '<svg width="13" height="13" viewBox="0 0 13 13" fill="none" class="cfm-spinning">'

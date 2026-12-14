@@ -40,7 +40,10 @@ class SubscriptionOrder extends Model
         'quantity',
         'package_type',
         'pricing_model',
-        'mpesa_transaction_code'
+        'mpesa_transaction_code',
+        'change_type',
+        'period_end_at',
+        'credit_amount',
     ];
 
     public function user(): HasOne
