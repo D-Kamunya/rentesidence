@@ -26,6 +26,7 @@ class SystemIncident extends Model
     public const TYPE_SCHEDULE_FAILED    = 'schedule_failed';
     public const TYPE_COMMS_FAILURE      = 'comms_failure';
     public const TYPE_PAYMENT_UNCONFIRMED = 'payment_unconfirmed'; // payments:reconcile gave up on a pending payment
+    public const TYPE_PAYMENT_CHANNEL     = 'payment_channel';     // a payment provider is blocking/unreachable/erroring (PaymentChannelHealth)
 
     protected $fillable = [
         'type', 'severity', 'status', 'title', 'message', 'context', 'dedup_key',

@@ -53,9 +53,15 @@ trait MpesaHelper
             return $cached;
         }
 
-        $url = $this->url . '/oauth/v1/generate?grant_type=client_credentials';
+        $url    = $this->url . '/oauth/v1/generate?grant_type=client_credentials';
+        $health = app(PaymentChannelHealth::class);
 
-        $response = Http::withBasicAuth($consumer_key, $consumer_secret)->get($url);
+        try {
+            $response = Http::withBasicAuth($consumer_key, $consumer_secret)->get($url);
+        } catch (\Illuminate\Http\Client\ConnectionException $e) {
+            $health->failure('M-Pesa', 'sign-in', PaymentChannelHealth::UNREACHABLE, $e->getMessage());
+            throw $e;
+        }
 
         $result = json_decode($response);
         $token  = data_get($result, 'access_token');
@@ -63,8 +69,10 @@ trait MpesaHelper
         if (is_string($token) && $token !== '') {
             $life = (int) (data_get($result, 'expires_in') ?: 3599);
             Cache::put($cacheKey, $token, now()->addSeconds(max(60, $life - 300)));
+            $health->ok('M-Pesa', 'sign-in');
         } else {
             Cache::forget($cacheKey);
+            $health->failure('M-Pesa', 'sign-in', $this->failureKind($response) ?? PaymentChannelHealth::AUTH, 'HTTP ' . $response->status());
         }
 
         return $token;
@@ -146,19 +154,67 @@ trait MpesaHelper
 
     public function MpesaRequest($url, $body)
     {
-        $response = Http::withToken((string) $this->generateAccessToken())
-            ->acceptJson()
-            ->post($url, $body);
+        $health    = app(PaymentChannelHealth::class);
+        $operation = self::operationOf((string) $url);
 
-        // Safaricom rejected the cached token (revoked, expired early, credentials rotated): fetch a
-        // fresh one and retry ONCE.
-        if ($this->tokenRejected($response)) {
-            $response = Http::withToken((string) $this->generateAccessToken(true))
+        try {
+            $response = Http::withToken((string) $this->generateAccessToken())
                 ->acceptJson()
                 ->post($url, $body);
+
+            // Safaricom rejected the cached token (revoked, expired early, credentials rotated): fetch a
+            // fresh one and retry ONCE.
+            if ($this->tokenRejected($response)) {
+                $response = Http::withToken((string) $this->generateAccessToken(true))
+                    ->acceptJson()
+                    ->post($url, $body);
+            }
+        } catch (\Illuminate\Http\Client\ConnectionException $e) {
+            $health->failure('M-Pesa', $operation, PaymentChannelHealth::UNREACHABLE, $e->getMessage());
+            throw $e;
+        }
+
+        // System Health: a channel failure (firewall, provider down, credentials) opens/updates an
+        // incident; a normal answer, even a business refusal, means the channel works.
+        if ($kind = $this->failureKind($response)) {
+            $health->failure('M-Pesa', $operation, $kind, 'HTTP ' . $response->status());
+        } else {
+            $health->ok('M-Pesa', $operation);
         }
 
         return $response;
+    }
+
+    /** Which part of the M-Pesa channel a Daraja URL belongs to, in words for the incidents page. */
+    public static function operationOf(string $url): string
+    {
+        return match (true) {
+            str_contains($url, 'stkpushquery') => 'status checks',
+            str_contains($url, 'stkpush')      => 'payment prompts',
+            str_contains($url, '/b2c/')        => 'payouts',
+            str_contains($url, '/b2b/')        => 'business payments',
+            default                            => 'requests',
+        };
+    }
+
+    /**
+     * Null when the channel answered normally (incl. a business refusal like a bad phone number);
+     * otherwise what kind of channel failure this is.
+     */
+    private function failureKind($response): ?string
+    {
+        $body = (string) $response->body();
+        if (stripos($body, '<html') !== false || stripos($body, 'Incapsula') !== false) {
+            return PaymentChannelHealth::FIREWALL;
+        }
+        if ($response->status() === 401 || $response->status() === 403) {
+            return PaymentChannelHealth::AUTH;
+        }
+        if ($response->status() >= 500 && ! str_starts_with((string) data_get(json_decode($body), 'errorCode', ''), '500.001.1001')) {
+            return PaymentChannelHealth::PROVIDER_ERROR; // (500.001.1001 = "still processing", a normal answer)
+        }
+
+        return null;
     }
 
     private function tokenRejected($response): bool
