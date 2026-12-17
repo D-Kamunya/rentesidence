@@ -27,6 +27,9 @@ class PaymentReconciler
     /** @var array<int, PaymentStatusChecker> */
     private array $checkers;
 
+    /** Checkers whose provider blocked us this run (firewall): not asked again until the next run. */
+    private array $blocked = [];
+
     public function __construct(?array $sources = null, ?array $checkers = null)
     {
         $this->sources  = array_map(fn ($c) => is_string($c) ? app($c) : $c, $sources ?? config('payments.reconcile.sources', []));
@@ -53,6 +56,7 @@ class PaymentReconciler
         // Look a little past the give-up line so a payment that crosses it is seen once more and alerted.
         $since = now()->subHours($giveUp)->subHours(2);
 
+        $this->blocked = [];
         $report = [];
         foreach ($this->sources as $source) {
             $counts = ['settled' => 0, 'already' => 0, 'failed' => 0, 'waiting' => 0, 'gave_up' => 0, 'skipped' => 0, 'deferred' => 0];
@@ -83,7 +87,15 @@ class PaymentReconciler
             return 'deferred'; // backing off; not asked this run
         }
 
+        if (isset($this->blocked[get_class($checker)])) {
+            return 'deferred'; // the provider's firewall blocked us earlier this run: don't make it worse
+        }
+
         $status = $checker->check($payment->reference);
+        if ($status->isBlocked()) {
+            $this->blocked[get_class($checker)] = true;
+            Log::warning('payments:reconcile — provider firewall blocked a status query; pausing it for this run', ['checker' => class_basename($checker)]);
+        }
         if ($dryRun) {
             return $status->isPaid() ? 'settled' : ($status->isFailed() ? 'failed' : 'waiting');
         }

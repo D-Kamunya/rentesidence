@@ -4,6 +4,7 @@ namespace App\Services\Payment;
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Carbon;
 
@@ -35,17 +36,43 @@ trait MpesaHelper
         error_log($request->all());
     }
 
-    public function generateAccessToken()
+    /**
+     * Daraja OAuth token, CACHED until shortly before it expires (tokens live 3599 s). Fetching one on
+     * every call doubled our traffic and tripped Safaricom's Incapsula firewall (2026-12-17), which then
+     * answers with an HTML block page instead of JSON. The cache key includes the environment URL and
+     * the consumer key, so sandbox/production or rotated credentials never reuse a stale token. A failed
+     * fetch is never cached. $fresh forces a new token (after Safaricom rejects the cached one).
+     */
+    public function generateAccessToken(bool $fresh = false)
     {
         $consumer_key    = config('mpesa.mpesa_consumer_key');
         $consumer_secret = config('mpesa.mpesa_consumer_secret');
-        
+        $cacheKey        = self::accessTokenCacheKey((string) $this->url, (string) $consumer_key);
+
+        if (! $fresh && ($cached = Cache::get($cacheKey))) {
+            return $cached;
+        }
+
         $url = $this->url . '/oauth/v1/generate?grant_type=client_credentials';
-    
+
         $response = Http::withBasicAuth($consumer_key, $consumer_secret)->get($url);
-    
+
         $result = json_decode($response);
-        return data_get($result, 'access_token');
+        $token  = data_get($result, 'access_token');
+
+        if (is_string($token) && $token !== '') {
+            $life = (int) (data_get($result, 'expires_in') ?: 3599);
+            Cache::put($cacheKey, $token, now()->addSeconds(max(60, $life - 300)));
+        } else {
+            Cache::forget($cacheKey);
+        }
+
+        return $token;
+    }
+
+    public static function accessTokenCacheKey(string $baseUrl, string $consumerKey): string
+    {
+        return 'mpesa:token:' . sha1($baseUrl . '|' . $consumerKey);
     }
 
     public function LipaNaMpesaPassword()
@@ -119,11 +146,29 @@ trait MpesaHelper
 
     public function MpesaRequest($url, $body)
     {
-
-        $response = Http::withToken($this->generateAccessToken())
+        $response = Http::withToken((string) $this->generateAccessToken())
             ->acceptJson()
             ->post($url, $body);
+
+        // Safaricom rejected the cached token (revoked, expired early, credentials rotated): fetch a
+        // fresh one and retry ONCE.
+        if ($this->tokenRejected($response)) {
+            $response = Http::withToken((string) $this->generateAccessToken(true))
+                ->acceptJson()
+                ->post($url, $body);
+        }
+
         return $response;
+    }
+
+    private function tokenRejected($response): bool
+    {
+        if ($response->status() === 401) {
+            return true;
+        }
+        $code = (string) data_get(json_decode((string) $response->body()), 'errorCode', '');
+
+        return $code === '404.001.03'; // "Invalid Access Token"
     }
 
     public function phoneValidator($phoneno)
