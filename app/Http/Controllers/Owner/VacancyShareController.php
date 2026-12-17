@@ -112,7 +112,7 @@ class VacancyShareController extends Controller
             $subtitle = __('Scan to see our available homes');
         }
 
-        $qr = QrCode::format('svg')->size(520)->margin(0)->errorCorrection('M')->generate($url);
+        $qr = \App\Support\BrandedQr::svg($url, 520); // H: the CS mark sits over the centre
 
         // Before it goes on a wall: say what the page behind the code still needs (never blocks printing).
         $page = app(PropertyPageService::class);
@@ -193,6 +193,6 @@ class VacancyShareController extends Controller
 
     private function qr(string $url): string
     {
-        return QrCode::format('svg')->size(220)->margin(0)->errorCorrection('M')->generate($url);
+        return \App\Support\BrandedQr::svg($url, 220);
     }
 }

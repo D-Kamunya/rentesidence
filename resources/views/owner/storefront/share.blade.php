@@ -115,7 +115,7 @@
       @else
         {{-- Owner-level share — "what vacancies do you have?" --}}
         <div class="vsh-card vsh-owner">
-          <div class="vsh-qr">{!! $ownerQr !!}</div>
+          <div class="vsh-qr">@include('common.partials.branded-qr', ['svg' => $ownerQr, 'compact' => true])</div>
           <div class="vsh-owner__body">
             <p class="eyebrow">{{ __('Your vacancies — all properties') }}</p>
               <h4>{{ $totalVacant }} {{ trans_choice('vacant unit|vacant units', $totalVacant) }} {{ __('live right now') }}</h4>
@@ -167,7 +167,7 @@
                   <div class="vsh-propthumb"><img src="{{ asset('assets/images/property.png') }}" alt="{{ $card->property->name }}"></div>
                 @endif
                 <div class="vsh-prop">
-                  <div class="vsh-qr">{!! $card->qr !!}</div>
+                  <div class="vsh-qr">@include('common.partials.branded-qr', ['svg' => $card->qr, 'compact' => true])</div>
                   <div class="vsh-prop__body">
                     <h5>{{ $card->property->name }}</h5>
                     <div class="vsh-scans">{{ $card->scans > 0 ? trans_choice('QR scanned :count time this month|QR scanned :count times this month', $card->scans, ['count' => $card->scans]) : __('No QR scans yet this month') }}</div>

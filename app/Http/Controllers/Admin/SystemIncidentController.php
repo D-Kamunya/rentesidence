@@ -18,6 +18,7 @@ class SystemIncidentController extends Controller
         SystemIncident::TYPE_SCHEDULE_FAILED    => 'Scheduled task',
         SystemIncident::TYPE_COMMS_FAILURE      => 'Delivery failure',
         SystemIncident::TYPE_PAYMENT_UNCONFIRMED => 'Unconfirmed payment',
+        SystemIncident::TYPE_PAYMENT_CHANNEL     => 'Payment channel',
     ];
 
     public function index(Request $request)

@@ -4,6 +4,10 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{ __('Vacancies poster') }} · {{ $title }}</title>
+    {{-- Same card language as the pay cards (onboarding-card / scan-pay-card): dark-blue top band,
+         a pale QR zone with the framed, CS-marked code (common/partials/branded-qr), public steps,
+         the brand block. EVERYTHING printed is for the person scanning; owner advice lives in
+         .owner-note / .thin / .toolbar, which never print. --}}
     <style>
         *{box-sizing:border-box}
         body{margin:0;background:#EDEBE6;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
@@ -12,27 +16,40 @@
         .toolbar button,.toolbar a{border:none;border-radius:10px;padding:11px 20px;font-size:14px;font-weight:700;cursor:pointer;text-decoration:none;}
         .toolbar .print{background:#185FA5;color:#fff;}
         .toolbar .back{background:#fff;color:#374151;border:1px solid #d9d5cd;}
-        .sheet{max-width:600px;margin:0 auto 40px;background:#fff;border-radius:22px;overflow:hidden;
-            box-shadow:0 20px 60px rgba(20,23,28,.14);}
-        .top{background:linear-gradient(135deg,#0F3D6B,#185FA5);color:#fff;padding:40px 34px 30px;text-align:center;}
-        .brand{font-size:13px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:#CFE3F7;margin:0 0 8px;}
-        .h1{font-size:30px;font-weight:800;margin:0;line-height:1.12;letter-spacing:-.01em;}
-        .tagline{font-size:12.5px;letter-spacing:.12em;text-transform:uppercase;color:#AFD0F0;margin:10px 0 0;}
-        .body{padding:34px 34px 38px;text-align:center;}
-        .scan-h{font-size:22px;font-weight:800;color:#0F3D6B;margin:0 0 20px;}
-        .qr{width:340px;max-width:82%;margin:0 auto 10px;}
-        .qr svg{width:100%;height:auto;display:block;}
-        .url{font-size:12.5px;color:#7C828C;font-family:ui-monospace,Menlo,Consolas,monospace;margin:4px 0 26px;word-break:break-all;}
-        .steps{text-align:left;display:flex;flex-direction:column;gap:13px;max-width:360px;margin:0 auto;}
-        .step{display:flex;gap:12px;align-items:flex-start;font-size:14.5px;color:#4A4F57;line-height:1.5;}
-        .step .n{flex:none;width:26px;height:26px;border-radius:50%;background:#E7F0F9;color:#185FA5;font-size:13px;font-weight:800;display:grid;place-items:center;}
-        .step b{color:#1B1E22;}
-        .foot{margin-top:26px;padding-top:16px;border-top:1px solid #eee;font-size:12px;color:#9aa2ad;}
-        .thin{max-width:620px;margin:0 auto 18px;background:#FFF8EC;border:1px solid #F3E2C0;border-radius:14px;padding:16px 20px;text-align:left}
+        .owner-note{text-align:center;max-width:560px;margin:0 auto 12px;font-size:13px;color:#6b7280;line-height:1.5;padding:0 18px;}
+        .thin{max-width:560px;margin:0 auto 18px;background:#FFF8EC;border:1px solid #F3E2C0;border-radius:14px;padding:16px 20px;text-align:left}
         .thin h3{margin:0 0 4px;font-size:16px;color:#5C4712}
         .thin p{margin:0;font-size:13.5px;color:#6b5a2e}
         .thin a{color:#185FA5}
-        @media print{ body{background:#fff;} .toolbar,.thin{display:none !important;} .sheet{box-shadow:none;margin:0 auto;border-radius:0;max-width:100%;} }
+        .sheet{max-width:560px;margin:0 auto 40px;background:#fff;border-radius:20px;overflow:hidden;
+            box-shadow:0 20px 60px rgba(20,23,28,.14);}
+        .card__top{background:linear-gradient(135deg,#0F2A4A,#185FA5);color:#fff;padding:34px 32px 26px;text-align:center;}
+        .card__tagline{font-size:11.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#AFD0F0;margin:0 0 10px;}
+        .card__h1{font-size:30px;font-weight:800;margin:0;line-height:1.15;letter-spacing:-.01em;}
+        .qr-zone{background:#F1F5FA;padding:30px 24px 22px;text-align:center;border-bottom:1px solid #E1E6ED;}
+        .card__scan{font-size:16px;font-weight:700;color:#185FA5;margin:14px auto 2px;max-width:420px;line-height:1.35;}
+        .card__url{font-size:12px;color:#7C828C;font-family:ui-monospace,Menlo,Consolas,monospace;margin:0;word-break:break-all;}
+        .card__body{padding:28px 32px 32px;text-align:center;}
+        .steps{text-align:left;display:flex;flex-direction:column;gap:12px;max-width:360px;margin:0 auto;}
+        .step{display:flex;gap:12px;align-items:flex-start;font-size:14px;color:#4A4F57;line-height:1.5;}
+        .step .n{flex:none;width:24px;height:24px;border-radius:50%;background:#E8F0F9;color:#185FA5;font-size:12.5px;font-weight:800;display:grid;place-items:center;}
+        .step b{color:#1B1E22;}
+        .brand{margin-top:22px;padding-top:16px;border-top:1px solid #eee;text-align:center;}
+        .brand__row{display:inline-flex;align-items:center;gap:9px;}
+        .brand__icon{width:30px;height:30px;border-radius:8px;}
+        .brand__word{font-size:22px;font-weight:800;letter-spacing:-.01em;color:#14233A;}
+        .brand__word span{color:#185FA5;}
+        .brand__tag{font-size:10.5px;font-weight:700;letter-spacing:.2em;text-transform:uppercase;color:#185FA5;margin:6px 0 0;}
+        .brand__tag::after{content:"";display:block;width:34px;height:2px;border-radius:2px;background:#E8A33D;margin:7px auto 0;}
+        @page{size:A4;margin:10mm;}
+        @media print{ body{background:#fff;} .toolbar,.owner-note,.thin{display:none !important;}
+            .sheet{box-shadow:none;margin:0 auto;border-radius:0;max-width:100%;}
+            .card__top{padding:7mm 8mm 6mm;} .card__h1{font-size:24pt;}
+            .qr-zone{padding:7mm 6mm 5mm;}
+            .card__scan{font-size:16pt;} .card__url{font-size:9pt;}
+            .card__body{padding:6mm 10mm 5mm;} .steps{max-width:130mm;gap:3mm;} .step{font-size:12.5pt;}
+            .brand{margin-top:4mm;padding-top:3mm;} .brand__icon{width:9mm;height:9mm;} .brand__word{font-size:19pt;} .brand__tag{font-size:8.5pt;}
+        }
     </style>
 </head>
 <body>
@@ -40,6 +57,11 @@
         <button type="button" class="print" onclick="window.print()">{{ __('Print') }}</button>
         <a href="{{ route('owner.vacancy.share') }}" class="back">{{ __('Back') }}</a>
     </div>
+
+    {{-- For the owner only: never printed. --}}
+    <p class="owner-note">
+        {{ __('Put this where people looking for a home will see it: at the gate, on a notice board, in a shop window. The code never changes, the page behind it does, so post it once and it stays up to date.') }}
+    </p>
 
     @if(!empty($thin) || !empty($thinCount))
     <div class="thin" role="status">
@@ -55,21 +77,29 @@
     @endif
 
     <div class="sheet">
-        <div class="top">
-            <p class="brand">{{ $appName }}</p>
-            <h1 class="h1">{{ $title }}</h1>
-            <p class="tagline">{{ __('Real Estate. Simplified. Connected.') }}</p>
+        <div class="card__top">
+            <p class="card__tagline">{{ __('Homes to let') }}</p>
+            <h1 class="card__h1">{{ $title }}</h1>
         </div>
-        <div class="body">
-            <h2 class="scan-h">{{ $subtitle }}</h2>
-            <div class="qr">{!! $qrSvg !!}</div>
-            <p class="url">{{ $url }}</p>
+        <div class="qr-zone">
+            @include('common.partials.branded-qr', ['svg' => $qrSvg, 'ring' => '#185FA5'])
+            <p class="card__scan">{{ $subtitle }}</p>
+            <p class="card__url">{{ $url }}</p>
+        </div>
+        <div class="card__body">
             <div class="steps">
                 <div class="step"><span class="n">1</span><span>{{ __('Open your phone camera and point it at the code.') }}</span></div>
                 <div class="step"><span class="n">2</span><span>{{ __('Tap the link that appears.') }}</span></div>
-                <div class="step"><span class="n">3</span><span><b>{{ __('Browse the available homes and apply online') }}</b> — {{ __('no app to install.') }}</span></div>
+                <div class="step"><span class="n">3</span><span><b>{{ __('Browse the available homes and apply online') }}</b>, {{ __('no app to install.') }}</span></div>
             </div>
-            <p class="foot">{{ __('The code never changes, the page does. Post it once and it stays up to date.') }}</p>
+
+            <div class="brand">
+                <div class="brand__row">
+                    <img src="{{ asset('assets/images/cs-icon.png') }}" alt="" class="brand__icon">
+                    <span class="brand__word">centre<span>sidence</span></span>
+                </div>
+                <p class="brand__tag">{{ __('Real Estate. Simplified. Connected.') }}</p>
+            </div>
         </div>
     </div>
 </body>

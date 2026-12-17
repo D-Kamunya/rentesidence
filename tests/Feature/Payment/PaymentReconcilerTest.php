@@ -284,4 +284,23 @@ class PaymentReconcilerTest extends RentPaymentTestCase
 
         $this->assertSame(ORDER_PAYMENT_STATUS_PENDING, (int) $order->fresh()->payment_status);
     }
+
+    public function test_when_the_providers_firewall_blocks_us_the_rest_of_the_run_waits(): void
+    {
+        Http::fake([
+            '*/oauth/*'        => Http::response(['access_token' => 't']),
+            '*/stkpushquery/*' => Http::response('<html><iframe src="/_Incapsula_Resource"></iframe></html>', 200),
+        ]);
+        foreach (['ws_CO_F1', 'ws_CO_F2', 'ws_CO_F3'] as $ref) {
+            $o = $this->pendingOrder(3, $ref);
+            $this->startedMinutesAgo('orders', $o->id, 8);
+        }
+
+        $report = $this->run_();
+
+        $this->assertSame(1, $this->queries());                // asked once, then stopped hammering
+        $this->assertSame(1, $report['rent']['waiting']);
+        $this->assertSame(2, $report['rent']['deferred']);
+        $this->assertSame(0, DB::table('orders')->where('payment_status', '!=', ORDER_PAYMENT_STATUS_PENDING)->count());
+    }
 }

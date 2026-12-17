@@ -14,6 +14,9 @@ final class PaymentStatus
     public const PENDING = 'pending';  // the provider is still processing: ask again later
     public const UNKNOWN = 'unknown';  // couldn't tell (provider unreachable, unrecognised answer): ask again, never act
 
+    /** Code on an UNKNOWN answer when the provider's firewall blocked us: stop asking it for this run. */
+    public const BLOCKED = 'blocked';
+
     private function __construct(
         public readonly string $state,
         public readonly ?string $code = null,
@@ -49,6 +52,11 @@ final class PaymentStatus
     public function isFailed(): bool
     {
         return $this->state === self::FAILED;
+    }
+
+    public function isBlocked(): bool
+    {
+        return $this->state === self::UNKNOWN && $this->code === self::BLOCKED;
     }
 
     /** Neither paid nor failed: nothing may be changed on the strength of this answer. */
