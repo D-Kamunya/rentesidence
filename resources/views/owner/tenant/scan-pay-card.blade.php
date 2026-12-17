@@ -20,15 +20,6 @@
         .card__who{font-size:14px;color:#CFEFE2;margin:8px 0 0;}
         .card__body{padding:28px 32px 32px;text-align:center;}
         .qr-zone{background:#EFF7F3;padding:30px 24px 22px;text-align:center;border-bottom:1px solid #E1E6ED;}
-        .qr-frame{display:inline-block;padding:30px;background:#fff;border:3px solid #0F6E56;border-radius:22px;
-            box-shadow:0 6px 18px rgba(20,23,28,.08);}
-        .qr{position:relative;width:220px;height:220px;margin:0;display:flex;align-items:center;justify-content:center;}
-        /* The CS mark over the centre: ~20% of the code's width on a white tile. Error correction H
-           (30% of the code may be lost) keeps it readable; verified by decoding the rendered card. */
-        .qr__mark{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:22%;height:22%;
-            background:#fff;border-radius:18%;padding:2.2%;box-sizing:border-box;display:flex;}
-        .qr__mark img{width:100%;height:100%;border-radius:20%;display:block;}
-        .qr svg{width:100%;height:100%;}
         .card__scan{font-size:15px;font-weight:700;margin-top:14px !important;color:#0F6E56;margin:8px 0 2px;}
         .card__url{font-size:12px;color:#7C828C;font-family:ui-monospace,Menlo,Consolas,monospace;margin:0;word-break:break-all;}
         .steps{text-align:left;display:flex;flex-direction:column;gap:12px;max-width:340px;margin:0 auto;}
@@ -50,8 +41,6 @@
             .sheet{box-shadow:none;margin:0 auto;border-radius:0;max-width:100%;}
             .card__top{padding:7mm 8mm 6mm;}
             .qr-zone{padding:7mm 6mm 5mm;}
-            .qr-frame{padding:12mm;border-width:1mm;border-radius:6mm;box-shadow:none;}
-            .qr{width:95mm;height:95mm;}
             .card__scan{font-size:16pt;} .card__url{font-size:9pt;}
             .card__body{padding:6mm 10mm 5mm;} .steps{max-width:130mm;gap:3mm;} .step{font-size:12.5pt;}
             .brand{margin-top:4mm;padding-top:3mm;} .brand__icon{width:9mm;height:9mm;} .brand__word{font-size:19pt;} .brand__tag{font-size:8.5pt;}
@@ -78,7 +67,7 @@
             </p>
         </div>
         <div class="qr-zone">
-            <div class="qr-frame"><div class="qr">{!! $qrSvg !!}<span class="qr__mark"><img src="{{ asset('assets/images/cs-icon.png') }}" alt=""></span></div></div>
+            @include('common.partials.branded-qr', ['svg' => $qrSvg, 'ring' => '#0F6E56'])
             <p class="card__scan">{{ __('Scan with your phone camera') }}</p>
             <p class="card__url">{{ $url }}</p>
         </div>

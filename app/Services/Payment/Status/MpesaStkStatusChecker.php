@@ -49,7 +49,10 @@ class MpesaStkStatusChecker implements PaymentStatusChecker
         }
 
         if (! is_object($r)) {
-            return PaymentStatus::unknown(null, 'unreadable answer');
+            // Safaricom's Incapsula firewall answers with an HTML page when it thinks we're too chatty.
+            return stripos((string) $raw, '<html') !== false
+                ? PaymentStatus::unknown(PaymentStatus::BLOCKED, 'provider firewall blocked the query')
+                : PaymentStatus::unknown(null, 'unreadable answer');
         }
 
         if (isset($r->ResultCode)) {
