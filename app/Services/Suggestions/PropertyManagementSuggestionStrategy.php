@@ -41,16 +41,36 @@ class PropertyManagementSuggestionStrategy implements LeadSuggestionStrategy
         }
 
         // ── DEMO SCHEDULED ──────────────────────────────────────
+        // Wording depends on format: a LIVE call needs the affiliate to show up and lead it, so
+        // the copy says "join"/"confirm"; a SELF-SERVE guided-demo link just needs a nudge so the
+        // prospect doesn't forget to open it — there's nothing for the affiliate to "confirm" or
+        // join. Lead::isGuidedDemoLink() is the same check the scheduling form + email use.
         if ($lead->status === 'demo_scheduled' && $lead->demo_scheduled_at) {
+            $isLive = $lead->demo_meeting_link && ! Lead::isGuidedDemoLink($lead->demo_meeting_link);
             $hoursUntilDemo = $now->diffInHours($lead->demo_scheduled_at, false);
             if ($hoursUntilDemo <= 24 && $hoursUntilDemo > 12) {
-                $out[] = new SuggestionCandidate('📅 Demo with ' . $name . ' in 24 hours - Send email(recommended) reminder', 'email', 'reminder', 'medium', 3);
+                $out[] = new SuggestionCandidate(
+                    $isLive
+                        ? '📅 Demo with ' . $name . ' in 24 hours - Send email(recommended) reminder'
+                        : '📅 Demo link for ' . $name . ' opens in 24 hours - Send email(recommended) reminder to open it',
+                    'email', 'reminder', 'medium', 3
+                );
             }
             if ($hoursUntilDemo <= 12 && $hoursUntilDemo > 2) {
-                $out[] = new SuggestionCandidate('⏰ Demo with ' . $name . ' in 12 hours - WhatsApp(recommended) reminder', 'whatsapp', 'reminder', 'high', 2);
+                $out[] = new SuggestionCandidate(
+                    $isLive
+                        ? '⏰ Demo with ' . $name . ' in 12 hours - WhatsApp(recommended) reminder'
+                        : '⏰ Demo link for ' . $name . ' opens in 12 hours - WhatsApp(recommended) nudge to open it',
+                    'whatsapp', 'reminder', 'high', 2
+                );
             }
             if ($hoursUntilDemo <= 2 && $hoursUntilDemo > 0) {
-                $out[] = new SuggestionCandidate('📞 Demo with ' . $name . ' in 2 hours - Call(recommended) to confirm!', 'call', 'reminder', 'high', 1);
+                $out[] = new SuggestionCandidate(
+                    $isLive
+                        ? '📞 Demo with ' . $name . ' in 2 hours - Call(recommended) to confirm!'
+                        : '🔔 Demo link for ' . $name . ' opens in 2 hours - a quick message(recommended) so they don\'t forget',
+                    'call', 'reminder', 'high', 1
+                );
             }
         }
 

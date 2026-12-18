@@ -66,6 +66,52 @@ class SuggestionRuleEngineTest extends TestCase
         $this->assertSame('reminder', $c[0]->category);
     }
 
+    /**
+     * A self-serve guided-demo link has nothing for the affiliate to "confirm" or join — the
+     * reminder copy should nudge the PROSPECT to open it, not read like a two-sided appointment.
+     * No demo_meeting_link set here == the default (prefilled guided link) case.
+     */
+    public function test_demo_reminder_with_no_meeting_link_uses_self_serve_wording(): void
+    {
+        $c = $this->candidates($this->lead([
+            'status' => 'demo_scheduled',
+            'demo_scheduled_at' => now()->addMinutes(90), // 1.5h: safely inside (0,2], avoids the hour-truncation boundary
+            'last_activity_at' => now(),
+        ]));
+
+        $this->assertCount(1, $c);
+        $this->assertStringContainsString('opens in 2 hours', $c[0]->message);
+        $this->assertStringNotContainsString('Call(recommended) to confirm', $c[0]->message);
+    }
+
+    public function test_demo_reminder_with_our_own_guided_link_uses_self_serve_wording(): void
+    {
+        $c = $this->candidates($this->lead([
+            'status' => 'demo_scheduled',
+            'demo_scheduled_at' => now()->addMinutes(90), // 1.5h: safely inside (0,2], avoids the hour-truncation boundary
+            'last_activity_at' => now(),
+            'demo_meeting_link' => 'https://centresidence.com/demo?ref=AMINA10&lead=42',
+        ]));
+
+        $this->assertCount(1, $c);
+        $this->assertStringContainsString('opens in 2 hours', $c[0]->message);
+    }
+
+    /** An external Zoom/Meet link means the affiliate must show up too — "join"/"confirm" wording. */
+    public function test_demo_reminder_with_a_live_meeting_link_uses_join_wording(): void
+    {
+        $c = $this->candidates($this->lead([
+            'status' => 'demo_scheduled',
+            'demo_scheduled_at' => now()->addMinutes(90), // 1.5h: safely inside (0,2], avoids the hour-truncation boundary
+            'last_activity_at' => now(),
+            'demo_meeting_link' => 'https://meet.google.com/abc-defg-hij',
+        ]));
+
+        $this->assertCount(1, $c);
+        $this->assertStringContainsString('Call(recommended) to confirm', $c[0]->message);
+        $this->assertStringNotContainsString('opens in', $c[0]->message);
+    }
+
     public function test_converted_lead_without_recent_checkin_gets_retention(): void
     {
         $c = $this->candidates($this->lead([
