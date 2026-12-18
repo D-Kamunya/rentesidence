@@ -37,20 +37,9 @@
                         };
                     @endphp
 
-                    {{-- ══ Personal hero — dusk gradient + skyline (no property photos for affiliates) ══ --}}
+                    {{-- ══ Personal hero — same brand photo (storefront-cover.jpg) the twin pages fall back to
+                         when there's no user photo, so every "no photo available" surface reads as one system ══ --}}
                     <div class="afd-hero mb-4">
-                        <svg class="afd-skyline" viewBox="0 0 520 180" preserveAspectRatio="xMaxYMax meet" aria-hidden="true">
-                            <g fill="rgba(255,255,255,.08)">
-                                <rect x="40" y="70" width="70" height="110" rx="3"/><rect x="120" y="30" width="90" height="150" rx="3"/>
-                                <rect x="220" y="90" width="60" height="90" rx="3"/><rect x="290" y="50" width="100" height="130" rx="3"/>
-                                <rect x="400" y="100" width="80" height="80" rx="3"/>
-                            </g>
-                            <g fill="rgba(255,208,138,.55)">
-                                @foreach ([[135,45],[160,45],[185,45],[135,75],[185,75],[160,105],[135,135],[305,65],[330,65],[355,65],[305,95],[355,95],[330,125],[55,85],[80,115],[415,115],[445,145],[235,105],[255,135]] as [$wx, $wy])
-                                    <rect x="{{ $wx }}" y="{{ $wy }}" width="12" height="14" rx="1.5"/>
-                                @endforeach
-                            </g>
-                        </svg>
                         <div class="afd-hero__shade"></div>
 
                         <div class="afd-hero__body">
@@ -320,17 +309,21 @@
 
 @push('style')
 <style>
-    /* ══ Personal hero — dusk gradient + skyline (mirrors the owner dashboard's hero) ══ */
+    /* ══ Personal hero — the same storefront-cover.jpg used as the fallback scene on the shareable
+         twin pages (property/unit hero + brand card), so every brand surface with no user photo looks
+         like one system rather than each inventing its own placeholder. ══ */
     .afd-hero {
         position: relative; overflow: hidden; border-radius: 20px; min-height: 200px; color: #E6EEF8;
-        background:
-            radial-gradient(70% 120% at 100% 110%, rgba(239, 140, 52, .42) 0%, rgba(239, 140, 52, 0) 60%),
-            radial-gradient(60% 90% at 0% -20%, rgba(56, 189, 248, .20) 0%, rgba(56, 189, 248, 0) 60%),
-            linear-gradient(135deg, #0B1E3A 0%, #10294D 50%, #185FA5 130%);
+        background: #06101F url('{{ asset('assets/images/storefront-cover.jpg') }}') center center/cover no-repeat;
         box-shadow: 0 18px 40px -22px rgba(11, 30, 58, .7);
     }
-    .afd-skyline { position: absolute; right: 0; bottom: 0; height: 88%; width: 55%; }
-    .afd-hero__shade { position: absolute; inset: 0; pointer-events: none; }
+    /* Left-weighted scrim — text sits on the left, the wallet card on the right stays legible too. */
+    .afd-hero__shade {
+        position: absolute; inset: 0; pointer-events: none;
+        background:
+            linear-gradient(90deg, rgba(5,11,22,.90) 0%, rgba(5,11,22,.72) 32%, rgba(5,11,22,.30) 62%, rgba(5,11,22,.14) 100%),
+            linear-gradient(180deg, rgba(5,11,22,.20) 0%, rgba(5,11,22,0) 30%, rgba(5,11,22,0) 70%, rgba(5,11,22,.40) 100%);
+    }
     .afd-hero__body {
         position: relative; z-index: 1; padding: 26px 28px; min-height: 200px;
         display: flex; justify-content: space-between; align-items: center; gap: 20px; flex-wrap: wrap;

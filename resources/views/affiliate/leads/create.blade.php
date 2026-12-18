@@ -1,9 +1,18 @@
 @extends('affiliate.layouts.app')
 
+@push('style')
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/tom-select/2.3.1/css/tom-select.min.css">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/intl-tel-input/17.0.21/css/intlTelInput.min.css">
+@endpush
+
+{{-- These two were plain tags sitting OUTSIDE any section before, which in a Blade @extends child
+     makes them render as the literal first bytes of the response — ahead of the parent's own
+     <!doctype html>. That forced the browser to block on fetching both CDN libraries before it
+     could even start parsing the real page, which is what the tap-to-page lag on this route was. --}}
+@push('scripts')
 <script src="https://cdnjs.cloudflare.com/ajax/libs/tom-select/2.3.1/js/tom-select.complete.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/intl-tel-input/17.0.21/js/intlTelInput.min.js"></script>
+@endpush
 
 @section('content')
     <div class="main-content">
