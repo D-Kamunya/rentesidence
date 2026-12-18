@@ -71,11 +71,11 @@ class AffiliateKnowledgeBaseController extends Controller
     public function article(KnowledgeBaseArticle $article)
     {
         abort_if(
-            $article->status !== 'published' || 
+            ! $article->isVisible() || // published AND not waiting on a switched-off feature
             ($article->audience !== 'affiliates' && $article->audience !== 'both'),
             404
         );
-        
+
         // Track view
         $this->trackView($article, 'affiliate');
 

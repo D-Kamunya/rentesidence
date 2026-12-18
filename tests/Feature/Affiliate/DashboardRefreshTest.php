@@ -154,4 +154,19 @@ class DashboardRefreshTest extends TestCase
         $html = $this->dashboard()->render();
         $this->assertStringContainsString('#1 on the leaderboard', $html);
     }
+
+    /** Team program: team income never lifts a leaderboard rank, and its rows read as "Team". */
+    public function test_team_override_income_does_not_lift_the_rank_and_renders_as_team(): void
+    {
+        $now = ['period_month' => (int) now()->format('n'), 'period_year' => (int) now()->format('Y'), 'created_at' => now()];
+        DB::table('affiliate_commissions')->insert(['affiliate_id' => 2, 'source' => 'rent', 'commission_amount' => 500] + $now);
+        DB::table('affiliate_commissions')->insert(['affiliate_id' => 1, 'source' => 'rent', 'commission_amount' => 100] + $now);
+        DB::table('affiliate_commissions')->insert(['affiliate_id' => 1, 'source' => AFFILIATE_COMMISSION_SOURCE_TEAM_OVERRIDE, 'commission_amount' => 900] + $now);
+
+        $html = $this->dashboard()->render();
+
+        $this->assertStringContainsString('#2 on the leaderboard', $html); // 100 own sales < 500, despite 900 team income
+        $this->assertStringContainsString('comm-badge--team', $html);
+        $this->assertStringContainsString('Team · partner', $html);
+    }
 }

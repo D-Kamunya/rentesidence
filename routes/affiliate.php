@@ -91,6 +91,8 @@ Route::group([
             Route::get('/referrals', [ReferralsController::class, 'index'])->name('referrals.index');
             Route::get('/referrals/{owner}', [ReferralsController::class, 'show'])->name('referrals.show');
             Route::get('/leaderboard', [LeaderboardController::class, 'index'])->name('leaderboard');
+            // Team program — one level; page visible to all (calculator = the pull), building gated.
+            Route::get('/team', [\App\Http\Controllers\Affiliates\TeamController::class, 'index'])->name('team.index');
 
             // knowledge base
             Route::prefix('knowledge-base')->name('kb.')->group(function () {

@@ -67,6 +67,12 @@ class SystemDefaultsSeeder extends Seeder
             'RECURRING_COMMISSION_RATE'  => 10, // % of our take thereafter, within the window
             'RECURRING_COMMISSION_MONTHS' => 24, // how long the recurring share runs, per line (uplifted from 12 — 2026-10-28 distribution sitting; bounded so we reclaim the mature owner's full margin)
 
+            // ── Affiliate team program (one level; override paid by us ON TOP of the recruit's pay) ──
+            'TEAM_PROGRAM_ENABLED'   => 0,  // ships OFF until the one-page counsel sign-off — flip in Affiliate Settings
+            'TEAM_OVERRIDE_RATE'     => 5,  // % of the direct recruit's commission (locked 2026-11-27)
+            'TEAM_MIN_PAYING_OWNERS' => 1,  // paying (revenue-generating) owners needed to build a team + earn on it
+            'TEAM_ACTIVE_DAYS'       => 60, // recency for rent/usage revenue to count an owner as "paying"
+
             // ── Credit rail — tenant screening ──
             'screening_free_quota' => 3,    // free screenings/month on the free plan
             'screening_price'      => 30,   // price per screening credit once quota is used
