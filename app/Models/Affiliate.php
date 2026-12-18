@@ -20,12 +20,27 @@ class Affiliate extends Model
         'graduated_at',
         'activation_nudge_count',
         'activation_nudged_at',
+        'recruited_by_affiliate_id',
+        'recruited_at',
     ];
 
     protected $casts = [
         'graduated_at'         => 'datetime',
         'activation_nudged_at' => 'datetime',
+        'recruited_at'         => 'datetime',
     ];
+
+    /** The team lead who brought this affiliate on (one level — see AffiliateTeamService). */
+    public function recruiter()
+    {
+        return $this->belongsTo(Affiliate::class, 'recruited_by_affiliate_id');
+    }
+
+    /** This affiliate's DIRECT recruits (never their recruits' recruits). */
+    public function recruits(): HasMany
+    {
+        return $this->hasMany(Affiliate::class, 'recruited_by_affiliate_id');
+    }
     protected $table = 'affiliates';
 
     public function owners(): HasMany

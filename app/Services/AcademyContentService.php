@@ -83,6 +83,10 @@ class AcademyContentService
             'agreement_price'      => (float) getOption('agreement_price', 50),
             'screening_free_quota' => (int) getOption('screening_free_quota', 5),
             'agreement_free_quota' => (int) getOption('agreement_free_quota', 10),
+            // Team program (live knobs, so the KB article tracks any change to the override).
+            'team_rate'            => (float) getOption('TEAM_OVERRIDE_RATE', 5),
+            'team_min_owners'      => max(1, (int) getOption('TEAM_MIN_PAYING_OWNERS', 1)),
+            'team_active_days'     => max(1, (int) getOption('TEAM_ACTIVE_DAYS', 60)),
         ];
     }
 
@@ -114,6 +118,9 @@ class AcademyContentService
             'agreement_price'      => trim(currencyPrice($n['agreement_price'])),
             'screening_free_quota' => (string) $n['screening_free_quota'],
             'agreement_free_quota' => (string) $n['agreement_free_quota'],
+            'team_rate'            => $pct($n['team_rate']),
+            'team_min_owners'      => (string) $n['team_min_owners'],
+            'team_active_days'     => (string) $n['team_active_days'],
             'currency'          => trim(getCurrencySymbol()) ?: 'KSh',
         ];
     }

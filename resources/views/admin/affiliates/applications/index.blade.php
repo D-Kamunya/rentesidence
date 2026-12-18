@@ -145,6 +145,9 @@
                       @if ($a->county || $a->country)
                         <div class="aap-meta">{{ $a->county }}{{ $a->town ? ' · '.$a->town : '' }}{{ $a->country ? ', '.$a->country : '' }}</div>
                       @endif
+                      @if ($a->recruiter?->user)
+                        <div class="aap-meta">{{ __('Team: invited by :n', ['n' => trim($a->recruiter->user->first_name . ' ' . $a->recruiter->user->last_name)]) }}</div>
+                      @endif
                     </td>
                     <td>
                       <div>{{ $a->email }}</div>

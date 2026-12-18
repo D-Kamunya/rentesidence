@@ -92,6 +92,40 @@
                                                         </div>
                                                     </div>
                                                 </div>
+
+                                                {{-- Team program — one level; the lead's share is paid by us ON TOP of the recruit's commission. --}}
+                                                <div class="settings-inner-box bg-white theme-border radius-4 mb-25">
+                                                    <div class="settings-inner-box-fields p-20 pb-0">
+                                                        <h5 class="mb-2">{{ __('Team program') }}</h5>
+                                                        <p class="text-muted mb-20" style="font-size:13px;line-height:1.6;">
+                                                            {{ __('An affiliate with enough paying owners of their own can bring on other affiliates. On every commission a direct recruit earns, the team lead earns the override % below, paid by Centresidence on top (the recruit keeps their full commission). One level only; recruiting itself pays nothing; the override follows the recruit\'s commission window and reverses with it. Keep this OFF until counsel has signed off.') }}
+                                                        </p>
+                                                        <div class="row">
+                                                            <div class="col-md-6 mb-25">
+                                                                <label class="label-text-title color-heading font-medium mb-2">{{ __('Team program') }}</label>
+                                                                <select name="TEAM_PROGRAM_ENABLED" class="form-control">
+                                                                    <option value="0" @selected((int) getOption('TEAM_PROGRAM_ENABLED', 0) !== 1)>{{ __('Off') }}</option>
+                                                                    <option value="1" @selected((int) getOption('TEAM_PROGRAM_ENABLED', 0) === 1)>{{ __('On') }}</option>
+                                                                </select>
+                                                            </div>
+                                                            <div class="col-md-6 mb-25">
+                                                                <label class="label-text-title color-heading font-medium mb-2">{{ __('Team override (% of the recruit\'s commission)') }}</label>
+                                                                <input type="number" name="TEAM_OVERRIDE_RATE" class="form-control"
+                                                                    value="{{ getOption('TEAM_OVERRIDE_RATE', 5) }}" min="0" max="100" step="0.01">
+                                                            </div>
+                                                            <div class="col-md-6 mb-25">
+                                                                <label class="label-text-title color-heading font-medium mb-2">{{ __('Paying owners needed to build and earn on a team') }}</label>
+                                                                <input type="number" name="TEAM_MIN_PAYING_OWNERS" class="form-control"
+                                                                    value="{{ getOption('TEAM_MIN_PAYING_OWNERS', 1) }}" min="1" step="1">
+                                                            </div>
+                                                            <div class="col-md-6 mb-25">
+                                                                <label class="label-text-title color-heading font-medium mb-2">{{ __('"Paying" = rent or usage revenue within (days)') }}</label>
+                                                                <input type="number" name="TEAM_ACTIVE_DAYS" class="form-control"
+                                                                    value="{{ getOption('TEAM_ACTIVE_DAYS', 60) }}" min="1" step="1">
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                </div>
                                                 <button class="theme-btn"
                                                     title="{{ __('Update') }}">{{ __('Update') }}</button>
                                             </form>

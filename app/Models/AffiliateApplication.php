@@ -13,7 +13,7 @@ class AffiliateApplication extends Model
         'first_name', 'last_name', 'email', 'phone',
         'country', 'county', 'town',
         'pitch', 'experience', 'finance_contacts',
-        'source', 'status', 'converted_user_id', 'admin_note',
+        'source', 'status', 'converted_user_id', 'admin_note', 'recruited_by_affiliate_id',
         'agreed_at', 'consent_ip', 'consent_version',
     ];
 
@@ -36,6 +36,12 @@ class AffiliateApplication extends Model
     public static function consentStatement(): string
     {
         return __('I have read and accept the Centresidence Partner Terms. I understand this is a commission-only role — there is no salary or retainer — and that I earn recurring commission on what the owners I introduce actually do on the platform.');
+    }
+
+    /** Team program: the team lead whose link this applicant arrived through (validated at submit). */
+    public function recruiter()
+    {
+        return $this->belongsTo(Affiliate::class, 'recruited_by_affiliate_id');
     }
 
     public function scopePending($query)

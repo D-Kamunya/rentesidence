@@ -246,6 +246,24 @@
                         </div>
                     </div>
 
+                    {{-- ══ Team program — a doorway to the Team page (explainer + calculator for everyone) ══ --}}
+                    @if(!empty($teamCard))
+                        <div class="dash-card mb-4">
+                            <div class="afd-team">
+                                <div>
+                                    @if($teamCard['unlocked'])
+                                        <p class="afd-team__title">{{ __('Your team') }} · {{ trans_choice('{0} no partners yet|{1} :count partner|[2,*] :count partners', $teamCard['recruits'], ['count' => $teamCard['recruits']]) }}</p>
+                                        <p class="afd-team__sub">{{ __('Earned you :a this month, on top. Share your team link with people who can land owners.', ['a' => $cp($teamCard['this_month'])]) }}</p>
+                                    @else
+                                        <p class="afd-team__title">{{ __('Build your team') }}</p>
+                                        <p class="afd-team__sub">{{ __('Earn :r% on top of what the partners you bring on earn, paid by Centresidence. Unlocks at :n paying owner(s); you have :p.', ['r' => $teamCard['rate'], 'n' => $teamCard['min'], 'p' => $teamCard['paying']]) }}</p>
+                                    @endif
+                                </div>
+                                <a href="{{ route('affiliate.team.index') }}" class="afd-team__cta">{{ $teamCard['unlocked'] ? __('Open your team') : __('See how it works') }} ›</a>
+                            </div>
+                        </div>
+                    @endif
+
                     {{-- Recent Commissions --}}
                     <div class="dash-card">
                         <div class="dash-card__head d-flex align-items-center justify-content-between">
@@ -272,13 +290,15 @@
                                             <td class="dash-td" style="font-weight:500;font-size:14px;">{{ $commission['owner'] }}</td>
                                             <td class="dash-td" style="font-size:13px;color:#374151;">{{ $commission['package'] }}</td>
                                             <td class="dash-td">
-                                                @if($commission['type'] == NEW_CLIENT)
+                                                @if($commission['type'] === 'team')
+                                                    <span class="comm-badge comm-badge--team">{{ __('Team') }}</span>
+                                                @elseif($commission['type'] == NEW_CLIENT)
                                                     <span class="comm-badge comm-badge--new">{{ __('New') }}</span>
                                                 @else
                                                     <span class="comm-badge comm-badge--recurring">{{ __('Recurring') }}</span>
                                                 @endif
                                             </td>
-                                            <td class="dash-td" style="font-size:13px;">{{ $cp($commission['amount']) }}</td>
+                                            <td class="dash-td" style="font-size:13px;">{{ $commission['type'] === 'team' ? '—' : $cp($commission['amount']) }}</td>
                                             <td class="dash-td" style="font-size:13px;color:#6b7280;">{{ $commission['rate'] }}%</td>
                                             <td class="dash-td" style="font-weight:500;font-size:13px;color:#0F6E56;">{{ $cp($commission['commission_amount']) }}</td>
                                         </tr>
@@ -432,6 +452,14 @@
     .comm-badge { display: inline-flex; align-items: center; font-size: 11px; font-weight: 500; padding: 3px 10px; border-radius: 99px; white-space: nowrap; }
     .comm-badge--new       { background: #E1F5EE; color: #0F6E56; }
     .comm-badge--recurring { background: #f3f4f6; color: #5F5E5A; }
+    .comm-badge--team      { background: #FFF3DC; color: #8A5A0B; }
+
+    /* ── Team program band ── */
+    .afd-team { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; padding: 16px 1.25rem; }
+    .afd-team__title { font-size: 14px; font-weight: 700; color: #10294D; margin: 0 0 3px; }
+    .afd-team__sub { font-size: 12.5px; color: #6b7280; margin: 0; }
+    .afd-team__cta { background: #185FA5; color: #fff !important; font-size: 13px; font-weight: 700; padding: 9px 16px; border-radius: 9px; text-decoration: none; white-space: nowrap; }
+    .afd-team__cta:hover { background: #0F4A84; }
 
     /* ── Floating Action Button — mobile only ────────────── */
     .fab-register-lead {

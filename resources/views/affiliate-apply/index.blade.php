@@ -173,9 +173,16 @@
           <h2>Apply to join</h2>
           <p class="sub">Tell us a little about you — it takes a minute.</p>
         @endif
+        @if (!empty($teamLeadName))
+          <div class="aa-invite">
+            <span>🤝</span>
+            <span><strong>{{ $teamLeadName }} invited you to their team.</strong> Joining is free. You earn your full commission, and {{ $teamLeadName }} is there to help you land your first owners.</span>
+          </div>
+        @endif
         <form method="POST" action="{{ route('affiliate.apply.store') }}">
           @csrf
           @if (!empty($inviteToken))<input type="hidden" name="invite" value="{{ $inviteToken }}">@endif
+          @if (!empty($teamCode))<input type="hidden" name="team" value="{{ $teamCode }}">@endif
           <div class="aa-row2">
             <div class="aa-field">
               <label>First name</label>

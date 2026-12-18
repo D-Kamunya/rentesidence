@@ -67,6 +67,15 @@
                     </a>
                 </li>
 
+                @if ((int) getOption('TEAM_PROGRAM_ENABLED', 0) === 1)
+                <li>
+                    <a href="{{ route('affiliate.team.index') }}">
+                        <i class="ri-team-line"></i>
+                        <span>{{ __('Your Team') }}</span>
+                    </a>
+                </li>
+                @endif
+
                 {{-- Support — reach our team (reusable support rail). --}}
                 <li>
                     <a href="{{ route('support.index') }}">

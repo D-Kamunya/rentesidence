@@ -304,3 +304,6 @@ const AFFILIATE_COMMISSION_SOURCE_SCREENING    = 'screening';
 const AFFILIATE_COMMISSION_SOURCE_AGREEMENT    = 'agreement';
 const AFFILIATE_COMMISSION_SOURCE_GAS_TOKEN    = 'gas_token';
 const AFFILIATE_COMMISSION_SOURCE_FINANCING    = 'financing';
+// Team program (2026-12-18): a team lead's override on a DIRECT recruit's commission — paid by
+// the platform ON TOP of the recruit's full commission (never deducted from it), one level only.
+const AFFILIATE_COMMISSION_SOURCE_TEAM_OVERRIDE = 'team_override';
