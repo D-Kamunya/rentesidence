@@ -115,7 +115,6 @@ class PaymentController extends Controller
     {
         $order_id = $request->get('id', '');
         $payerId = $request->get('PayerID', NULL);
-        $payment_id = $request->get('payment_id', NULL);
         Log::info(time());
         Log::info($request->all());
         $order = Order::findOrFail($order_id);
@@ -126,11 +125,11 @@ class PaymentController extends Controller
         $gateway = Gateway::find($order->gateway_id);
         DB::beginTransaction();
         try {
-            if ($order->gateway_id == $gateway->id && $gateway->slug == MERCADOPAGO) {
-                $order->payment_id = $payment_id;
-                $order->save();
-            }
-
+            // Never trust a payment id the caller posts: this endpoint has no auth, so an
+            // attacker could submit any order id alongside a payment id they control (or one
+            // that's genuinely paid but belongs to someone else) and have it verified against
+            // OUR order. Always confirm against the payment id this order's own checkout
+            // already stored server-side (see placeOrder()/checkout() above).
             $payment_id = $order->payment_id;
 
             $gatewayBasePayment = new Payment($gateway->slug, ['currency' => $order->gateway_currency]);
