@@ -15,9 +15,13 @@
         table.lines td { padding: 5px; border-bottom: 1px solid #f3f4f6; }
         .r { text-align: right; }
         .note { color: #6b7280; font-size: 9.5px; margin-top: 14px; line-height: 1.5; }
+        .mri-brand { margin-bottom: 14px; padding-bottom: 8px; border-bottom: 1.5px solid #185FA5; }
     </style>
 </head>
 <body>
+    <div class="mri-brand">
+        @include('common.partials.doc-brand-pdf', ['docTitle' => __('Monthly Rental Income Report')])
+    </div>
     <h1>{{ __('Monthly Rental Income — :month', ['month' => $c['period']->format('F Y')]) }}</h1>
     <p class="sub">{{ trim(($owner->first_name ?? '') . ' ' . ($owner->last_name ?? '')) }} · {{ __('Prepared :date', ['date' => now()->format('j M Y')]) }}</p>
 

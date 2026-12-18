@@ -189,6 +189,16 @@ class MriReportTest extends TestCase
         $this->assertSame(0, $this->svc()->remindUnfiled(Carbon::parse('2026-12-18')));  // only once
     }
 
+    public function test_the_pdf_carries_the_cs_mark(): void
+    {
+        $this->invoice(11, 1, [1 => 20000]);
+        $html = $this->svc()->pdfHtml(10, Carbon::parse('2026-11-01'));
+
+        $this->assertStringContainsString('data:image/png;base64,', $html);
+        $this->assertStringContainsString('Real Estate. Simplified. Connected.', $html);
+        $this->assertStringContainsString('Monthly Rental Income Report', $html);
+    }
+
     public function test_paid_at_is_stamped_when_an_invoice_becomes_paid(): void
     {
         $id = $this->invoice(11, 1, [1 => 20000], INVOICE_STATUS_PENDING, null);

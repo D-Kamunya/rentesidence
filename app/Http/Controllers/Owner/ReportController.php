@@ -39,7 +39,10 @@ class ReportController extends Controller
             return $this->exportCsv($payload, $filename);
         }
 
-        $payload['logo']      = $this->convertToBase64(getSettingImage('app_logo'));
+        // The owner's own report, so their own letterhead leads (same call the tenant invoice
+        // print already makes); when they've never set one up in Profile → Print Details, fall
+        // back to the CS mark. Either way the footer says who built the report.
+        $payload['logo']      = \App\Support\BrandedDocument::ownerLogoBase64(auth()->id());
         $payload['appName']   = $appName;
         $payload['ownerName'] = $ownerName;
 
@@ -90,7 +93,10 @@ class ReportController extends Controller
     public function lossProfitByMonth(Request $request)
     {
         $data['pageTitle'] = __('Loss Profit By Month Report');
-        $data['lossProfits'] = $this->reportService->lossProfitByMonth();
+        if ($request->ajax()) {
+            return $this->reportService->lossProfitByMonthTable();
+        }
+        $data['properties'] = $this->propertyService->getAll();
         return view('owner.report.earning-by-month', $data);
     }
 

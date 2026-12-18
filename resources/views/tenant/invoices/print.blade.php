@@ -247,8 +247,17 @@
         }
 
         .inv-footer__powered {
+            display: flex;
+            align-items: center;
+            gap: 6px;
             font-size: 11px;
-            color: #c4c4c4;
+            color: #9ca3af;
+        }
+        .inv-footer__powered img {
+            width: 16px;
+            height: 16px;
+            border-radius: 4px;
+            display: block;
         }
 
         /* ── Print button (screen only) ──────────────────────── */
@@ -462,7 +471,8 @@
                 {{ __('Thank you for your business.') }}
             </span>
             <span class="inv-footer__powered">
-                {{ $invoice->invoice_no }} &middot; {{ now()->format('d M Y') }}
+                <img src="{{ asset('assets/images/cs-icon.png') }}" alt="">
+                {{ __('Powered by Centresidence') }} &middot; {{ $invoice->invoice_no }} &middot; {{ now()->format('d M Y') }}
             </span>
         </div>
 

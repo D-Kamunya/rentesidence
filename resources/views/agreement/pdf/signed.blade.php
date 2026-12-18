@@ -26,9 +26,14 @@
         table.audit th, table.audit td { text-align: left; font-size: 10.5px; padding: 4px 6px; border-bottom: 0.5px solid #eee; }
         table.audit th { color: #6b7280; text-transform: uppercase; letter-spacing: .04em; font-size: 9px; }
         .badge { display: inline-block; background: #E1F5EE; color: #0F6E56; padding: 2px 8px; border-radius: 99px; font-size: 10px; }
+        .agreement-brand { margin-bottom: 16px; padding-bottom: 10px; border-bottom: 1.5px solid #185FA5; }
     </style>
 </head>
 <body>
+
+    <div class="agreement-brand">
+        @include('common.partials.doc-brand-pdf', ['docTitle' => __('Signed Agreement')])
+    </div>
 
     {{-- ── Agreement terms (frozen, autofilled) — template source only ── --}}
     @if ($agreement->body)

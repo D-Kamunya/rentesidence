@@ -33,6 +33,8 @@
                         </nav>
                     </div>
 
+                    @include('common.partials.doc-brand-strip')
+
                     {{-- Receipt Card --}}
                     <div class="receipt-wrapper" id="receiptCard">
 

@@ -132,6 +132,8 @@
         <a href="{{ route('tenant.invoice.index') }}" class="rcpt-btn rcpt-btn--ghost">{{ __('My Invoices') }}</a>
     </div>
 
+    @include('common.partials.doc-brand-strip')
+
     {{-- ── Receipt document ──────────────────────────────────────────── --}}
     <div class="receipt-wrapper" id="receiptCard">
 

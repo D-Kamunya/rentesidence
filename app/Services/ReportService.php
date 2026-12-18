@@ -66,21 +66,31 @@ class ReportService
             ->make(true);
     }
 
-    public function lossProfitByMonth()
+    /**
+     * Month-by-month income/expense, keyed 'Y-m' → ['month','income','expense']. Whole-portfolio
+     * by default; pass a property_id to see one property's own P&L instead (mirrors the
+     * property_id filter earning()/expenses() already support).
+     */
+    public function lossProfitByMonth(?int $propertyId = null): array
     {
         // Scope to the authenticated owner — every other report method scopes by
         // owner_user_id; without it this aggregated the ENTIRE platform's invoices/expenses
         // (cross-owner data leak) AND spanned every month between the platform-wide earliest
         // and latest record, which is what made the page load forever.
-        $invoices = Invoice::query()
+        $invoiceQuery = Invoice::query()
             ->select(
                 DB::raw('sum(invoices.amount) as `income`'),
                 DB::raw("DATE_FORMAT(invoices.due_date,'%Y-%m') as month"),
             )
             ->where('invoices.owner_user_id', auth()->id())
             ->where('invoices.status', INVOICE_STATUS_PAID)
-            ->groupBy(DB::raw('YEAR(invoices.due_date),MONTH(invoices.due_date)'))
-            ->get();
+            ->groupBy(DB::raw('YEAR(invoices.due_date),MONTH(invoices.due_date)'));
+
+        if ($propertyId) {
+            $invoiceQuery->where('invoices.property_id', $propertyId);
+        }
+
+        $invoices = $invoiceQuery->get();
 
         $maxInvDate = '2000-12';
         $minInvDate = '2034-01';
@@ -92,14 +102,19 @@ class ReportService
                 $minInvDate = $invoice->month;
             }
         }
-        $expenses = Expense::query()
+        $expenseQuery = Expense::query()
             ->select(
                 DB::raw('sum(total_amount) as `expense`'),
                 DB::raw("DATE_FORMAT(created_at,'%Y-%m') as month"),
             )
             ->where('owner_user_id', auth()->id())
-            ->groupBy(DB::raw('YEAR(created_at),MONTH(created_at)'))
-            ->get();
+            ->groupBy(DB::raw('YEAR(created_at),MONTH(created_at)'));
+
+        if ($propertyId) {
+            $expenseQuery->where('property_id', $propertyId);
+        }
+
+        $expenses = $expenseQuery->get();
 
         foreach ($expenses as $expense) {
             if ($expense->month > $maxInvDate) {
@@ -135,6 +150,24 @@ class ReportService
             }
         }
         return $data;
+    }
+
+    /** DataTables (paginated/searchable) wrapper around lossProfitByMonth() for the screen. */
+    public function lossProfitByMonthTable()
+    {
+        $propertyId = request('property_id') ?: null;
+        $rows = collect($this->lossProfitByMonth($propertyId ? (int) $propertyId : null))->values();
+
+        return datatables($rows)
+            ->addIndexColumn()
+            ->addColumn('month', fn ($r) => $r['month'])
+            ->addColumn('income', fn ($r) => currencyPrice($r['income']))
+            ->addColumn('expense', fn ($r) => currencyPrice($r['expense']))
+            ->addColumn('profit_loss', fn ($r) => currencyPrice($r['income'] - $r['expense']))
+            ->with('total_income', $rows->sum('income'))
+            ->with('total_expense', $rows->sum('expense'))
+            ->rawColumns(['month', 'income', 'expense', 'profit_loss'])
+            ->make(true);
     }
 
     public function expenses()

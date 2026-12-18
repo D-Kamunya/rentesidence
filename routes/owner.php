@@ -354,7 +354,7 @@ Route::group(['prefix' => 'owner', 'as' => 'owner.', 'middleware' => ['auth', 'o
         Route::get('tenant', [ReportController::class, 'tenant'])->name('tenant');
 
         // Server-side full-dataset PDF export (no page truncation). {report} is one of
-        // tenant|earning|expenses|lease|occupancy|maintenance.
+        // tenant|earning|expenses|lease|occupancy|maintenance|loss-profit.
         Route::get('export/{report}', [ReportController::class, 'export'])->name('export');
     });
 

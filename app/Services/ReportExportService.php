@@ -30,6 +30,7 @@ class ReportExportService
             'lease'       => 'leases',
             'occupancy'   => 'occupancy',
             'maintenance' => 'maintenance',
+            'loss-profit' => 'lossProfit',
         ];
 
         if (! isset($map[$report])) {
@@ -223,6 +224,36 @@ class ReportExportService
             'headers' => ['SL', __('Property'), __('Address'), __('Units'), __('Available'), __('Turn Over')],
             'rows'    => $data,
             'totals'  => null,
+        ];
+    }
+
+    /** Mirrors App\Services\ReportService::lossProfitByMonth() — already owner-scoped there. */
+    private function lossProfit(): array
+    {
+        $propertyId = $this->filters()['property_id'];
+        $rows = app(ReportService::class)->lossProfitByMonth($propertyId ? (int) $propertyId : null);
+
+        $totalIncome = 0;
+        $totalExpense = 0;
+
+        $data = collect($rows)->values()->map(function ($r, $i) use (&$totalIncome, &$totalExpense) {
+            $totalIncome += $r['income'];
+            $totalExpense += $r['expense'];
+
+            return [
+                $i + 1,
+                $r['month'],
+                currencyPrice($r['income']),
+                currencyPrice($r['expense']),
+                currencyPrice($r['income'] - $r['expense']),
+            ];
+        })->all();
+
+        return [
+            'title'   => __('Loss Profit By Month Report'),
+            'headers' => ['SL', __('Month'), __('Income'), __('Expense'), __('Profit/Loss')],
+            'rows'    => $data,
+            'totals'  => ['', __('Total'), currencyPrice($totalIncome), currencyPrice($totalExpense), currencyPrice($totalIncome - $totalExpense)],
         ];
     }
 
