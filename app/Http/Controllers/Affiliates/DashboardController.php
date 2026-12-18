@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Affiliates;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\UserRequest;
 use App\Services\AffiliateCommissionService;
+use App\Services\AffiliateEngagementService;
 use App\Models\User;
 use App\Models\AcademyModule;
 use App\Models\AffiliateCommission;
@@ -11,6 +12,7 @@ use App\Models\AffiliateCommissionPayment;
 use App\Models\AffiliateWithdrawal;
 use App\Models\Lead;
 use App\Models\LeadSuggestion;
+use App\Models\Owner;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
@@ -119,7 +121,7 @@ class DashboardController extends Controller
             ->toArray();
 
         // Latest 10 commissions for current month
-        $recentCommissions = AffiliateCommission::with(['owner', 'subscription.package'])
+        $recentCommissions = AffiliateCommission::with(['owner.user', 'subscription.package'])
             ->where('affiliate_id', $affiliateId)
             ->where('period_month', $month)
             ->where('period_year', $year)
@@ -129,8 +131,10 @@ class DashboardController extends Controller
             ->map(function ($commission) {
                 return [
                     'date' => $commission->created_at->format('Y-m-d'),
-                    'owner' => $commission->owner->name ?? 'N/A',
-                    'package' => $commission->subscription->package->name ?? 'N/A',
+                    // Owner has no 'name' of its own — it lives on the related user. This was
+                    // reading $commission->owner->name (undefined → always "N/A") before.
+                    'owner' => $commission->owner?->user?->name ?? 'N/A',
+                    'package' => $commission->subscription?->package?->name ?? 'N/A',
                     'type' => $commission->type,
                     'amount' => $commission->subscription_amount,
                     'rate' => $commission->commission_rate,           // 👈 Add this
@@ -170,7 +174,82 @@ class DashboardController extends Controller
             $totalSuggestions = $suggestionCounts->sum('total');
             $urgentSuggestions = $suggestionCounts->sum('urgent_count');
             $leadsWithSuggestions = $suggestionCounts->count();
+
+        // ── Dashboard refresh (2026-12-18): stage-aware journey + 4-KPI money picture ──
+
+        // Journey stage — the SAME single source of truth the engagement email cadence uses, so
+        // the dashboard and the nudge emails never disagree ([[affiliate-dashboard-refresh-scope]]).
+        $affiliateRow = $user->affiliate;
+        $journeyStage = AffiliateEngagementService::currentStage($affiliateRow);
+
+        // Referral link — identical construction to MarketingToolController, so "copy my link"
+        // on the dashboard is always the same link the Marketing Tools page shows.
+        $referralCode = $affiliateRow->referral_code ?? null;
+        $referralUrl  = $referralCode ? route('frontend', ['referral' => $referralCode]) . '#contact-us' : null;
+
+        // Pipeline — leads by their one canonical lifecycle state (Lead::displayState()).
+        $allLeads = Lead::where('affiliate_id', $leadsaffiliateId)->get(['id', 'status', 'ownership_expires_at', 'created_at']);
+        $wonLeadsCount = $allLeads->filter(fn ($l) => $l->displayState() === 'won')->count();
+        $livePipelineCount = $allLeads->filter(fn ($l) => ! in_array($l->displayState(), ['won', 'rejected', 'lost', 'expired'], true))->count();
+
+        // Network — owners referred, and how many are still active (same 30-day definition
+        // ReferralsController already uses, so the two pages never disagree).
+        $activeOwnersCount = Owner::where('affiliate_id', $affiliateId)
+            ->whereHas('commissions', fn ($q) => $q->where('affiliate_id', $affiliateId)->where('created_at', '>=', now()->subDays(30)))
+            ->count();
+
+        // Runway — per [[affiliate-commission-model]], subscription commission runs for a bounded
+        // window from the owner's FIRST subscription commission. Surface the owners whose window
+        // closes soonest, so the affiliate can see who's about to need re-engaging.
+        $recurringMonths = (int) (getOption('RECURRING_COMMISSION_MONTHS') ?: 12);
+        $runway = AffiliateCommission::where('affiliate_id', $affiliateId)
+            ->where('source', AFFILIATE_COMMISSION_SOURCE_SUBSCRIPTION)
+            ->select('owner_id', \DB::raw('MIN(created_at) as first_at'))
+            ->groupBy('owner_id')
+            ->get()
+            ->map(fn ($r) => ['owner_id' => $r->owner_id, 'ends_at' => Carbon::parse($r->first_at)->addMonths($recurringMonths)])
+            ->filter(fn ($r) => $r['ends_at']->isFuture())
+            ->sortBy('ends_at')
+            ->take(3)
+            ->values();
+        if ($runway->isNotEmpty()) {
+            $runwayOwners = Owner::with('user')->whereIn('id', $runway->pluck('owner_id'))->get()->keyBy('id');
+            $runway = $runway->map(function ($r) use ($runwayOwners) {
+                $r['name'] = optional(optional($runwayOwners->get($r['owner_id']))->user)->name ?? __('an owner');
+                return $r;
+            });
+        }
+
+        // Sparklines — trailing 6 months, oldest first (matches $commissionTrends' own order).
+        $monthsBack = collect(range(5, 0))->map(fn ($i) => now()->subMonths($i));
+        $earningsSpark = array_column($commissionTrends, 'amount');
+        // Pad to 6 points if the payout history is shorter, so every KPI's spark is the same width.
+        $earningsSpark = array_pad(array_slice($earningsSpark, -6), -6, 0);
+        $pipelineSpark = $monthsBack->map(fn ($m) => Lead::where('affiliate_id', $leadsaffiliateId)
+            ->whereYear('created_at', $m->year)->whereMonth('created_at', $m->month)->count())->toArray();
+        $withdrawSpark = $monthsBack->map(fn ($m) => (float) AffiliateWithdrawal::where('affiliate_id', $affiliateId)
+            ->where('status', AFFILIATE_WITHDRAWAL_APPROVED)
+            ->whereYear('created_at', $m->year)->whereMonth('created_at', $m->month)->sum('amount'))->toArray();
+        $networkSpark = $monthsBack->map(fn ($m) => AffiliateCommission::where('affiliate_id', $affiliateId)
+            ->select('owner_id')->distinct()
+            ->whereYear('created_at', $m->year)->whereMonth('created_at', $m->month)->count())->toArray();
+
+        // Leaderboard rank — only ever shown top-10 (never a discouraging low rank), per the
+        // confirmed decision in [[affiliate-dashboard-refresh-scope]].
+        $myTotalEarned = AffiliateCommission::where('affiliate_id', $affiliateId)->sum('commission_amount');
+        $leaderboardRank = $myTotalEarned > 0
+            ? 1 + AffiliateCommission::select('affiliate_id')->groupBy('affiliate_id')
+                ->havingRaw('SUM(commission_amount) > ?', [$myTotalEarned])->get()->count()
+            : null;
+        $showRank = $leaderboardRank !== null && $leaderboardRank <= 10;
+
         // Pass the data to the view
-        return view('affiliate.dashboard', compact('summary', 'totalLeads', 'newModules', 'commissionTrends', 'recentCommissions', 'isCertified', 'suggestionCounts', 'pendingWithdrawalsCount', 'totalSuggestions','urgentSuggestions', 'leadsWithSuggestions', 'earningsBySource', 'ownersGeneratedThisMonth'));
+        return view('affiliate.dashboard', compact(
+            'summary', 'totalLeads', 'newModules', 'commissionTrends', 'recentCommissions', 'isCertified',
+            'suggestionCounts', 'pendingWithdrawalsCount', 'totalSuggestions', 'urgentSuggestions', 'leadsWithSuggestions',
+            'earningsBySource', 'ownersGeneratedThisMonth', 'journeyStage', 'referralUrl', 'wonLeadsCount',
+            'livePipelineCount', 'activeOwnersCount', 'runway', 'earningsSpark', 'pipelineSpark', 'withdrawSpark',
+            'networkSpark', 'leaderboardRank', 'showRank'
+        ));
     }
 }
