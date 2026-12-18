@@ -85,9 +85,30 @@ class KnowledgeBaseArticle extends Model
         return $this->hasMany(KnowledgeBaseArticleView::class, 'kb_article_id');
     }
 
+    /**
+     * Articles that explain a feature still switched OFF — [slug => the setting that switches it on].
+     * They ship with the feature but stay invisible everywhere (lists, search, direct link) until the
+     * switch flips, so the KB never teaches something an affiliate can't use yet.
+     */
+    public const FEATURE_GATES = [
+        'af-team-program' => 'TEAM_PROGRAM_ENABLED',
+    ];
+
+    /** Slugs whose feature is currently off. */
+    public static function featureGatedSlugs(): array
+    {
+        return array_keys(array_filter(self::FEATURE_GATES, fn ($option) => (int) getOption($option, 0) !== 1));
+    }
+
+    /** Published AND not waiting on a switched-off feature. */
+    public function isVisible(): bool
+    {
+        return $this->status === 'published' && ! in_array($this->slug, self::featureGatedSlugs(), true);
+    }
+
     public function scopePublished($query)
     {
-        return $query->where('status', 'published');
+        return $query->where('status', 'published')->whereNotIn('slug', self::featureGatedSlugs());
     }
 
     public function scopeForAudience($query, string $audience)

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\AffiliateApplication;
 use App\Models\User;
 use App\Services\AffiliateService;
+use App\Services\AffiliateTeamService;
 use App\Support\AffiliateInvite;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -29,9 +30,15 @@ class AffiliateApplicationController extends Controller
         // an expired link degrades to a gentle "invite closed" notice; everyone else is organic.
         $inviteState = AffiliateInvite::classify($request->query('invite'));
 
+        // Team link (?team=<lead's code>): show who invited them, and carry the code to submit. The
+        // lead is re-validated on submit; an ineligible/unknown code simply shows nothing.
+        $teamLead = app(AffiliateTeamService::class)->recruiterForLink($request->query('team'), null);
+
         return view('affiliate-apply.index', [
             'inviteState' => $inviteState,
             'inviteToken' => $inviteState === 'none' ? null : $request->query('invite'),
+            'teamCode'    => $teamLead ? $teamLead->referral_code : null,
+            'teamLeadName'=> $teamLead ? trim((string) $teamLead->user->first_name) : null,
         ]);
     }
 
@@ -66,6 +73,10 @@ class AffiliateApplicationController extends Controller
 
         unset($data['agree']); // the checkbox gates submission; it isn't a column — consent is recorded below.
 
+        // Team link → the team lead, re-validated now (program on, active producer, not their own link).
+        $teamLead = app(AffiliateTeamService::class)->recruiterForLink($request->input('team'), $data['email'], $data['phone']);
+        $data['recruited_by_affiliate_id'] = $teamLead?->id;
+
         // Recorded consent to the commission-only Partner Terms (auditable e-consent on the row).
         $consent = [
             'agreed_at'       => now(),
@@ -88,6 +99,7 @@ class AffiliateApplicationController extends Controller
                     'country'        => $data['country'],
                     'county'         => $data['county'],
                     'town'           => $data['town'] ?? null,
+                    'recruited_by_affiliate_id' => $data['recruited_by_affiliate_id'],
                 ]);
 
                 AffiliateApplication::create($data + $consent + [
@@ -115,7 +127,12 @@ class AffiliateApplicationController extends Controller
             ->where('status', AffiliateApplication::STATUS_PENDING)->first();
 
         if ($existing) {
-            $existing->update($data + $consent);
+            // A re-submission without a team link keeps the team lead the first one carried.
+            $refresh = $data;
+            if (empty($refresh['recruited_by_affiliate_id'])) {
+                unset($refresh['recruited_by_affiliate_id']);
+            }
+            $existing->update($refresh + $consent);
         } else {
             $application = AffiliateApplication::create(
                 $data + $consent + [

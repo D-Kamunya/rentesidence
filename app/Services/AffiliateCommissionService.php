@@ -541,7 +541,14 @@ class AffiliateCommissionService
                 return $existing; // already credited — idempotent no-op
             }
 
-            $commission = AffiliateCommission::create([
+            // Team-override link columns are written ONLY on override rows, so an ordinary commission
+            // insert never names them (safe in the window between a deploy's pull and its migrate).
+            $teamLink = array_filter([
+                'parent_commission_id' => $attrs['parent_commission_id'] ?? null,
+                'recruit_affiliate_id' => $attrs['recruit_affiliate_id'] ?? null,
+            ], fn ($v) => $v !== null);
+
+            $commission = AffiliateCommission::create($teamLink + [
                 'affiliate_id'            => $attrs['affiliate_id'],
                 'owner_id'                => $attrs['owner_id'] ?? null,
                 'product'                 => $product,
@@ -561,6 +568,18 @@ class AffiliateCommissionService
             ]);
 
             $this->recalculatePeriodSummary($attrs['affiliate_id'], $attrs['period_month'], $attrs['period_year']);
+
+            // Team program: the recruit's team lead earns an override ON TOP (paid by us — this
+            // row is never altered). Committed together with the parent; isolated in a nested
+            // transaction (savepoint) so an override hiccup can never lose the recruit's own
+            // commission. Override rows never trigger another override (one level).
+            if ($source !== AFFILIATE_COMMISSION_SOURCE_TEAM_OVERRIDE) {
+                try {
+                    DB::transaction(fn () => app(AffiliateTeamService::class)->applyOverride($commission));
+                } catch (\Throwable $e) {
+                    Log::error("Team override failed (parent commission {$commission->id}) — " . $e->getMessage());
+                }
+            }
 
             return $commission;
         });

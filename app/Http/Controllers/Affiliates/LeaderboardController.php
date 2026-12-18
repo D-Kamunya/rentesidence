@@ -43,10 +43,18 @@ class LeaderboardController extends Controller
         // ── Name expression (handles nullable last_name) ──
         $nameExpr = DB::raw("CONCAT(users.first_name, ' ', COALESCE(users.last_name, '')) as name");
 
+        // Leaderboards rank OWN sales only — team override income never enters a ranking, so no
+        // board ever rewards building a team over landing owners.
+        $ownSales = function ($join) {
+            $join->on('affiliates.id', '=', 'affiliate_commissions.affiliate_id')
+                ->where(fn ($q) => $q->whereNull('affiliate_commissions.source')
+                    ->orWhere('affiliate_commissions.source', '!=', AFFILIATE_COMMISSION_SOURCE_TEAM_OVERRIDE));
+        };
+
         // ── Top Earners (by total commission) ──
         $topEarnersQuery = Affiliate::query()
             ->join('users', 'affiliates.user_id', '=', 'users.id')
-            ->leftJoin('affiliate_commissions', 'affiliates.id', '=', 'affiliate_commissions.affiliate_id')
+            ->leftJoin('affiliate_commissions', $ownSales)
             ->select(
                 'affiliates.id',
                 'affiliates.referral_code',
@@ -61,7 +69,7 @@ class LeaderboardController extends Controller
         // ── Top Recruiters (by number of referrals) ──
         $topRecruitersQuery = Affiliate::query()
             ->join('users', 'affiliates.user_id', '=', 'users.id')
-            ->leftJoin('affiliate_commissions', 'affiliates.id', '=', 'affiliate_commissions.affiliate_id')
+            ->leftJoin('affiliate_commissions', $ownSales)
             ->select(
                 'affiliates.id',
                 'affiliates.referral_code',
@@ -132,6 +140,7 @@ class LeaderboardController extends Controller
         // load an owner's or another affiliate's identity into this payload (privacy hygiene — the
         // commission row already proves the win; the names would only expose unrelated people).
         $recentBigWins = AffiliateCommission::where('created_at', '>=', now()->subDays(7))
+            ->ownSales() // sales wins only — never team income
             ->where('commission_amount', '>=', 100)
             ->orderByDesc('commission_amount')
             ->take(10)

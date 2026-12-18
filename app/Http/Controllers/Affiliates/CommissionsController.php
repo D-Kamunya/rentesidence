@@ -74,7 +74,7 @@ class CommissionsController extends Controller
         $rows = AffiliateCommission::where('affiliate_id', $affiliateId)
             ->where('period_month', $month)
             ->where('period_year', $year)
-            ->with(['owner.user'])      // 👈 Eager load owner.user relationship
+            ->with(['owner.user', 'recruit.user'])      // recruit = team override rows
             ->get();
 
         $subscription = $rows->where('source', AFFILIATE_COMMISSION_SOURCE_SUBSCRIPTION)
@@ -112,10 +112,14 @@ class CommissionsController extends Controller
             AFFILIATE_COMMISSION_SOURCE_RENT,
             AFFILIATE_COMMISSION_SOURCE_MARKETPLACE,
         ];
+        $labels[AFFILIATE_COMMISSION_SOURCE_TEAM_OVERRIDE] = __('Team share');
         $other = $rows->whereNotIn('source', $bucketed)
             ->map(fn($r) => [
                 'date'             => $r->created_at->format('d M Y'),
-                'owner'            => $r->owner?->user?->name ?? $r->owner?->name ?? '—',
+                // Team override rows carry no owner (the recruit's owners stay private) — name the partner.
+                'owner'            => $r->source === AFFILIATE_COMMISSION_SOURCE_TEAM_OVERRIDE
+                    ? __('Team · :n', ['n' => $r->recruit?->user?->first_name ?? __('partner')])
+                    : ($r->owner?->user?->name ?? $r->owner?->name ?? '—'),
                 'source'           => $labels[$r->source] ?? ucwords(str_replace('_', ' ', (string) $r->source)),
                 'rate'             => $r->commission_rate,
                 'commission_amount'=> $r->commission_amount,

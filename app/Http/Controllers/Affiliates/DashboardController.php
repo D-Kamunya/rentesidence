@@ -121,7 +121,7 @@ class DashboardController extends Controller
             ->toArray();
 
         // Latest 10 commissions for current month
-        $recentCommissions = AffiliateCommission::with(['owner.user', 'subscription.package'])
+        $recentCommissions = AffiliateCommission::with(['owner.user', 'subscription.package', 'recruit.user'])
             ->where('affiliate_id', $affiliateId)
             ->where('period_month', $month)
             ->where('period_year', $year)
@@ -129,6 +129,18 @@ class DashboardController extends Controller
             ->take(10)
             ->get()
             ->map(function ($commission) {
+                // Team override rows have no owner — name the partner it came from instead.
+                if ($commission->source === AFFILIATE_COMMISSION_SOURCE_TEAM_OVERRIDE) {
+                    return [
+                        'date'              => $commission->created_at->format('Y-m-d'),
+                        'owner'             => __('Team · :n', ['n' => optional(optional($commission->recruit)->user)->first_name ?? __('partner')]),
+                        'package'           => __('Team share'),
+                        'type'              => 'team',
+                        'amount'            => 0,
+                        'rate'              => $commission->commission_rate,
+                        'commission_amount' => $commission->commission_amount,
+                    ];
+                }
                 return [
                     'date' => $commission->created_at->format('Y-m-d'),
                     // Owner has no 'name' of its own — it lives on the related user. This was
@@ -230,18 +242,37 @@ class DashboardController extends Controller
         $withdrawSpark = $monthsBack->map(fn ($m) => (float) AffiliateWithdrawal::where('affiliate_id', $affiliateId)
             ->where('status', AFFILIATE_WITHDRAWAL_APPROVED)
             ->whereYear('created_at', $m->year)->whereMonth('created_at', $m->month)->sum('amount'))->toArray();
+        // Owners only — team override rows carry no owner (whereNotNull keeps a NULL from counting as one).
         $networkSpark = $monthsBack->map(fn ($m) => AffiliateCommission::where('affiliate_id', $affiliateId)
+            ->whereNotNull('owner_id')
             ->select('owner_id')->distinct()
             ->whereYear('created_at', $m->year)->whereMonth('created_at', $m->month)->count())->toArray();
 
         // Leaderboard rank — only ever shown top-10 (never a discouraging low rank), per the
-        // confirmed decision in [[affiliate-dashboard-refresh-scope]].
-        $myTotalEarned = AffiliateCommission::where('affiliate_id', $affiliateId)->sum('commission_amount');
+        // confirmed decision in [[affiliate-dashboard-refresh-scope]]. Ranks OWN sales only — team
+        // income never enters a leaderboard (same rule as LeaderboardController).
+        $myTotalEarned = AffiliateCommission::where('affiliate_id', $affiliateId)->ownSales()->sum('commission_amount');
         $leaderboardRank = $myTotalEarned > 0
-            ? 1 + AffiliateCommission::select('affiliate_id')->groupBy('affiliate_id')
+            ? 1 + AffiliateCommission::ownSales()
+                ->select('affiliate_id')->groupBy('affiliate_id')
                 ->havingRaw('SUM(commission_amount) > ?', [$myTotalEarned])->get()->count()
             : null;
         $showRank = $leaderboardRank !== null && $leaderboardRank <= 10;
+
+        // Team program band — shown only while the program is switched on.
+        $team = app(\App\Services\AffiliateTeamService::class);
+        $teamCard = null;
+        if ($team->enabled()) {
+            $paying = $team->payingOwnerCount($affiliateId);
+            $teamCard = [
+                'unlocked'   => $paying >= $team->minPayingOwners(),
+                'paying'     => $paying,
+                'min'        => $team->minPayingOwners(),
+                'rate'       => rtrim(rtrim(number_format($team->rate(), 2), '0'), '.'),
+                'recruits'   => \App\Models\Affiliate::where('recruited_by_affiliate_id', $affiliateId)->count(),
+                'this_month' => $team->teamEarnings($affiliateId)['this_month'],
+            ];
+        }
 
         // Pass the data to the view
         return view('affiliate.dashboard', compact(
@@ -249,7 +280,7 @@ class DashboardController extends Controller
             'suggestionCounts', 'pendingWithdrawalsCount', 'totalSuggestions', 'urgentSuggestions', 'leadsWithSuggestions',
             'earningsBySource', 'ownersGeneratedThisMonth', 'journeyStage', 'referralUrl', 'wonLeadsCount',
             'livePipelineCount', 'activeOwnersCount', 'runway', 'earningsSpark', 'pipelineSpark', 'withdrawSpark',
-            'networkSpark', 'leaderboardRank', 'showRank'
+            'networkSpark', 'leaderboardRank', 'showRank', 'teamCard'
         ));
     }
 }

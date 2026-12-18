@@ -47,6 +47,12 @@ class AffiliateService
             $affiliate->country = $data['country'] ?? null;
             $affiliate->county  = $data['county'] ?? null;
             $affiliate->town    = $data['town'] ?? null;
+            // Team program: a brand-new account created from a team link is linked to that team
+            // lead (one level). Resolved + validated upstream (AffiliateTeamService::recruiterForLink).
+            if (! empty($data['recruited_by_affiliate_id'])) {
+                $affiliate->recruited_by_affiliate_id = (int) $data['recruited_by_affiliate_id'];
+                $affiliate->recruited_at = now();
+            }
             $affiliate->save();
 
             DB::commit();
@@ -73,6 +79,11 @@ class AffiliateService
         // In-app welcome support thread (points them to the academy → first lead). Idempotent +
         // fail-safe (the service swallows its own errors), so it never affects account creation.
         \App\Services\AffiliateWelcomeService::send($user);
+
+        // Team program: tell the team lead their recruit's account is live (fail-safe).
+        if ($affiliate->recruited_by_affiliate_id) {
+            app(AffiliateTeamService::class)->announceJoin($affiliate);
+        }
 
         return $user;
     }

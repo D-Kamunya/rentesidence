@@ -26,6 +26,7 @@ class AffiliateApplicationController extends Controller
         $status = $request->input('status', AffiliateApplication::STATUS_PENDING);
 
         $applications = AffiliateApplication::query()
+            ->with('recruiter.user')
             ->when($status !== 'all', fn ($q) => $q->where('status', $status))
             ->latest()
             ->paginate(20)
@@ -192,6 +193,9 @@ class AffiliateApplicationController extends Controller
                 'country'        => $application->country,
                 'county'         => $application->county,
                 'town'           => $application->town,
+                // Team program: carried from the team link (validated at submit). Brand-new accounts
+                // only — the restore/recovery branch above deliberately never attributes.
+                'recruited_by_affiliate_id' => $application->recruited_by_affiliate_id,
             ]);
 
             $application->update([

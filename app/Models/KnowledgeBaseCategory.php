@@ -44,7 +44,8 @@ class KnowledgeBaseCategory extends Model
 
     public function publishedArticles(): HasMany
     {
-        return $this->articles()->where('status', 'published');
+        return $this->articles()->where('status', 'published')
+            ->whereNotIn('slug', KnowledgeBaseArticle::featureGatedSlugs()); // hide switched-off features
     }
 
     // Remove the articlesForAudience method as a relationship
