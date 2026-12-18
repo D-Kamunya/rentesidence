@@ -241,10 +241,19 @@
                                                 <path d="M5 1v3M11 1v3M2 7h12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
                                             </svg>
                                             <div>
+                                                @php
+                                                    $chipHasLink = $lead->demo_meeting_link && \Illuminate\Support\Str::startsWith($lead->demo_meeting_link, ['http://', 'https://']);
+                                                    $chipIsGuided = $chipHasLink && \App\Models\Lead::isGuidedDemoLink($lead->demo_meeting_link);
+                                                @endphp
                                                 <span style="font-size:11px;font-weight:500;text-transform:uppercase;letter-spacing:.05em;opacity:.75;">Demo</span>
+                                                @if($chipHasLink)
+                                                    {{-- Self-serve vs live call — the distinction the affiliate needs at a glance to
+                                                         know whether THEY need to show up at this time, or just wait for the prospect. --}}
+                                                    <span style="font-size:9.5px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;padding:1px 6px;border-radius:999px;margin-left:3px;{{ $chipIsGuided ? 'background:#E6F1FB;color:#185FA5;' : 'background:#FFF4E5;color:#B56A1B;' }}">{{ $chipIsGuided ? 'Self-serve' : 'Live call' }}</span>
+                                                @endif
                                                 <div style="font-weight:500;font-size:13px;">{{ $lead->demo_scheduled_at->format('d M Y, H:i') }}</div>
                                                 <div style="font-size:11px;opacity:.75;">{{ $lead->demo_scheduled_at->diffForHumans() }}</div>
-                                                @if($lead->demo_meeting_link && \Illuminate\Support\Str::startsWith($lead->demo_meeting_link, ['http://', 'https://']))
+                                                @if($chipHasLink)
                                                     <a href="{{ $lead->demo_meeting_link }}" target="_blank" rel="noopener noreferrer"
                                                        style="font-size:11px;font-weight:500;color:#185FA5;text-decoration:none;display:inline-flex;align-items:center;gap:3px;margin-top:2px;">
                                                         <svg width="10" height="10" viewBox="0 0 16 16" fill="none"><path d="M6.5 9.5l3-3M7 4h4a1 1 0 0 1 1 1v4M9 12H5a1 1 0 0 1-1-1V7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -575,15 +584,30 @@
                                                 </div>
                                             @endif
 
-                                            {{-- Schedule Demo --}}
+                                            {{-- Schedule Demo — an EXPLICIT choice (not inferred from what's typed, as before),
+                                                 since the two options send the prospect two genuinely different things: a
+                                                 link they open alone, or a call they must join with you at that time. --}}
                                             @if($lead->status === 'active')
                                                 <div class="ls-action-block mb-3">
                                                     <p class="ls-action-label">Schedule a Demo</p>
-                                                    <p style="font-size:12px;color:#6b7280;margin:0 0 8px;line-height:1.5;">We've prefilled your <strong>guided demo</strong> link — the prospect opens it at the scheduled time. Prefer to present <strong>live</strong>? Paste a Zoom/Meet link instead and you'll screen-share the demo together (no need to also send the guided link then).</p>
+                                                    <p style="font-size:12px;color:#6b7280;margin:0 0 8px;line-height:1.5;">Choose how {{ $lead->contact_person_name ?: 'your prospect' }} will experience it, then pick a date and time — we'll email them either way.</p>
+
+                                                    <div class="ls-demo-mode" role="radiogroup" aria-label="Demo format" style="display:flex;gap:14px;margin-bottom:6px;">
+                                                        <label style="display:flex;align-items:center;gap:5px;font-size:12.5px;font-weight:500;color:#374151;cursor:pointer;">
+                                                            <input type="radio" name="demo_mode" value="guided" checked onchange="afLeadDemoModeToggle('guided')"> Self-serve guided demo
+                                                        </label>
+                                                        <label style="display:flex;align-items:center;gap:5px;font-size:12.5px;font-weight:500;color:#374151;cursor:pointer;">
+                                                            <input type="radio" name="demo_mode" value="live" onchange="afLeadDemoModeToggle('live')"> Live video call
+                                                        </label>
+                                                    </div>
+                                                    <p id="afDemoModeHintGuided" style="font-size:11.5px;color:#9ca3af;margin:0 0 8px;">{{ $lead->contact_person_name ?: 'They' }} open this link on their own at that time — no call needed from you.</p>
+                                                    <p id="afDemoModeHintLive" style="font-size:11.5px;color:#9ca3af;margin:0 0 8px;display:none;">You'll both join this link together at that time — paste your Zoom, Meet or Teams URL.</p>
+
                                                     <form method="POST" action="{{ route('affiliate.leads.scheduleDemo', $lead) }}" class="d-flex gap-2 flex-wrap">
                                                         @csrf
                                                         <input type="datetime-local" name="demo_date" class="lc-input" style="flex:1;min-width:180px;" required>
-                                                        <input type="url" name="demo_meeting_link" class="lc-input" style="flex:1;min-width:220px;" value="{{ $demoLink }}" placeholder="Demo or meeting link — your guided demo, or https://meet.google.com/…">
+                                                        <input id="afDemoLinkGuided" type="text" name="demo_meeting_link" class="lc-input" readonly value="{{ $demoLink }}" style="flex:1;min-width:220px;background:#f9fafb;color:#374151;">
+                                                        <input id="afDemoLinkLive" type="url" class="lc-input" style="flex:1;min-width:220px;display:none;" placeholder="https://meet.google.com/… or https://zoom.us/j/…">
                                                         <button type="submit" class="ls-btn ls-btn--blue">
                                                             <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
                                                                 <rect x="2" y="3" width="12" height="11" rx="2" stroke="currentColor" stroke-width="1.5"/>
@@ -593,6 +617,31 @@
                                                         </button>
                                                     </form>
                                                 </div>
+                                                <script>
+                                                    function afLeadDemoModeToggle(mode) {
+                                                        var guidedHint = document.getElementById('afDemoModeHintGuided');
+                                                        var liveHint = document.getElementById('afDemoModeHintLive');
+                                                        var guidedInput = document.getElementById('afDemoLinkGuided');
+                                                        var liveInput = document.getElementById('afDemoLinkLive');
+                                                        if (mode === 'live') {
+                                                            guidedHint.style.display = 'none';
+                                                            liveHint.style.display = '';
+                                                            guidedInput.style.display = 'none';
+                                                            guidedInput.removeAttribute('name');
+                                                            liveInput.style.display = '';
+                                                            liveInput.setAttribute('name', 'demo_meeting_link');
+                                                            liveInput.required = true;
+                                                        } else {
+                                                            liveHint.style.display = 'none';
+                                                            guidedHint.style.display = '';
+                                                            liveInput.style.display = 'none';
+                                                            liveInput.removeAttribute('name');
+                                                            liveInput.required = false;
+                                                            guidedInput.style.display = '';
+                                                            guidedInput.setAttribute('name', 'demo_meeting_link');
+                                                        }
+                                                    }
+                                                </script>
                                             @endif
 
                                             {{-- Demo Completed --}}

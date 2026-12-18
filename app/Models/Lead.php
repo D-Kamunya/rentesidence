@@ -297,8 +297,19 @@ class Lead extends Model
         return $this->hasMany(LeadSuggestion::class);
     }
 
-    public function owner() 
-    { 
-        return $this->belongsTo(Owner::class); 
+    public function owner()
+    {
+        return $this->belongsTo(Owner::class);
+    }
+
+    /**
+     * Is this meeting link our own self-serve guided demo (prospect walks it alone), or an
+     * external live-meeting link (Zoom/Meet, affiliate present)? Single source of truth for the
+     * distinction the scheduling form, the demo chip and the scheduled-demo email all need to
+     * agree on — see [[demo-schedule-link-scope]].
+     */
+    public static function isGuidedDemoLink(?string $link): bool
+    {
+        return (bool) ($link && preg_match('#/demo\?ref=#i', $link));
     }
 }

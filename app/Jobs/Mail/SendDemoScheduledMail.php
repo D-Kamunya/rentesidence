@@ -27,8 +27,9 @@ class SendDemoScheduledMail extends BaseMailJob
 
         // Is the link our self-serve guided demo (prospect walks it alone) or an external
         // live-meeting link (Zoom/Meet, with the affiliate present)? The wording differs — a
-        // guided demo is NOT "a live walkthrough with your account manager".
-        $isGuidedDemo = $hasLink && (bool) preg_match('#/demo\?ref=#i', $this->meetingLink);
+        // guided demo is NOT "a live walkthrough with your account manager". Shared with the
+        // scheduling form + the demo chip via Lead::isGuidedDemoLink() so all three agree.
+        $isGuidedDemo = $hasLink && Lead::isGuidedDemoLink($this->meetingLink);
         $format       = ! $hasLink
             ? __('Product demo')
             : ($isGuidedDemo ? __('Guided walkthrough — explore at your own pace') : __('Live session with your Centresidence partner'));
