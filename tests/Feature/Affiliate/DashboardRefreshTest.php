@@ -38,7 +38,7 @@ class DashboardRefreshTest extends TestCase
         Schema::create('affiliate_commissions', function ($t) {
             $t->id(); $t->unsignedBigInteger('affiliate_id'); $t->unsignedBigInteger('owner_id')->nullable();
             $t->string('source')->nullable(); $t->string('type')->nullable(); $t->decimal('subscription_amount', 14, 2)->default(0);
-            $t->unsignedBigInteger('subscription_id')->nullable(); $t->decimal('commission_amount', 14, 2)->default(0);
+            $t->unsignedBigInteger('subscription_id')->nullable(); $t->unsignedBigInteger('subscription_payment_id')->nullable(); $t->decimal('commission_amount', 14, 2)->default(0);
             $t->decimal('commission_rate', 8, 4)->default(0); $t->integer('period_month'); $t->integer('period_year');
             $t->timestamps();
         });
@@ -144,6 +144,28 @@ class DashboardRefreshTest extends TestCase
         $html = $this->dashboard()->render();
 
         $this->assertStringContainsString('Juma Owner', $html);
+    }
+
+    /**
+     * Regression: subscription_id holds the PACKAGE id, but the relation read a subscription ORDER by
+     * it — so the "Subscription" column showed an unrelated order's plan. It must show the plan of
+     * the order actually paid (subscription_payment_id).
+     */
+    public function test_recent_commissions_show_the_plan_of_the_order_actually_paid(): void
+    {
+        DB::table('packages')->insert([['id' => 2, 'name' => 'Starter'], ['id' => 3, 'name' => 'Growth']]);
+        DB::table('subscription_orders')->insert([['id' => 3, 'package_id' => 2], ['id' => 38, 'package_id' => 3]]);
+        DB::table('affiliate_commissions')->insert([
+            'affiliate_id' => 1, 'source' => AFFILIATE_COMMISSION_SOURCE_SUBSCRIPTION, 'type' => NEW_CLIENT,
+            'subscription_id' => 3, 'subscription_payment_id' => 38, // package 3, paid on order #38
+            'commission_amount' => 400, 'commission_rate' => 40,
+            'period_month' => now()->format('n'), 'period_year' => now()->format('Y'), 'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        $html = $this->dashboard()->render();
+
+        $this->assertStringContainsString('Growth', $html);
+        $this->assertStringNotContainsString('Starter', $html);
     }
 
     public function test_the_leaderboard_rank_chip_shows_when_inside_the_top_ten(): void

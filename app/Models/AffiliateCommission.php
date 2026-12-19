@@ -46,8 +46,24 @@ class AffiliateCommission extends Model
         return $this->belongsTo(Owner::class, 'owner_id');  // 👈 Changed from User to Owner
     }
 
+    /**
+     * The subscription ORDER this commission was earned on. Keyed on subscription_payment_id (the
+     * real paid order) — NOT subscription_id, which holds the package id (and whose FK points at
+     * owner_packages), so reading an order by it showed some unrelated order's plan name.
+     */
     public function subscription()
     {
-        return $this->belongsTo(SubscriptionOrder::class, 'subscription_id');
+        return $this->belongsTo(SubscriptionOrder::class, 'subscription_payment_id');
+    }
+
+    /**
+     * The catalog plan (packages) the subscription commission was earned on. subscription_id is set
+     * from subscription_orders.package_id, which is a packages id. (SubscriptionOrder::package()
+     * reads that same id as an OwnerPackage, so it can't be used for the plan name.)
+     */
+    public function plan()
+    {
+        // withTrashed: a retired plan still names the commission it earned in the history.
+        return $this->belongsTo(Package::class, 'subscription_id')->withTrashed();
     }
 }

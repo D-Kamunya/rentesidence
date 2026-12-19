@@ -102,6 +102,9 @@
                     <!-- item-->
                     <a class="dropdown-item" href="{{ route('profile') }}"><i
                             class="ri-user-line align-middle me-1"></i> {{ __('Profile') }}</a>
+                    {{-- Wallet = the Earnings page (balance, history, withdraw) — same word owners see. --}}
+                    <a class="dropdown-item" href="{{ route('affiliate.commissions.index') }}"><i
+                            class="ri-wallet-3-line align-middle me-1"></i> {{ __('Wallet') }}</a>
                     @if (!empty($accountSwitch))
                     <form method="POST" action="{{ route('account.switch') }}" style="margin:0;">
                         @csrf

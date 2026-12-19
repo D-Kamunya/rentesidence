@@ -357,6 +357,79 @@ class AffiliateTeamService
     }
 
     /**
+     * Team income split by the LINE the partner earned on (traced through parent_commission_id),
+     * over every line an affiliate can currently earn on — zero lines included, so the lead sees
+     * the whole set of channels their team pays them through, not one opaque total.
+     *
+     * @return array<int, array{source:string,label:string,this_month:float,lifetime:float}>
+     */
+    public function teamEarningsByLine(int $leadId): array
+    {
+        $month = (int) now()->format('n');
+        $year  = (int) now()->format('Y');
+
+        $sums = DB::table('affiliate_commissions as o')
+            ->join('affiliate_commissions as p', 'p.id', '=', 'o.parent_commission_id')
+            ->where('o.affiliate_id', $leadId)
+            ->where('o.source', AFFILIATE_COMMISSION_SOURCE_TEAM_OVERRIDE)
+            ->selectRaw('p.source as source, SUM(o.commission_amount) as lifetime, '
+                . 'SUM(CASE WHEN o.period_month = ? AND o.period_year = ? THEN o.commission_amount ELSE 0 END) as this_month', [$month, $year])
+            ->groupBy('p.source')
+            ->get()
+            ->keyBy('source');
+
+        $labels = AffiliateCommissionService::surfacedStreams();
+        foreach ($sums->keys() as $source) { // anything earned on a line not (yet) surfaced still shows
+            $labels[$source] ??= ucwords(str_replace('_', ' ', (string) $source));
+        }
+
+        $lines = [];
+        foreach ($labels as $source => $label) {
+            $lines[] = [
+                'source'     => $source,
+                'label'      => $label,
+                'this_month' => round((float) ($sums[$source]->this_month ?? 0), 2),
+                'lifetime'   => round((float) ($sums[$source]->lifetime ?? 0), 2),
+            ];
+        }
+
+        return $lines;
+    }
+
+    /**
+     * Calculator rows — one per live commission line, prefilled with an ILLUSTRATIVE monthly figure
+     * a partner might earn on it (derived from the live rates, with the assumption stated) so the
+     * lead sees every channel the 5% applies to. The affiliate edits any of them.
+     *
+     * @return array<int, array{source:string,label:string,default:float,assumption:string}>
+     */
+    public function calculatorLines(): array
+    {
+        $recurring = (float) getOption('RECURRING_COMMISSION_RATE', 10);
+        $rentPct   = AcademyContentService::AFFILIATE_RENT_PERCENT;
+        $screening = (float) getOption('screening_price', 30);
+        $agreement = (float) getOption('agreement_price', 50);
+
+        $presets = [
+            AFFILIATE_COMMISSION_SOURCE_SUBSCRIPTION => [3 * 1000 * $recurring / 100, __('e.g. 3 owners on a 1,000/month plan')],
+            AFFILIATE_COMMISSION_SOURCE_RENT         => [100000 * $rentPct / 100, __('e.g. 1 owner collecting 100,000 rent a month through Centresidence')],
+            AFFILIATE_COMMISSION_SOURCE_MARKETPLACE  => [50, __('e.g. a few tenant orders a month')],
+            AFFILIATE_COMMISSION_SOURCE_SCREENING    => [4 * $screening * $recurring / 100, __('e.g. 4 paid tenant screenings a month')],
+            AFFILIATE_COMMISSION_SOURCE_AGREEMENT    => [2 * $agreement * $recurring / 100, __('e.g. 2 paid e-sign agreements a month')],
+            AFFILIATE_COMMISSION_SOURCE_FINANCING    => [0, __('one-off per facility; enter a monthly average if you expect any')],
+            AFFILIATE_COMMISSION_SOURCE_GAS_TOKEN    => [0, __('per gas token bought')],
+        ];
+
+        $rows = [];
+        foreach (AffiliateCommissionService::surfacedStreams() as $source => $label) {
+            [$default, $assumption] = $presets[$source] ?? [0, ''];
+            $rows[] = ['source' => $source, 'label' => $label, 'default' => round($default), 'assumption' => $assumption];
+        }
+
+        return $rows;
+    }
+
+    /**
      * Worked example from the LIVE rates (the same one the sitting locked): an owner on a 1,000/mo
      * plan → what the recruit earns, and what the lead earns on top, month 1 and each month after.
      */
