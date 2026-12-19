@@ -172,7 +172,7 @@
                                                 <div>
                                                     <a href="javascript:void(0)" 
                                                        class="aw-owner-name aw-owner-name--link"
-                                                       onclick="openEarningsPanel({{ $wd->affiliate->id }}, '{{ addslashes($wd->affiliate->user->name ?? 'Affiliate') }}')"
+                                                       onclick="openEarningsPanel({{ $wd->affiliate?->id ?? 'null' }}, '{{ addslashes($wd->affiliate?->user?->name ?? 'Affiliate') }}')"
                                                        title="{{ __('View earnings') }}">
                                                         {{ $wd->affiliate->user->name ?? '—' }}
                                                     </a>
@@ -751,6 +751,7 @@
     };
     
     function openEarningsPanel(affiliateId, name) {
+        if (!affiliateId) return; // withdrawal orphaned by the pre-2026-12-19 hard-delete Archive — no affiliate to show
         currentAffiliateId = affiliateId;
         
         // Set name immediately

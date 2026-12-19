@@ -434,8 +434,10 @@ class AffiliateCommissionService
     private function notifyBounty(int $affiliateId, Owner $ownerRecord, string $source, float $amount): void
     {
         try {
-            $user = Affiliate::find($affiliateId)?->user;
-            if (! $user) {
+            $affiliate = Affiliate::find($affiliateId);
+            $user = $affiliate?->user;
+            // A suspended affiliate (accruing by setting) can't open the dashboard this points to — no ping.
+            if (! $user || (int) $affiliate->status !== AFFILIATE_STATUS_ACTIVE) {
                 return;
             }
 
@@ -544,12 +546,12 @@ class AffiliateCommissionService
                 return $existing; // already credited — idempotent no-op
             }
 
-            // Only an EARNING affiliate (active, not archived) accrues NEW commission — the single
+            // Only an EARNING affiliate (see isEarning) accrues NEW commission — the single
             // gate for every line (subscription, rent, marketplace, usage, team override, and any
             // future spoke). Reversals (negative amounts) always pass: a clawback of money already
             // paid must land even after the affiliate is suspended or archived.
             if ((float) $attrs['commission_amount'] > 0 && ! $this->isEarning((int) $attrs['affiliate_id'])) {
-                Log::info("Commission not accrued — affiliate {$attrs['affiliate_id']} is suspended or archived (source={$source}, ref={$ref}).");
+                Log::info("Commission not accrued — affiliate {$attrs['affiliate_id']} is archived, or suspended with accrual off (source={$source}, ref={$ref}).");
                 return null;
             }
 
@@ -603,14 +605,32 @@ class AffiliateCommissionService
     }
 
     /**
-     * Does this affiliate accrue new commission right now? Active AND not archived. Suspended
-     * (status inactive) and archived (soft-deleted) affiliates earn nothing new; their owners stay
-     * attributed for history. Decided 2026-12-19. If suspension should later HOLD commissions
-     * instead (released on reinstate, forfeited on archive), this is the one place to change.
+     * Does this affiliate accrue new commission right now?
+     *  - ACTIVE → yes.
+     *  - SUSPENDED (status inactive) → only if Affiliate Settings → "Commission while suspended" is
+     *    set to keep accruing (AFFILIATE_SUSPENDED_ACCRUES = 1). Default 0 = stop (decided 2026-12-19).
+     *    Accrued money can't be withdrawn while suspended (no access), and Archive stays blocked
+     *    until it is settled, so nothing is ever silently forfeited.
+     *  - ARCHIVED (soft-deleted) → never, whatever the setting.
+     * Owners stay attributed in every case, for history.
      */
     public function isEarning(int $affiliateId): bool
     {
-        return Affiliate::whereKey($affiliateId)->where('status', AFFILIATE_STATUS_ACTIVE)->exists();
+        $status = Affiliate::whereKey($affiliateId)->value('status'); // archived → null (soft-delete scope)
+        if ($status === null) {
+            return false;
+        }
+        if ((int) $status === AFFILIATE_STATUS_ACTIVE) {
+            return true;
+        }
+
+        return (int) $status === AFFILIATE_STATUS_INACTIVE && self::suspendedAccrues();
+    }
+
+    /** Affiliate Settings → "Commission while suspended": keep accruing (true) or stop (false, default). */
+    public static function suspendedAccrues(): bool
+    {
+        return (int) getOption('AFFILIATE_SUSPENDED_ACCRUES', 0) === 1;
     }
 
     // ──────────────────────────────────────────────────────────

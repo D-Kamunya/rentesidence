@@ -227,7 +227,9 @@ class AffiliateService
                         <div style="display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap;">
                             <span class="status-btn status-btn-green font-13 radius-4">Active</span>' . $editBtn . $earningsBtn . $messageBtn . '
                             <form action="' . route('admin.affiliates.suspend', $affiliate->affiliate_id) . '" method="POST" style="display:inline;"
-                                data-cs-confirm="' . __('Suspend this affiliate while you decide? They immediately lose access and stop earning new commission until you reinstate them. What they already earned, their owners and their history are kept.') . '"
+                                data-cs-confirm="' . (\App\Services\AffiliateCommissionService::suspendedAccrues()
+                                    ? __('Suspend this affiliate while you decide? They immediately lose access until you reinstate them. Commission keeps building in their balance (your Suspension setting), withdrawable once reinstated. Their owners and history are kept.')
+                                    : __('Suspend this affiliate while you decide? They immediately lose access and stop earning new commission until you reinstate them. What they already earned, their owners and their history are kept.')) . '"
                                 data-cs-confirm-title="' . __('Suspend affiliate?') . '"
                                 data-cs-confirm-ok="' . __('Yes, suspend') . '"
                                 data-cs-confirm-tone="danger">
@@ -252,7 +254,9 @@ class AffiliateService
                     <div style="display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap;">
                         <span class="status-btn status-btn-orange font-13 radius-4">Suspended</span>' . $editBtn . $earningsBtn . $messageBtn . '
                         <form action="' . route('admin.affiliates.reinstate', $affiliate->affiliate_id) . '" method="POST" style="display:inline;"
-                            data-cs-confirm="' . __('Reinstate this affiliate? They get their access back and earn commission again from now on. Nothing is back-paid for the suspended period.') . '"
+                            data-cs-confirm="' . (\App\Services\AffiliateCommissionService::suspendedAccrues()
+                                ? __('Reinstate this affiliate? They get their access back, including what built up in their balance while suspended.')
+                                : __('Reinstate this affiliate? They get their access back and earn commission again from now on. Nothing is back-paid for the suspended period.')) . '"
                             data-cs-confirm-title="' . __('Reinstate affiliate?') . '"
                             data-cs-confirm-ok="' . __('Yes, reinstate') . '">
                             ' . csrf_field() . '
