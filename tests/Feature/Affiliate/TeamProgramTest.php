@@ -66,6 +66,9 @@ class TeamProgramTest extends TestCase
         Schema::create('subscription_orders', function ($t) { $t->id(); $t->unsignedBigInteger('user_id'); $t->unsignedBigInteger('package_id')->nullable(); $t->integer('payment_status')->default(0); $t->decimal('transaction_amount', 14, 2)->default(0); $t->softDeletes(); $t->timestamps(); });
         Schema::create('invoices', function ($t) { $t->id(); $t->unsignedBigInteger('owner_user_id'); $t->softDeletes(); $t->timestamps(); });
         Schema::create('orders', function ($t) { $t->id(); $t->unsignedBigInteger('invoice_id')->nullable(); $t->integer('payment_status')->default(0); $t->unsignedBigInteger('gateway_id')->nullable(); $t->unsignedBigInteger('bank_id')->nullable(); $t->decimal('transaction_amount', 14, 2)->default(0); $t->softDeletes(); $t->timestamps(); });
+        Schema::create('currencies', function ($t) { $t->id(); $t->string('currency_code')->nullable(); $t->string('symbol')->nullable(); $t->string('currency_placement')->nullable(); $t->string('current_currency')->nullable(); $t->timestamps(); });
+        DB::table('currencies')->insert(['currency_code' => 'KES', 'symbol' => 'KSh', 'currency_placement' => 'before', 'current_currency' => 'on']);
+        Schema::create('affiliate_withdrawals', function ($t) { $t->id(); $t->unsignedBigInteger('affiliate_id'); $t->decimal('amount', 14, 2)->default(0); $t->integer('status')->default(0); $t->string('phone')->nullable(); $t->string('settlement_method')->nullable(); $t->string('mpesa_reference')->nullable(); $t->string('transaction_id')->nullable(); $t->timestamp('processed_at')->nullable(); $t->text('notes')->nullable(); $t->timestamps(); });
         Schema::create('notifications', function ($t) { $t->id(); $t->string('title')->nullable(); $t->text('body')->nullable(); $t->string('url')->nullable(); $t->string('image')->nullable(); $t->unsignedBigInteger('user_id')->nullable(); $t->unsignedBigInteger('sender_id')->nullable(); $t->integer('is_seen')->default(0); $t->timestamps(); });
 
         DB::table('users')->insert([
@@ -409,8 +412,6 @@ class TeamProgramTest extends TestCase
     {
         $this->leadIsProducing();                                          // lead's own 50
         $this->earn(self::RECRUIT, self::RECRUIT_OWNER, 'order-9', 150);   // → 7.50 team
-        Schema::create('currencies', function ($t) { $t->id(); $t->string('currency_code')->nullable(); $t->string('symbol')->nullable(); $t->string('currency_placement')->nullable(); $t->string('current_currency')->nullable(); $t->timestamps(); });
-        DB::table('currencies')->insert(['currency_code' => 'KES', 'symbol' => 'KSh', 'currency_placement' => 'before', 'current_currency' => 'on']);
         $this->travel(1)->months();                                        // the digest reports last month
 
         $this->artisan('affiliate:commission-digest')->assertExitCode(0);
@@ -422,6 +423,101 @@ class TeamProgramTest extends TestCase
 
         $recruit = DB::table('notifications')->where('user_id', 200)->where('title', 'like', '%commission summary%')->value('body');
         $this->assertStringNotContainsString('from your team', $recruit);  // no team line for someone without team income
+    }
+
+    // ── openness emails ─────────────────────────────────────────────────────
+
+    private function mailOn(): void
+    {
+        config(['mail.status' => 1, 'mail.mailers.smtp.username' => 'test', 'settings.send_email_status' => 1]);
+        \Illuminate\Support\Facades\Mail::fake();
+    }
+
+    public function test_the_team_lead_is_emailed_when_someone_joins(): void
+    {
+        $this->mailOn();
+
+        $this->team()->announceJoin(Affiliate::find(self::RECRUIT));
+
+        \Illuminate\Support\Facades\Mail::assertSent(\App\Mail\CustomMail::class, fn ($m) => $m->hasTo('lead@example.test'));
+        $this->assertSame(1, DB::table('notifications')->where('user_id', 100)->where('title', 'like', 'Rafa Recruit joined your team')->count());
+    }
+
+    public function test_the_recruits_welcome_email_names_their_team_lead(): void
+    {
+        $this->mailOn();
+
+        app(AffiliateService::class)->registerAffiliate([
+            'first_name' => 'Nia', 'last_name' => 'New', 'email' => 'nia@example.test', 'contact_number' => '0711999000',
+            'recruited_by_affiliate_id' => self::LEAD,
+        ]);
+
+        \Illuminate\Support\Facades\Mail::assertSent(\App\Mail\WelcomeMail::class, function ($m) {
+            return $m->hasTo('nia@example.test') && ($m->content['team_lead'] ?? null) === 'Lena Lead'
+                && str_contains(view("mail.welcome", ["content" => $m->content])->render(), 'Lena Lead is your team lead');
+        });
+    }
+
+    public function test_an_organic_welcome_email_has_no_team_line(): void
+    {
+        $this->mailOn();
+
+        app(AffiliateService::class)->registerAffiliate([
+            'first_name' => 'Ola', 'last_name' => 'Organic', 'email' => 'ola@example.test', 'contact_number' => '0711999001',
+        ]);
+
+        \Illuminate\Support\Facades\Mail::assertSent(\App\Mail\WelcomeMail::class, fn ($m) => $m->hasTo('ola@example.test')
+            && empty($m->content['team_lead']) && ! str_contains(view("mail.welcome", ["content" => $m->content])->render(), 'team lead'));
+    }
+
+    // ── self-recruit signals (payout numbers) ───────────────────────────────
+
+    public function test_a_team_link_is_refused_for_a_number_the_lead_has_been_paid_to(): void
+    {
+        $this->leadIsProducing();
+        DB::table('affiliate_withdrawals')->insert(['affiliate_id' => self::LEAD, 'amount' => 10, 'status' => AFFILIATE_WITHDRAWAL_APPROVED, 'phone' => '+254722333444']);
+
+        $this->assertNull($this->team()->recruiterForLink('LENA1', 'fresh@example.test', '0722 333 444'), 'lead\'s payout number');
+        $this->assertSame(self::LEAD, $this->team()->recruiterForLink('LENA1', 'fresh@example.test', '0733 000 000')?->id);
+    }
+
+    public function test_a_payout_to_the_same_number_as_the_team_lead_or_a_team_member_is_flagged(): void
+    {
+        // Recruit asks to be paid to the lead's login number → flagged, naming the lead.
+        $flag = $this->team()->payoutMatch(self::RECRUIT, '+254711000100');
+        $this->assertStringContainsString('their team lead Lena Lead', (string) $flag);
+
+        // The lead asks to be paid to a number the recruit was paid to before → flagged, naming the member.
+        DB::table('affiliate_withdrawals')->insert(['affiliate_id' => self::RECRUIT, 'amount' => 5, 'status' => AFFILIATE_WITHDRAWAL_APPROVED, 'phone' => '+254755666777']);
+        $this->assertStringContainsString('their team member Rafa Recruit', (string) $this->team()->payoutMatch(self::LEAD, '0755666777'));
+
+        // Own number / unrelated number / someone not on a team → no flag.
+        $this->assertNull($this->team()->payoutMatch(self::RECRUIT, '+254711000200'));
+        $this->assertNull($this->team()->payoutMatch(self::RECRUIT, '+254799999999'));
+        DB::table('affiliates')->insert(['id' => 9, 'user_id' => 1000, 'referral_code' => 'SOLO9']);
+        $this->assertNull($this->team()->payoutMatch(9, '+254711000100'));
+        // One level: the sub-recruit vs the lead (two levels apart) is not compared.
+        $this->assertNull($this->team()->payoutMatch(self::SUB_RECRUIT, '+254711000100'));
+    }
+
+    public function test_a_flagged_withdrawal_request_warns_the_admins_and_shows_on_the_admin_list(): void
+    {
+        DB::table('users')->insert(['id' => 1, 'first_name' => 'Ada', 'last_name' => 'Admin', 'email' => 'admin@example.test', 'role' => USER_ROLE_ADMIN]);
+        $this->earn(self::RECRUIT, self::RECRUIT_OWNER, 'order-9', 150); // recruit has 150 available
+        \Illuminate\Support\Facades\Bus::fake();
+        Auth::login(User::find(200));
+
+        $res = app(\App\Http\Controllers\Affiliates\AffiliateWithdrawalController::class)
+            ->withdraw(\Illuminate\Http\Request::create('/', 'POST', ['amount' => 100, 'phone' => '711000100'])); // the LEAD's number
+        $this->assertTrue($res->getData()->success, json_encode($res->getData()));
+
+        \Illuminate\Support\Facades\Bus::assertDispatched(\App\Jobs\SendWalletNotificationJob::class, fn ($job) =>
+            str_contains($job->notificationData->title, 'team payout number')
+            && str_contains($job->notificationData->body, 'their team lead Lena Lead'));
+
+        $flags = app(\App\Http\Controllers\Affiliates\AffiliateWithdrawalController::class)->adminIndex()->getData()['teamFlags'];
+        $wdId = DB::table('affiliate_withdrawals')->where('affiliate_id', self::RECRUIT)->value('id');
+        $this->assertArrayHasKey($wdId, $flags);
     }
 
     public function test_the_page_is_hidden_while_the_program_is_off(): void
