@@ -36,8 +36,8 @@
           </style>
 
           <div class="rp-head">
-            <h1>{{ __('Referrals') }}</h1>
-            <p>{{ __('Invite-a-landlord rewards. Payouts are batched per tenant and only appear once past the holding period and above the minimum of') }} {{ $currency }} {{ number_format($minPayout) }}.</p>
+            <h1>{{ __('Tenant referrals') }}</h1>
+            <p>{{ __('Tenants who invited their landlord (invite-a-landlord rewards). This is separate from affiliate commissions and affiliate teams. Payouts are batched per tenant and only appear once past the holding period and above the minimum of') }} {{ $currency }} {{ number_format($minPayout) }}.</p>
           </div>
 
           @if (session('success'))<div class="rp-flash rp-flash--ok">{{ session('success') }}</div>@endif
