@@ -95,7 +95,7 @@ class ReferralPayoutController extends Controller
             });
 
         return view('admin.referral-payouts.index', [
-            'pageTitle'       => __('Referrals'),
+            'pageTitle'       => __('Tenant referrals'),
             'eligible'        => $eligible,
             'payoutRequests'  => $payoutRequests,
             'onboardRequests' => $onboardRequests,
