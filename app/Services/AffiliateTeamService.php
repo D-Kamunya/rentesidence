@@ -175,14 +175,68 @@ class AffiliateTeamService
         if ($email && strcasecmp((string) $lead->user->email, trim($email)) === 0) {
             return null;
         }
-        // Same number in any format (0711…, +254 711…, 254711…): compare the last 9 digits.
-        $last9 = fn ($p) => substr(preg_replace('/\D/', '', (string) $p), -9);
-        if ($phone && filled($lead->user->contact_number) && strlen($last9($phone)) === 9
-            && $last9($lead->user->contact_number) === $last9($phone)) {
+        // The applicant's phone must not be one of the lead's own numbers — their login number OR any
+        // number they have been paid out to (self-recruit guard; same number in any format).
+        $key = self::phoneKey($phone);
+        if ($key !== null && in_array($key, $this->payoutNumbers($lead->id), true)) {
             return null;
         }
 
         return $this->isActiveProducer($lead->id) ? $lead : null;
+    }
+
+    // ── Self-recruit signals (payout numbers) ───────────────────────────────
+
+    /** A phone in any format (0711…, +254 711…, 254711…) → its last 9 digits; null if not a phone. */
+    public static function phoneKey(?string $phone): ?string
+    {
+        $digits = preg_replace('/\D/', '', (string) $phone);
+
+        return strlen($digits) >= 9 ? substr($digits, -9) : null;
+    }
+
+    /** Every number tied to an affiliate: their login number + every number they asked to be paid to. */
+    public function payoutNumbers(int $affiliateId): array
+    {
+        $numbers = DB::table('affiliate_withdrawals')->where('affiliate_id', $affiliateId)->pluck('phone')->all();
+        $numbers[] = DB::table('affiliates')->join('users', 'users.id', '=', 'affiliates.user_id')
+            ->where('affiliates.id', $affiliateId)->value('users.contact_number');
+
+        return array_values(array_unique(array_filter(array_map([self::class, 'phoneKey'], $numbers))));
+    }
+
+    /**
+     * Self-recruit signal for a payout: is this M-Pesa number tied to someone on the SAME team — the
+     * affiliate's own team lead, or one of their direct recruits? Returns a sentence for the admin
+     * reviewing the withdrawal, or null. Never blocks by itself: a person decides.
+     */
+    public function payoutMatch(int $affiliateId, ?string $phone): ?string
+    {
+        $key = self::phoneKey($phone);
+        if ($key === null) {
+            return null;
+        }
+        $aff = Affiliate::find($affiliateId);
+        if (! $aff) {
+            return null;
+        }
+
+        $related = [];
+        if ($aff->recruited_by_affiliate_id) {
+            $related[] = [$aff->recruited_by_affiliate_id, __('their team lead')];
+        }
+        foreach (Affiliate::where('recruited_by_affiliate_id', $aff->id)->pluck('id') as $rid) {
+            $related[] = [$rid, __('their team member')];
+        }
+
+        foreach ($related as [$otherId, $role]) {
+            if (in_array($key, $this->payoutNumbers((int) $otherId), true)) {
+                $who = trim((string) optional(optional(Affiliate::with('user')->find($otherId))->user)->name) ?: '#' . $otherId;
+                return __('Same M-Pesa number as :role :name. Check this is not one person running two accounts before paying.', ['role' => $role, 'name' => $who]);
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -197,20 +251,25 @@ class AffiliateTeamService
             return;
         }
 
+        if (! $lead->user) {
+            return;
+        }
+        $name  = trim((string) optional($recruit->user)->first_name . ' ' . (string) optional($recruit->user)->last_name) ?: __('A new partner');
+        $title = __(':name joined your team', ['name' => $name]);
+        $body  = __('Help them finish the academy and land their first owner — you earn :rate% on top of everything they earn, paid by Centresidence. They keep all of their own commission.', ['rate' => rtrim(rtrim(number_format($this->rate(), 2), '0'), '.')]);
+
+        // In-app and email are independent and each fail-safe: a mail problem never blocks the bell.
         try {
-            if ($lead->user) {
-                $name = trim((string) optional($recruit->user)->first_name . ' ' . (string) optional($recruit->user)->last_name) ?: __('A new partner');
-                addNotification(
-                    __(':name joined your team', ['name' => $name]),
-                    __('Help them finish the academy and land their first owner — you earn :rate% on top of everything they earn, paid by Centresidence.', ['rate' => rtrim(rtrim(number_format($this->rate(), 2), '0'), '.')]),
-                    route('affiliate.team.index'),
-                    null,
-                    $lead->user->id,
-                    $lead->user->id
-                );
+            addNotification($title, $body, route('affiliate.team.index'), null, $lead->user->id, $lead->user->id);
+        } catch (\Throwable $e) {
+            Log::warning('Team join notice failed: ' . $e->getMessage(), ['lead' => $lead->id, 'recruit' => $recruit->id]);
+        }
+        try {
+            if (filled($lead->user->email)) {
+                \App\Services\SmsMail\MailService::sendMail([$lead->user->email], $title, $body . ' ' . __('See your team: :url', ['url' => route('affiliate.team.index')]), null);
             }
         } catch (\Throwable $e) {
-            Log::warning('Team join notice failed: ' . $e->getMessage(), ['lead' => $leadId, 'recruit' => $recruit->id]);
+            Log::warning('Team join email failed: ' . $e->getMessage(), ['lead' => $lead->id, 'recruit' => $recruit->id]);
         }
     }
 

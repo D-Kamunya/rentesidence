@@ -67,7 +67,11 @@ class AffiliateService
         // would otherwise throw here and leave a committed-but-unlinked orphan that the caller then
         // can't re-create ("already exists"). Log and carry on; the admin can resend credentials.
         try {
-            $this->handlePostRegistration($user);
+            // Team program: the welcome email names the team lead (openness — nothing hidden).
+            $teamLead = $affiliate->recruited_by_affiliate_id
+                ? trim((string) optional(optional(Affiliate::find($affiliate->recruited_by_affiliate_id))->user)->name)
+                : null;
+            $this->handlePostRegistration($user, $teamLead ?: null);
             sendLoginDetails($user, $plainPassword);
         } catch (\Throwable $e) {
             \Illuminate\Support\Facades\Log::warning(
@@ -88,14 +92,14 @@ class AffiliateService
         return $user;
     }
 
-    protected function handlePostRegistration(User $user)
+    protected function handlePostRegistration(User $user, ?string $teamLead = null)
     {
         if (getOption('send_email_status', 0) == ACTIVE) {
             $emails = [$user->email];
             $mailService = new MailService;
 
             // Welcome email
-            $mailService->sendWelcomeMail($emails, getOption('app_name') . ' ' . __('welcomes you'), __('You have successfully been registered'), $user->id);
+            $mailService->sendWelcomeMail($emails, getOption('app_name') . ' ' . __('welcomes you'), __('You have successfully been registered'), $user->id, $teamLead ? ['team_lead' => $teamLead] : []);
 
             // Email verification
             if (getOption('email_verification_status', 0) == ACTIVE) {

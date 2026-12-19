@@ -181,7 +181,13 @@
                                             </div>
                                         </td>
                                         <td><span class="aw-amount-badge">KSh {{ number_format($wd->amount, 2) }}</span></td>
-                                        <td class="aw-muted">{{ $wd->phone ?? '—' }}</td>
+                                        <td class="aw-muted">
+                                            {{ $wd->phone ?? '—' }}
+                                            @if (!empty($teamFlags[$wd->id]))
+                                                {{-- Team program self-recruit signal — review before paying, never auto-blocked. --}}
+                                                <div class="aw-team-flag" title="{{ $teamFlags[$wd->id] }}">⚠ {{ __('Team payout number') }}</div>
+                                            @endif
+                                        </td>
                                         <td>
                                             @if(in_array($wd->status, [AFFILIATE_WITHDRAWAL_APPROVED, AFFILIATE_WITHDRAWAL_PROCESSING, AFFILIATE_WITHDRAWAL_FAILED]))
                                                 @if($wd->settlement_method === 'manual')
@@ -228,7 +234,8 @@
                                                         data-id="{{ $wd->id }}"
                                                         data-name="{{ $wd->affiliate->user->name ?? 'Affiliate' }}"
                                                         data-amount="{{ number_format($wd->amount, 2) }}"
-                                                        data-phone="{{ $wd->phone ?? '' }}">
+                                                        data-phone="{{ $wd->phone ?? '' }}"
+                                                        data-team-flag="{{ $teamFlags[$wd->id] ?? '' }}">
                                                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none"><polyline points="20 6 9 17 4 12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
                                                     {{ $payoutMode === 'auto_b2c' ? __('Approve') : __('Mark paid') }}
                                                 </button>
@@ -395,6 +402,7 @@
                     <span class="apv-summary__label">{{ __('Phone') }}</span>
                     <span class="apv-summary__value" id="apvPhone">—</span>
                 </div>
+                <div class="aw-team-flag aw-team-flag--block" id="apvTeamFlag" hidden></div>
                 <div class="apv-summary__row apv-summary__row--highlight">
                     <span class="apv-summary__label">{{ __('Amount') }}</span>
                     <strong class="apv-summary__amount" id="apvAmount">—</strong>
@@ -709,6 +717,10 @@
 @media(max-width:1200px){.aw-kpi-grid{grid-template-columns:repeat(2,1fr)}.aw-affiliate-grid{grid-template-columns:repeat(2,1fr)}}
 @media(max-width:768px){.aw-kpi-grid{grid-template-columns:repeat(2,1fr)}.aw-affiliate-grid{grid-template-columns:1fr}}
 @media(max-width:600px){.aw-kpi-grid{grid-template-columns:1fr}.aw-affiliate-grid{grid-template-columns:1fr}.apv-box{max-width:100% !important;border-radius:16px 16px 0 0 !important;margin-top:auto}}
+/* Team program self-recruit signal */
+.aw-team-flag{display:inline-block;margin-top:4px;font-size:11px;font-weight:700;color:#B42318;background:#FDECEA;border-radius:99px;padding:2px 8px;cursor:help}
+.aw-team-flag--block{display:block;border-radius:8px;padding:8px 12px;margin:8px 0 0;font-size:12.5px;line-height:1.45;cursor:default}
+.aw-team-flag--block[hidden]{display:none}
 </style>
 @endpush
 
@@ -945,7 +957,7 @@
         closeModal(approveModal);
         if (confirmApproveBtn) {
             confirmApproveBtn.disabled = false;
-            confirmApproveBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><polyline points="20 6 9 17 4 12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg> @json(__('Confirm & Send'))';
+            confirmApproveBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><polyline points="20 6 9 17 4 12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg> ' + @json(__('Confirm & Send'));
         }
         if (notesEl) notesEl.value = '';
         pendingUrl = null;
@@ -957,7 +969,7 @@
         closeModal(rejectModal);
         if (confirmRejectBtn) {
             confirmRejectBtn.disabled = false;
-            confirmRejectBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><line x1="18" y1="6" x2="6" y2="18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><line x1="6" y1="6" x2="18" y2="18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg> @json(__('Confirm Rejection'))';
+            confirmRejectBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><line x1="18" y1="6" x2="6" y2="18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><line x1="6" y1="6" x2="18" y2="18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg> ' + @json(__('Confirm Rejection'));
         }
         if (rjNotesEl) rjNotesEl.value = '';
         pendingUrl = null;
@@ -980,9 +992,12 @@
         }
     }
     
-    function triggerApprove(id, name, amount, phone) {
+    function triggerApprove(id, name, amount, phone, teamFlag) {
         document.getElementById('apvName').textContent = name;
         document.getElementById('apvPhone').textContent = phone || '—';
+        // Team program self-recruit signal: shown before the admin pays, never blocks.
+        var tf = document.getElementById('apvTeamFlag');
+        if (tf) { tf.textContent = teamFlag ? '⚠ ' + teamFlag : ''; tf.hidden = !teamFlag; }
         document.getElementById('apvAmount').textContent = 'KSh ' + amount;
         setMethod(DEFAULT_METHOD); // manual mode forces the manual leg; B2C hidden
         pendingUrl = '{{ route("admin.affiliate.withdrawal.approve", ":id") }}'.replace(':id', id);
@@ -1045,7 +1060,8 @@
             btn.getAttribute('data-id'),
             btn.getAttribute('data-name'),
             btn.getAttribute('data-amount'),
-            btn.getAttribute('data-phone')
+            btn.getAttribute('data-phone'),
+            btn.getAttribute('data-team-flag')
         );
     }
     
@@ -1076,7 +1092,7 @@
             doPost(pendingUrl, { method: currentMethod, notes: notes })
                 .catch(function() {
                     confirmApproveBtn.disabled = false;
-                    confirmApproveBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><polyline points="20 6 9 17 4 12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg> @json(__('Confirm & Send'))';
+                    confirmApproveBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><polyline points="20 6 9 17 4 12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg> ' + @json(__('Confirm & Send'));
                 });
         });
     }
@@ -1099,7 +1115,7 @@
             doPost(pendingUrl, { notes: notes })
                 .catch(function() {
                     confirmRejectBtn.disabled = false;
-                    confirmRejectBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><line x1="18" y1="6" x2="6" y2="18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><line x1="6" y1="6" x2="18" y2="18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg> @json(__('Confirm Rejection'))';
+                    confirmRejectBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><line x1="18" y1="6" x2="6" y2="18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><line x1="6" y1="6" x2="18" y2="18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg> ' + @json(__('Confirm Rejection'));
                 });
         });
     }

@@ -48,11 +48,24 @@ class AffiliateWithdrawalController extends Controller
         // 'auto_b2c' = approve fires B2C. One switch governs both channels.
         $payoutMode = getOption('withdrawal_payout_mode', 'manual');
 
+        // Team program self-recruit signal per row (only computed for pending/in-flight rows — the
+        // ones an admin still has to act on).
+        $team = app(\App\Services\AffiliateTeamService::class);
+        $teamFlags = [];
+        foreach ($withdrawals as $wd) {
+            if (in_array((int) $wd->status, [AFFILIATE_WITHDRAWAL_PENDING, AFFILIATE_WITHDRAWAL_PROCESSING], true)) {
+                $flag = $team->payoutMatch((int) $wd->affiliate_id, $wd->phone);
+                if ($flag) {
+                    $teamFlags[$wd->id] = $flag;
+                }
+            }
+        }
+
         return view('admin.affiliates.withdrawals', compact(
             'withdrawals', 'pendingCount', 'pendingAmount',
             'approvedCount', 'approvedAmount',
             'rejectedCount', 'rejectedAmount',
-            'totalAffiliates', 'affiliateSummaries', 'payoutMode'
+            'totalAffiliates', 'affiliateSummaries', 'payoutMode', 'teamFlags'
         ));
     }
 
@@ -202,17 +215,24 @@ class AffiliateWithdrawalController extends Controller
             }
             $withdrawal = $outcome['withdrawal'];
 
-            // Notify admins
+            // Notify admins. Team program self-recruit signal: if this payout number is tied to the
+            // affiliate's own team lead or one of their recruits, say so up front (never auto-blocks).
+            $teamFlag = null;
+            try {
+                $teamFlag = app(\App\Services\AffiliateTeamService::class)->payoutMatch($affiliate->id, $phone);
+            } catch (\Throwable $e) {
+                Log::warning('Team payout check failed: ' . $e->getMessage(), ['withdrawal' => $withdrawal->id]);
+            }
             $ownerName = auth()->user()->name;
             $adminEmailData = (object) [
-                'subject' => __('Affiliate withdrawal request — :amount', ['amount' => currencyPrice($amount)]),
+                'subject' => ($teamFlag ? '⚠ ' : '') . __('Affiliate withdrawal request — :amount', ['amount' => currencyPrice($amount)]),
                 'message' => __(':name has requested a withdrawal of :amount to :phone and is awaiting your approval.', [
                     'name' => $ownerName, 'amount' => currencyPrice($amount), 'phone' => '+254' . $request->phone,
-                ]),
+                ]) . ($teamFlag ? ' ' . $teamFlag : ''),
             ];
             $adminNotification = (object) [
-                'title' => __('Affiliate withdrawal needs approval'),
-                'body'  => __(':name requested :amount.', ['name' => $ownerName, 'amount' => currencyPrice($amount)]),
+                'title' => $teamFlag ? __('Affiliate withdrawal needs review: team payout number') : __('Affiliate withdrawal needs approval'),
+                'body'  => __(':name requested :amount.', ['name' => $ownerName, 'amount' => currencyPrice($amount)]) . ($teamFlag ? ' ' . $teamFlag : ''),
                 'url'   => route('admin.affiliate.withdrawals'),
             ];
             \App\Models\User::where('role', USER_ROLE_ADMIN)
