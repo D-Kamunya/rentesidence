@@ -520,6 +520,60 @@ class TeamProgramTest extends TestCase
         $this->assertArrayHasKey($wdId, $flags);
     }
 
+    // ── Admin → Affiliates → Teams (read-only oversight) ─────────────────────
+
+    public function test_admin_teams_overview_shows_whether_the_program_works_and_what_it_costs(): void
+    {
+        $this->leadIsProducing();                                          // lead's own 50
+        $this->earn(self::RECRUIT, self::RECRUIT_OWNER, 'order-9', 150);   // recruit producing → 7.50 to lead
+
+        $view = app(\App\Http\Controllers\Admin\AffiliateTeamController::class)->index();
+        $s = $view->getData()['summary'];
+
+        $this->assertSame(2, $s['leads']);              // Lena (Rafa) and Rafa (Sam)
+        $this->assertSame(2, $s['partners']);           // Rafa + Sam
+        $this->assertSame(1, $s['producing_partners']); // only Rafa has a paying owner
+        $this->assertSame(7.5, $s['team_this_month']);
+        $this->assertSame(3.75, $s['cost_share']);      // 7.50 of 200 own-sales commission this month
+        $this->assertSame(0, $s['flags']);
+
+        $html = $view->render();
+        $this->assertStringContainsString('Lena Lead', $html);
+        $this->assertStringContainsString(route('admin.affiliates.teams.show', self::LEAD), $html);
+        $this->assertStringContainsString('Program on', $html);
+    }
+
+    public function test_admin_teams_overview_and_detail_surface_a_flagged_payout(): void
+    {
+        $this->leadIsProducing();
+        $this->earn(self::RECRUIT, self::RECRUIT_OWNER, 'order-9', 150);
+        DB::table('affiliate_withdrawals')->insert(['affiliate_id' => self::RECRUIT, 'amount' => 100, 'status' => AFFILIATE_WITHDRAWAL_PENDING, 'phone' => '+254711000100']); // lead's number
+
+        $index = app(\App\Http\Controllers\Admin\AffiliateTeamController::class)->index();
+        $this->assertSame(1, $index->getData()['summary']['flags']);
+        $lena = $index->getData()['leads']->firstWhere('id', self::LEAD);
+        $this->assertSame(1, $lena->flags);
+        $this->assertSame(1, $lena->producing);
+
+        $show = app(\App\Http\Controllers\Admin\AffiliateTeamController::class)->show(Affiliate::find(self::LEAD));
+        $rafa = $show->getData()['partners']->firstWhere('id', self::RECRUIT);
+        $this->assertSame(150.0, $rafa->own_sales);
+        $this->assertSame(7.5, $rafa->earned_lead);
+        $this->assertCount(1, $rafa->flags);
+
+        $html = $show->render();
+        $this->assertStringContainsString('Team of Lena Lead', $html);
+        $this->assertStringContainsString('their team lead Lena Lead', $html);
+        $this->assertStringNotContainsString('Sam Sub', $html); // one level: Sam is Rafa's partner, not Lena's
+    }
+
+    public function test_admin_team_page_404s_for_an_affiliate_without_a_team(): void
+    {
+        $this->expectException(\Symfony\Component\HttpKernel\Exception\NotFoundHttpException::class);
+
+        app(\App\Http\Controllers\Admin\AffiliateTeamController::class)->show(Affiliate::find(self::SUB_RECRUIT));
+    }
+
     public function test_the_page_is_hidden_while_the_program_is_off(): void
     {
         config(['settings.TEAM_PROGRAM_ENABLED' => 0]);
