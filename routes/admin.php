@@ -289,6 +289,9 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['auth', 'a
 
     Route::group(['prefix' => 'affiliates', 'as' => 'affiliates.'], function () {
         Route::get('/', [AffiliateController::class, 'index'])->name('index');
+        // Team program oversight (read-only): is it working, what does it cost, anything suspicious.
+        Route::get('teams', [\App\Http\Controllers\Admin\AffiliateTeamController::class, 'index'])->name('teams.index');
+        Route::get('teams/{affiliate}', [\App\Http\Controllers\Admin\AffiliateTeamController::class, 'show'])->whereNumber('affiliate')->name('teams.show');
          // register affiliate
         Route::get('register', [AffiliateController::class, 'affiliate_register_form'])->name('register.form');
         Route::post('register', [AffiliateController::class, 'affiliate_register_store'])->name('register.store');

@@ -234,6 +234,12 @@
                             </a>
                         </li>
                         <li>
+                            <a class="{{ @$navAffiliatesAddMMShowClass }}" href="{{ route('admin.affiliates.teams.index') }}">
+                                <i class="ri-team-line" aria-hidden="true"></i>
+                                <span>{{ __('Teams') }}</span>
+                            </a>
+                        </li>
+                        <li>
                             <a class="{{ @$navAffiliatesWithdrawAddMMShowClass }}" href="{{ route('admin.affiliate.withdrawals') }}">
                             <i class="fa fa-users" aria-hidden="true"></i>
                                 <span>{{ __('Accounts & Withdrawals') }}@include('partials.nav-count', ['n' => $navBadges['affiliate_withdrawals'] ?? 0])</span>
