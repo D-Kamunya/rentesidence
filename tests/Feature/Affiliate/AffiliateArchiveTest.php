@@ -92,7 +92,7 @@ class AffiliateArchiveTest extends AffiliateDatabaseTestCase
     private function giveSettledHistory(): void
     {
         $this->earn('order-1', 150);
-        DB::table('affiliate_withdrawals')->insert(['affiliate_id' => self::AFF, 'amount' => 150, 'status' => AFFILIATE_WITHDRAWAL_APPROVED, 'phone' => '0711000100']);
+        DB::table('affiliate_withdrawals')->insert(['affiliate_id' => self::AFF, 'amount' => 150, 'status' => AFFILIATE_WITHDRAWAL_APPROVED, 'phone' => '0711000100', 'created_at' => now(), 'updated_at' => now()]);
     }
 
     private function newCleanAffiliate(int $id, int $userId, array $extra = []): void
@@ -304,16 +304,127 @@ class AffiliateArchiveTest extends AffiliateDatabaseTestCase
         $this->assertNotNull(Affiliate::find(self::AFF), 'nobody else touched');
     }
 
-    public function test_delete_permanently_reverts_a_graduated_tenant_instead_of_deleting_their_login(): void
+    public function test_delete_permanently_removes_a_graduates_alias_login_and_never_touches_their_tenant_account(): void
     {
-        $this->newCleanAffiliate(5, 500, ['origin_tenant_user_id' => 500]);
+        // Current graduation: a SEPARATE alias login (user 500) linked to the tenant's own account (user 900).
+        DB::table('users')->insert(['id' => 900, 'first_name' => 'Tia', 'last_name' => 'Tenant', 'email' => 'tia@example.test', 'role' => USER_ROLE_TENANT]);
+        $this->newCleanAffiliate(5, 500, ['origin_tenant_user_id' => 900]);
+        $this->admin()->destroy(5);
+
+        $this->admin()->purge(5);
+
+        $this->assertTrue(User::withTrashed()->find(500)->trashed(), 'alias affiliate login closed');
+        $tenant = User::find(900);
+        $this->assertNotNull($tenant, 'tenant account untouched');
+        $this->assertSame(USER_ROLE_TENANT, (int) $tenant->role);
+    }
+
+    public function test_delete_permanently_reverts_an_older_shared_login_graduate_to_tenant(): void
+    {
+        $this->newCleanAffiliate(5, 500, ['origin_tenant_user_id' => 500]); // same login for both roles
         $this->admin()->destroy(5);
 
         $this->admin()->purge(5);
 
         $user = User::find(500);
-        $this->assertNotNull($user, 'tenant login kept');
+        $this->assertNotNull($user, 'shared login kept');
         $this->assertSame(USER_ROLE_TENANT, (int) $user->role);
+    }
+
+    // ── graduation can't bypass an archive ─────────────────────────────────
+
+    public function test_a_tenant_whose_affiliate_account_was_archived_cannot_graduate_into_a_new_one(): void
+    {
+        DB::table('users')->insert(['id' => 900, 'first_name' => 'Tia', 'last_name' => 'Tenant', 'email' => 'tia@example.test', 'role' => USER_ROLE_TENANT]);
+        $this->newCleanAffiliate(5, 500, ['origin_tenant_user_id' => 900]);
+        $this->admin()->destroy(5);
+        $grad = app(\App\Services\AffiliateGraduationService::class);
+
+        $this->assertTrue($grad->hasGraduated(900), 'the archived account still counts');
+        $this->assertTrue($grad->affiliateClosedFor(900));
+        $this->assertNull($grad->switchTargetFor(User::find(900)), 'no "Switch to affiliate" into a closed account');
+
+        $again = $grad->graduate(User::find(900));
+        $this->assertSame(5, (int) $again->id, 'returns the archived record, creates nothing');
+        $this->assertSame(1, Affiliate::withTrashed()->where('origin_tenant_user_id', 900)->count());
+        $this->assertSame(2, User::where('role', USER_ROLE_AFFILIATE)->count(), 'no new alias login (only users 100 + 500)');
+    }
+
+    // ── "Commission while suspended" setting ───────────────────────────────
+
+    public function test_with_accrual_on_a_suspended_affiliate_keeps_earning_but_an_archived_one_never_does(): void
+    {
+        config(['settings.AFFILIATE_SUSPENDED_ACCRUES' => 1]);
+        $this->admin()->suspend(self::AFF);
+
+        $this->assertNotNull($this->earn('while-suspended', 100));
+        $this->assertSame(100.0, $this->svc()->getAvailableBalance(self::AFF));
+
+        $this->admin()->destroy(self::AFF);
+        $this->assertStringContainsString('unpaid balance', session('error'), 'cannot archive until the accrued money is settled');
+
+        DB::table('affiliate_withdrawals')->insert(['affiliate_id' => self::AFF, 'amount' => 100, 'status' => AFFILIATE_WITHDRAWAL_APPROVED, 'phone' => '0711000100']);
+        $this->admin()->destroy(self::AFF);
+        $this->assertNull($this->earn('after-archive', 100), 'archived never earns, whatever the setting');
+    }
+
+    public function test_with_accrual_on_a_suspended_affiliate_gets_no_first_commission_ping(): void
+    {
+        config(['settings.AFFILIATE_SUSPENDED_ACCRUES' => 1]);
+        $this->admin()->suspend(self::AFF);
+
+        $this->svc()->handleUsageCommission(self::OWNER_USER, AFFILIATE_COMMISSION_SOURCE_SCREENING, 100, 'screening-1');
+
+        $this->assertSame(1, AffiliateCommission::count(), 'accrued');
+        $this->assertSame(0, DB::table('notifications')->count(), 'but no bounty ping to a dashboard they cannot open');
+    }
+
+    public function test_the_suspended_page_and_admin_copy_follow_the_setting(): void
+    {
+        Auth::login(User::find(self::AFF_USER));
+
+        config(['settings.AFFILIATE_SUSPENDED_ACCRUES' => 1]);
+        $page = view('affiliate.suspended', ['closed' => false])->render();
+        $this->assertStringContainsString('keeps building in your balance', $page);
+        $this->admin()->suspend(self::AFF);
+        $this->assertStringContainsString('commission keeps building', session('success'));
+
+        config(['settings.AFFILIATE_SUSPENDED_ACCRUES' => 0]);
+        $page = view('affiliate.suspended', ['closed' => false])->render();
+        $this->assertStringContainsString('do not earn new commission while your account is suspended', $page);
+        $this->admin()->reinstate(self::AFF);
+        $this->assertStringContainsString('earn commission from now on', session('success'));
+    }
+
+    public function test_the_commissions_help_article_states_the_current_rule(): void
+    {
+        // The token renderer reads live plan + marketplace figures for its other tokens.
+        Schema::create('packages', function ($t) { $t->id(); $t->string('name')->nullable(); $t->string('pricing_model')->nullable(); $t->decimal('per_monthly_price', 12, 2)->default(0); $t->decimal('sms_price_per_credit', 8, 2)->nullable(); $t->decimal('commission_markup', 8, 2)->nullable(); $t->integer('max_unit')->nullable(); $t->integer('monthly_sms_credits')->nullable(); $t->timestamps(); $t->softDeletes(); });
+        Schema::create('product_categories', function ($t) { $t->id(); $t->decimal('affiliate_commission', 8, 2)->nullable(); $t->timestamps(); $t->softDeletes(); });
+        Schema::create('currencies', function ($t) { $t->id(); $t->string('currency_code')->nullable(); $t->string('symbol')->nullable(); $t->string('currency_placement')->nullable(); $t->string('current_currency')->nullable(); $t->timestamps(); });
+        DB::table('currencies')->insert(['currency_code' => 'KES', 'symbol' => 'KSh', 'currency_placement' => 'before', 'current_currency' => 'on']);
+        $body = '<p>{{suspension_rule}}</p>';
+
+        config(['settings.AFFILIATE_SUSPENDED_ACCRUES' => 0]);
+        $this->assertStringContainsString('earns no new commission', \App\Services\AcademyContentService::render($body));
+
+        config(['settings.AFFILIATE_SUSPENDED_ACCRUES' => 1]);
+        $this->assertStringContainsString('keeps building in the balance', \App\Services\AcademyContentService::render($body));
+
+        $seeded = file_get_contents(base_path('database/seeders/AffiliateKnowledgeBaseSeeder.php'));
+        $this->assertStringContainsString('If your account is suspended or closed</h3><p>', $seeded);
+        $this->assertStringContainsString('{{suspension_rule}}', $seeded);
+    }
+
+    public function test_the_withdrawals_earnings_panel_opens_for_an_archived_affiliate(): void
+    {
+        $this->giveSettledHistory();
+        $this->admin()->destroy(self::AFF);
+
+        $res = app(\App\Http\Controllers\Affiliates\AffiliateWithdrawalController::class)->affiliateEarnings(self::AFF);
+
+        $this->assertSame(200, $res->getStatusCode());
+        $this->assertStringContainsString('150', $res->getContent());
     }
 
     public function test_delete_permanently_requires_archiving_first(): void

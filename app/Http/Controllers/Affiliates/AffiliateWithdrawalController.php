@@ -72,7 +72,8 @@ class AffiliateWithdrawalController extends Controller
     // ── NEW: View affiliate earnings detail ─────────────────
     public function affiliateEarnings($affiliateId)
     {
-        $affiliate = Affiliate::with(['user'])->findOrFail($affiliateId);
+        // withTrashed: the admin withdrawals list shows ARCHIVED affiliates' past payouts too.
+        $affiliate = Affiliate::withTrashed()->with(['user'])->findOrFail($affiliateId);
         $svc = app(AffiliateCommissionService::class);
 
         // Stats

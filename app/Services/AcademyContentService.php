@@ -122,6 +122,10 @@ class AcademyContentService
             'team_min_owners'      => (string) $n['team_min_owners'],
             'team_active_days'     => (string) $n['team_active_days'],
             'currency'          => trim(getCurrencySymbol()) ?: 'KSh',
+            // Follows Affiliate Settings → "Commission while suspended", so the KB never contradicts the engine.
+            'suspension_rule'   => \App\Services\AffiliateCommissionService::suspendedAccrues()
+                ? __('While an account is suspended, commission from its owners keeps building in the balance, and it can be withdrawn once the account is reinstated.')
+                : __('While an account is suspended, it earns no new commission. If it is reinstated, it earns again from that point; nothing is back-paid for the suspended period.'),
         ];
     }
 

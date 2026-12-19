@@ -204,9 +204,10 @@ class AffiliateController extends Controller
 
     /**
      * Suspend an affiliate: a PAUSE while a decision is pending (complaint, suspected abuse, a
-     * breach under review). Reversible. Blocks their access at the affiliate middleware and stops
-     * NEW commission (AffiliateCommissionService::isEarning); everything already earned, their
-     * owners' attribution and their history are kept. Ends in Reinstate or Archive.
+     * breach under review). Reversible. Blocks their access at the affiliate middleware. New
+     * commission stops, or keeps accruing, per Affiliate Settings → "Commission while suspended"
+     * (AffiliateCommissionService::isEarning). Everything already earned, their owners' attribution
+     * and their history are kept. Ends in Reinstate or Archive.
      */
     public function suspend($id)
     {
@@ -214,12 +215,14 @@ class AffiliateController extends Controller
         $affiliate->status = AFFILIATE_STATUS_INACTIVE;
         $affiliate->save();
 
-        return back()->with('success', __('Affiliate suspended. They have lost access and stop earning new commission until you reinstate them.'));
+        return back()->with('success', \App\Services\AffiliateCommissionService::suspendedAccrues()
+            ? __('Affiliate suspended. They have lost access; commission keeps building in their balance and they can withdraw it once reinstated.')
+            : __('Affiliate suspended. They have lost access and stop earning new commission until you reinstate them.'));
     }
 
     /**
-     * Reinstate a suspended affiliate — restores access and earning from now on (no back-pay for
-     * the suspended period).
+     * Reinstate a suspended affiliate — restores access. With accrual off, earning resumes from now
+     * on (no back-pay); with it on, what accrued while suspended becomes withdrawable.
      */
     public function reinstate($id)
     {
@@ -227,7 +230,9 @@ class AffiliateController extends Controller
         $affiliate->status = AFFILIATE_STATUS_ACTIVE;
         $affiliate->save();
 
-        return back()->with('success', __('Affiliate reinstated. They have access again and earn commission from now on.'));
+        return back()->with('success', \App\Services\AffiliateCommissionService::suspendedAccrues()
+            ? __('Affiliate reinstated. They have access again, including to what they earned while suspended.')
+            : __('Affiliate reinstated. They have access again and earn commission from now on.'));
     }
 
     /**
@@ -311,12 +316,14 @@ class AffiliateController extends Controller
             $affiliate->forceDelete(); // academy progress cascades; nothing else references it (checked above)
 
             if ($user && ! $user->trashed()) {
-                if ($affiliate->origin_tenant_user_id) {
-                    // Graduated tenant → affiliate: the login is also their tenant account. Revert, never delete.
+                if ($affiliate->origin_tenant_user_id && (int) $affiliate->origin_tenant_user_id === (int) $user->id) {
+                    // Older shared-login graduate: this login IS their tenant account. Revert, never delete.
                     $user->role = USER_ROLE_TENANT;
                     $user->save();
                 } else {
-                    $user->delete(); // soft delete, same as the V1 wipe — the login stops working
+                    // A standalone affiliate login, or a graduate's separate ALIAS login (their tenant
+                    // account is a different user and is never touched). Soft delete, like the V1 wipe.
+                    $user->delete();
                 }
             }
         });

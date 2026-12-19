@@ -561,6 +561,20 @@ class TeamProgramTest extends TestCase
 
     // ── Admin → Affiliates → Teams (read-only oversight) ─────────────────────
 
+    public function test_admin_teams_overview_drops_an_archived_lead_but_keeps_what_was_paid_to_them(): void
+    {
+        $this->leadIsProducing();
+        $this->earn(self::RECRUIT, self::RECRUIT_OWNER, 'order-9', 150);   // 7.50 override paid to Lena
+        Affiliate::find(self::LEAD)->delete();                             // Lena archived
+
+        $view = app(\App\Http\Controllers\Admin\AffiliateTeamController::class)->index();
+        $s = $view->getData()['summary'];
+
+        $this->assertSame(1, $s['leads'], 'only Rafa (lead of Sam) — the count matches the rows');
+        $this->assertSame([self::RECRUIT], $view->getData()['leads']->pluck('id')->all());
+        $this->assertSame(7.5, $s['team_lifetime'], 'what the program cost still includes the archived lead');
+    }
+
     public function test_admin_teams_overview_shows_whether_the_program_works_and_what_it_costs(): void
     {
         $this->leadIsProducing();                                          // lead's own 50
