@@ -121,7 +121,7 @@ class DashboardController extends Controller
             ->toArray();
 
         // Latest 10 commissions for current month
-        $recentCommissions = AffiliateCommission::with(['owner.user', 'subscription.package', 'recruit.user'])
+        $recentCommissions = AffiliateCommission::with(['owner.user', 'plan', 'recruit.user'])
             ->where('affiliate_id', $affiliateId)
             ->where('period_month', $month)
             ->where('period_year', $year)
@@ -146,7 +146,7 @@ class DashboardController extends Controller
                     // Owner has no 'name' of its own — it lives on the related user. This was
                     // reading $commission->owner->name (undefined → always "N/A") before.
                     'owner' => $commission->owner?->user?->name ?? 'N/A',
-                    'package' => $commission->subscription?->package?->name ?? 'N/A',
+                    'package' => $commission->plan?->name ?? 'N/A',
                     'type' => $commission->type,
                     'amount' => $commission->subscription_amount,
                     'rate' => $commission->commission_rate,           // 👈 Add this

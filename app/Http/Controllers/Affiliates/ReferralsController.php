@@ -152,7 +152,7 @@ class ReferralsController extends Controller
         // Recent commissions
         $recentCommissions = AffiliateCommission::where('affiliate_id', $affiliateId)
             ->where('owner_id', $ownerId)
-            ->with(['subscription.package'])
+            ->with(['plan'])
             ->latest()
             ->take(15)
             ->get()
@@ -165,7 +165,7 @@ class ReferralsController extends Controller
                     'type' => $c->type ? \Illuminate\Support\Str::title(str_replace('_', ' ', $c->type)) : '—',
                     'rate' => $c->commission_rate . '%',
                     'amount' => $c->commission_amount,
-                    'package' => $c->subscription?->package?->name ?? '—',
+                    'package' => $c->plan?->name ?? '—',
                 ];
             });
 
