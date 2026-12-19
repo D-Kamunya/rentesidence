@@ -114,7 +114,9 @@ class AcademyAdminController extends Controller
     private function notifyAffiliatesOfModule(AcademyModule $module): void
     {
         try {
-            $affiliateUserIds = \App\Models\User::where('role', USER_ROLE_AFFILIATE)->pluck('id');
+            // Active affiliates only — suspended and archived ones can't log in to act on it.
+            $affiliateUserIds = \App\Models\User::where('role', USER_ROLE_AFFILIATE)
+                ->whereHas('affiliate', fn ($q) => $q->where('status', AFFILIATE_STATUS_ACTIVE))->pluck('id');
             if ($affiliateUserIds->isEmpty() || ! \Illuminate\Support\Facades\Schema::hasTable('notifications')) {
                 return;
             }

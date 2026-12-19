@@ -3,7 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Account Suspended — Centresidence</title>
+    @php($closed = $closed ?? false)
+    <title>{{ $closed ? 'Account Closed' : 'Account Suspended' }} — Centresidence</title>
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -410,7 +411,7 @@
             <div class="card-banner">
                 <div class="status-chip">
                     <span class="status-chip-dot"></span>
-                    Account Suspended
+                    {{ $closed ? 'Account Closed' : 'Account Suspended' }}
                 </div>
 
                 <div class="banner-icon">
@@ -421,8 +422,13 @@
                     </svg>
                 </div>
 
-                <h1 class="banner-title">Your affiliate account has been <em>temporarily suspended.</em></h1>
-                <p class="banner-sub">Access to your affiliate dashboard is restricted. Our team can help you resolve this and get back to work quickly.</p>
+                @if ($closed)
+                    <h1 class="banner-title">Your affiliate account <em>has been closed.</em></h1>
+                    <p class="banner-sub">You no longer have access to the affiliate dashboard. If you think this is a mistake, contact our team.</p>
+                @else
+                    <h1 class="banner-title">Your affiliate account has been <em>temporarily suspended.</em></h1>
+                    <p class="banner-sub">Access to your affiliate dashboard is restricted while our team reviews your account. Contact us to resolve it.</p>
+                @endif
             </div>
 
             {{-- Body --}}
@@ -440,7 +446,7 @@
                         </div>
                         <div class="info-text">
                             <strong>Dashboard access blocked</strong>
-                            <span>You cannot work leads, view commissions, or access marketing tools while suspended.</span>
+                            <span>You cannot work leads, view commissions, or access marketing tools{{ $closed ? '' : ' while suspended' }}.</span>
                         </div>
                     </div>
 
@@ -454,8 +460,10 @@
                             </svg>
                         </div>
                         <div class="info-text">
-                            <strong>Lead activity paused</strong>
-                            <span>Your leads and referred accounts stay attributed to you — only your access is restricted.</span>
+                            <strong>{{ $closed ? 'No new commission' : 'New commission paused' }}</strong>
+                            <span>{{ $closed
+                                ? 'Your account no longer earns commission.'
+                                : 'You do not earn new commission while your account is suspended. If it is reinstated, you earn again from that point.' }}</span>
                         </div>
                     </div>
 
@@ -466,13 +474,13 @@
                             </svg>
                         </div>
                         <div class="info-text">
-                            <strong>Your earnings are safe</strong>
-                            <span>All earned commissions, referrals and history are preserved and intact.</span>
+                            <strong>Your record is kept</strong>
+                            <span>The commissions you earned, your referrals and your history are kept on record.</span>
                         </div>
                     </div>
                 </div>
 
-                <div class="divider">Contact us to resolve</div>
+                <div class="divider">{{ $closed ? 'Questions? Contact us' : 'Contact us to resolve' }}</div>
 
                 <div class="contact-grid">
                     <a href="mailto:info@centresidence.com" class="contact-tile">
@@ -501,7 +509,7 @@
                     </a>
                 </div>
 
-                <a href="mailto:info@centresidence.com?subject=Affiliate Account Suspension — Requesting Review&body=Hello Centresidence Team,%0A%0AMy affiliate account has been suspended and I would like to request a review.%0A%0AName: {{ Auth::user()->name ?? '' }}%0AEmail: {{ Auth::user()->email ?? '' }}%0A%0APlease advise on next steps.%0A%0AThank you."
+                <a href="mailto:info@centresidence.com?subject=Affiliate Account {{ $closed ? 'Closure' : 'Suspension' }} — Requesting Review&body=Hello Centresidence Team,%0A%0AMy affiliate account has been {{ $closed ? 'closed' : 'suspended' }} and I would like to request a review.%0A%0AName: {{ Auth::user()->name ?? '' }}%0AEmail: {{ Auth::user()->email ?? '' }}%0A%0APlease advise on next steps.%0A%0AThank you."
                    class="cta-email">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/>

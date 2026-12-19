@@ -41,7 +41,8 @@ class WipeV1Affiliates extends Command
     {
         $force = (bool) $this->option('force');
 
-        $allAffiliates = Affiliate::with('user')->get();
+        // withTrashed + forceDelete below: this one-off wipe has always HARD-deleted, archived rows included.
+        $allAffiliates = Affiliate::withTrashed()->with('user')->get();
         if ($allAffiliates->isEmpty()) {
             $this->info('No affiliates found — nothing to wipe.');
             return self::SUCCESS;
@@ -169,7 +170,7 @@ class WipeV1Affiliates extends Command
 
             // 4. Hard-delete affiliate rows — DB FKs cascade academy_progress/commissions/payments,
             //    and SET NULL on owners.affiliate_id + affiliate_withdrawals.affiliate_id.
-            Affiliate::whereIn('id', $affiliateIds)->delete();
+            Affiliate::withTrashed()->whereIn('id', $affiliateIds)->forceDelete();
 
             // 5. Affiliate users: standalone → soft delete; graduated → revert to a plain tenant.
             if ($standaloneUserIds) {

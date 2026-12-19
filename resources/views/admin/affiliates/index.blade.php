@@ -36,6 +36,17 @@
                             </div>
                         </div>
                     </div>
+                    {{-- Active ↔ Archived. Archived = relationship over: hidden from counts, history kept, restorable. --}}
+                    <div class="d-flex align-items-center flex-wrap mb-15" style="gap:8px;">
+                        @php($tabBase = 'display:inline-flex; align-items:center; gap:6px; border-radius:99px; font-size:13px; font-weight:500; padding:6px 14px; text-decoration:none;')
+                        <a href="{{ route('admin.affiliates.index') }}"
+                           style="{{ $tabBase }} {{ $view === 'active' ? 'background:#185FA5; color:#fff;' : 'background:#F4F5F7; color:#4B5563;' }}">{{ __('Active & suspended') }}</a>
+                        <a href="{{ route('admin.affiliates.index', ['view' => 'archived']) }}"
+                           style="{{ $tabBase }} {{ $view === 'archived' ? 'background:#185FA5; color:#fff;' : 'background:#F4F5F7; color:#4B5563;' }}">{{ __('Archived') }} ({{ $archivedCount }})</a>
+                        @if ($view === 'archived')
+                            <span style="font-size:12px; color:#6B7280;">{{ __('Archived affiliates have no access and earn nothing new. Their history is kept. Delete permanently is only offered for records with no history at all.') }}</span>
+                        @endif
+                    </div>
                     <div class="row">
                         <div class="billing-center-area cs-card cs-card--pad">
                             <table id="allAffiliateDataTable" class="table responsive theme-border p-20 ">
@@ -55,7 +66,8 @@
         </div>
     </div>
 
-    <input type="hidden" id="adminAffiliateRoute" value="{{ route('admin.affiliates.index') }}">
+    {{-- The datatable's ajax URL carries ?view=archived when on the Archived tab (jQuery appends its params with &). --}}
+    <input type="hidden" id="adminAffiliateRoute" value="{{ $view === 'archived' ? route('admin.affiliates.index', ['view' => 'archived']) : route('admin.affiliates.index') }}">
     @include('admin.partials.user-message-modal')
 @endsection
 

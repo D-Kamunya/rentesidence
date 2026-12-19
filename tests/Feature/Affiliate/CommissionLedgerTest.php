@@ -14,6 +14,14 @@ use App\Services\Commission\PropertyManagementCommissionStrategy;
  */
 class CommissionLedgerTest extends AffiliateDatabaseTestCase
 {
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // The earning affiliate the events below credit (prod's FK requires the row, and
+        // recordEvent only accrues to an active, non-archived affiliate).
+        \Illuminate\Support\Facades\DB::table('affiliates')->insert(['id' => 1, 'user_id' => 1, 'referral_code' => 'LEDGER1', 'status' => AFFILIATE_STATUS_ACTIVE]);
+    }
+
     private function svc(): AffiliateCommissionService
     {
         return app(AffiliateCommissionService::class);

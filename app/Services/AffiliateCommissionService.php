@@ -107,7 +107,7 @@ class AffiliateCommissionService
             'period_year'             => $periodYear,
         ]);
 
-        return $commission->toArray();
+        return $commission?->toArray();
     }
 
     // ──────────────────────────────────────────────────────────
@@ -396,7 +396,7 @@ class AffiliateCommissionService
             }
 
             $at = $when ?? Carbon::now();
-            $this->recordEvent([
+            $recorded = $this->recordEvent([
                 'product'           => $product,
                 'affiliate_id'      => $affiliateId,
                 'owner_id'          => $ownerRecord->id,
@@ -409,6 +409,9 @@ class AffiliateCommissionService
                 'period_month'      => (int) $at->format('n'),
                 'period_year'       => (int) $at->format('Y'),
             ]);
+            if (! $recorded) {
+                return; // affiliate not earning (suspended/archived) — nothing accrued, no bounty
+            }
 
             // BOUNTY: the FIRST commission on a line for this owner is a milestone worth an
             // immediate nudge (the free-tier engagement driver — "your owner just earned you
@@ -521,7 +524,7 @@ class AffiliateCommissionService
      *                      period_month, period_year (+ optional subscription_id,
      *                      subscription_payment_id, order_id, subscription_amount, type)
      */
-    public function recordEvent(array $attrs): AffiliateCommission
+    public function recordEvent(array $attrs): ?AffiliateCommission
     {
         $product = $attrs['product'] ?? ProductRegistry::default();
         $source  = $attrs['source'];
@@ -539,6 +542,15 @@ class AffiliateCommissionService
 
             if ($existing) {
                 return $existing; // already credited — idempotent no-op
+            }
+
+            // Only an EARNING affiliate (active, not archived) accrues NEW commission — the single
+            // gate for every line (subscription, rent, marketplace, usage, team override, and any
+            // future spoke). Reversals (negative amounts) always pass: a clawback of money already
+            // paid must land even after the affiliate is suspended or archived.
+            if ((float) $attrs['commission_amount'] > 0 && ! $this->isEarning((int) $attrs['affiliate_id'])) {
+                Log::info("Commission not accrued — affiliate {$attrs['affiliate_id']} is suspended or archived (source={$source}, ref={$ref}).");
+                return null;
             }
 
             // Team-override link columns are written ONLY on override rows, so an ordinary commission
@@ -590,6 +602,17 @@ class AffiliateCommissionService
         return $commission;
     }
 
+    /**
+     * Does this affiliate accrue new commission right now? Active AND not archived. Suspended
+     * (status inactive) and archived (soft-deleted) affiliates earn nothing new; their owners stay
+     * attributed for history. Decided 2026-12-19. If suspension should later HOLD commissions
+     * instead (released on reinstate, forfeited on archive), this is the one place to change.
+     */
+    public function isEarning(int $affiliateId): bool
+    {
+        return Affiliate::whereKey($affiliateId)->where('status', AFFILIATE_STATUS_ACTIVE)->exists();
+    }
+
     // ──────────────────────────────────────────────────────────
     // PERIOD SUMMARY
     // ──────────────────────────────────────────────────────────
@@ -603,7 +626,8 @@ class AffiliateCommissionService
         // commission too. Without this, two commissions landing at once could each
         // re-sum without the other and the later write would drop one (lost update).
         // (No-op on sqlite in tests, which is fine — there is no concurrency there.)
-        Affiliate::whereKey($affiliateId)->lockForUpdate()->first();
+        // withTrashed: a clawback can land on an ARCHIVED affiliate's period and must still serialise.
+        Affiliate::withTrashed()->whereKey($affiliateId)->lockForUpdate()->first();
 
         // ── Subscription ──────────────────────────────────────
         $newQuery = AffiliateCommission::where('affiliate_id', $affiliateId)
