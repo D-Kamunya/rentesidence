@@ -118,6 +118,7 @@ class DashboardRefreshTest extends TestCase
     {
         // 11 OTHER affiliates each out-earn affiliate 1 → rank 12, must stay hidden.
         for ($i = 2; $i <= 12; $i++) {
+            DB::table('affiliates')->insert(['id' => $i, 'user_id' => 100 + $i, 'referral_code' => "R{$i}"]); // live rows (prod FK)
             DB::table('affiliate_commissions')->insert(['affiliate_id' => $i, 'commission_amount' => 10000, 'period_month' => 1, 'period_year' => 2026]);
         }
         DB::table('affiliate_commissions')->insert(['affiliate_id' => 1, 'commission_amount' => 100, 'period_month' => 1, 'period_year' => 2026]);
@@ -170,6 +171,7 @@ class DashboardRefreshTest extends TestCase
 
     public function test_the_leaderboard_rank_chip_shows_when_inside_the_top_ten(): void
     {
+        DB::table('affiliates')->insert(['id' => 2, 'user_id' => 102, 'referral_code' => 'R2']);
         DB::table('affiliate_commissions')->insert(['affiliate_id' => 2, 'commission_amount' => 50, 'period_month' => 1, 'period_year' => 2026]);
         DB::table('affiliate_commissions')->insert(['affiliate_id' => 1, 'commission_amount' => 10000, 'period_month' => 1, 'period_year' => 2026]);
 
@@ -181,6 +183,7 @@ class DashboardRefreshTest extends TestCase
     public function test_team_override_income_does_not_lift_the_rank_and_renders_as_team(): void
     {
         $now = ['period_month' => (int) now()->format('n'), 'period_year' => (int) now()->format('Y'), 'created_at' => now()];
+        DB::table('affiliates')->insert(['id' => 2, 'user_id' => 102, 'referral_code' => 'R2']);
         DB::table('affiliate_commissions')->insert(['affiliate_id' => 2, 'source' => 'rent', 'commission_amount' => 500] + $now);
         DB::table('affiliate_commissions')->insert(['affiliate_id' => 1, 'source' => 'rent', 'commission_amount' => 100] + $now);
         DB::table('affiliate_commissions')->insert(['affiliate_id' => 1, 'source' => AFFILIATE_COMMISSION_SOURCE_TEAM_OVERRIDE, 'commission_amount' => 900] + $now);
@@ -190,5 +193,20 @@ class DashboardRefreshTest extends TestCase
         $this->assertStringContainsString('#2 on the leaderboard', $html); // 100 own sales < 500, despite 900 team income
         $this->assertStringContainsString('comm-badge--team', $html);
         $this->assertStringContainsString('Team · partner', $html);
+    }
+
+    /** An ARCHIVED affiliate who out-earned you no longer counts above you (matches the Leaderboard page). */
+    public function test_an_archived_affiliate_does_not_count_towards_the_rank(): void
+    {
+        $now = ['period_month' => (int) now()->format('n'), 'period_year' => (int) now()->format('Y'), 'created_at' => now()];
+        DB::table('affiliates')->insert(['id' => 2, 'user_id' => 102, 'referral_code' => 'R2']);
+        DB::table('affiliates')->insert(['id' => 3, 'user_id' => 103, 'referral_code' => 'R3', 'deleted_at' => now()]); // archived
+        DB::table('affiliate_commissions')->insert(['affiliate_id' => 2, 'source' => 'rent', 'commission_amount' => 500] + $now);
+        DB::table('affiliate_commissions')->insert(['affiliate_id' => 3, 'source' => 'rent', 'commission_amount' => 900] + $now);
+        DB::table('affiliate_commissions')->insert(['affiliate_id' => 1, 'source' => 'rent', 'commission_amount' => 100] + $now);
+
+        $html = $this->dashboard()->render();
+
+        $this->assertStringContainsString('#2 on the leaderboard', $html); // only the live #2 is above; the archived 900 is not
     }
 }

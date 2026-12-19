@@ -254,6 +254,8 @@ class DashboardController extends Controller
         $myTotalEarned = AffiliateCommission::where('affiliate_id', $affiliateId)->ownSales()->sum('commission_amount');
         $leaderboardRank = $myTotalEarned > 0
             ? 1 + AffiliateCommission::ownSales()
+                // Live affiliates only, matching the Leaderboard page (archived affiliates drop out of both).
+                ->whereIn('affiliate_id', \App\Models\Affiliate::select('id'))
                 ->select('affiliate_id')->groupBy('affiliate_id')
                 ->havingRaw('SUM(commission_amount) > ?', [$myTotalEarned])->get()->count()
             : null;

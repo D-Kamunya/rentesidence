@@ -62,6 +62,7 @@ class InviteLandlordController extends Controller
             'canGraduate'     => $this->referrals->graduationEligible($user->id),
             'graduationGoal'  => (int) config('referrals.graduation_threshold', 3),
             'hasGraduated'    => app(\App\Services\AffiliateGraduationService::class)->hasGraduated($user->id),
+            'affiliateClosed' => app(\App\Services\AffiliateGraduationService::class)->affiliateClosedFor($user->id),
         ]);
     }
 
@@ -79,6 +80,9 @@ class InviteLandlordController extends Controller
         }
 
         $grad = app(\App\Services\AffiliateGraduationService::class);
+        if ($grad->affiliateClosedFor($user->id)) {
+            return back()->with('error', __('Your affiliate account has been closed. Contact us if you think this is a mistake.'));
+        }
         if ($grad->hasGraduated($user->id)) {
             return back()->with('success', __('You\'re already an affiliate — switch to your affiliate account from the menu.'));
         }

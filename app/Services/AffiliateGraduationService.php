@@ -27,10 +27,20 @@ class AffiliateGraduationService
         return Affiliate::where('origin_tenant_user_id', $tenantUserId)->first();
     }
 
-    /** Whether this tenant has already graduated. */
+    /**
+     * Whether this tenant has already graduated. An ARCHIVED affiliate counts: graduating again
+     * would mint a second affiliate account and bypass the archive.
+     */
     public function hasGraduated(int $tenantUserId): bool
     {
-        return Affiliate::where('origin_tenant_user_id', $tenantUserId)->exists();
+        return Affiliate::withTrashed()->where('origin_tenant_user_id', $tenantUserId)->exists();
+    }
+
+    /** Their linked affiliate account exists but has been archived (closed). */
+    public function affiliateClosedFor(int $tenantUserId): bool
+    {
+        return Affiliate::onlyTrashed()->where('origin_tenant_user_id', $tenantUserId)->exists()
+            && ! Affiliate::where('origin_tenant_user_id', $tenantUserId)->exists();
     }
 
     /**
@@ -70,7 +80,8 @@ class AffiliateGraduationService
      */
     public function graduate(User $tenant): ?Affiliate
     {
-        if ($existing = $this->affiliateForTenant($tenant->id)) {
+        // Idempotent, archived included — never a second affiliate beside an archived one.
+        if ($existing = Affiliate::withTrashed()->where('origin_tenant_user_id', $tenant->id)->first()) {
             return $existing;
         }
         if (empty($tenant->email)) {
@@ -152,7 +163,8 @@ class AffiliateGraduationService
     {
         do {
             $code = strtoupper(Str::random(12));
-        } while (Affiliate::where('referral_code', $code)->exists());
+        // withTrashed: an ARCHIVED affiliate still holds its code (affiliates.referral_code is UNIQUE in the DB).
+        } while (Affiliate::withTrashed()->where('referral_code', $code)->exists());
 
         return $code;
     }

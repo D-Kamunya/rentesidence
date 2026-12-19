@@ -73,6 +73,9 @@ class SystemDefaultsSeeder extends Seeder
             'TEAM_MIN_PAYING_OWNERS' => 1,  // paying (revenue-generating) owners needed to build a team + earn on it
             'TEAM_ACTIVE_DAYS'       => 60, // recency for rent/usage revenue to count an owner as "paying"
 
+            // ── Affiliate suspension (decided 2026-12-19) ──
+            'AFFILIATE_SUSPENDED_ACCRUES' => 0, // 0 = a suspended affiliate earns nothing new; 1 = it keeps accruing (withdrawable after reinstatement). Archived never earns.
+
             // ── Credit rail — tenant screening ──
             'screening_free_quota' => 3,    // free screenings/month on the free plan
             'screening_price'      => 30,   // price per screening credit once quota is used

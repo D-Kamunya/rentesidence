@@ -126,6 +126,24 @@
                                                         </div>
                                                     </div>
                                                 </div>
+                                                {{-- Suspension — what happens to commission while an affiliate is suspended. --}}
+                                                <div class="settings-inner-box bg-white theme-border radius-4 mb-25">
+                                                    <div class="settings-inner-box-fields p-20 pb-0">
+                                                        <h5 class="mb-2">{{ __('Suspension') }}</h5>
+                                                        <p class="text-muted mb-20" style="font-size:13px;line-height:1.6;">
+                                                            {{ __('Suspend is a pause while you decide; Archive ends the relationship. This chooses whether a SUSPENDED affiliate keeps earning on their owners. "Keep accruing": it builds up in their balance and they can withdraw it once reinstated; you can\'t archive them until it is settled. "Stop": nothing new is earned while suspended and nothing is back-paid on reinstatement. Archived affiliates never earn, whatever this says. The affiliate\'s suspended page and the "Commissions" help article follow this setting automatically; make sure the affiliate terms match.') }}
+                                                        </p>
+                                                        <div class="row">
+                                                            <div class="col-md-6 mb-25">
+                                                                <label class="label-text-title color-heading font-medium mb-2">{{ __('Commission while suspended') }}</label>
+                                                                <select name="AFFILIATE_SUSPENDED_ACCRUES" class="form-control">
+                                                                    <option value="0" @selected((int) getOption('AFFILIATE_SUSPENDED_ACCRUES', 0) !== 1)>{{ __('Stop (nothing new is earned)') }}</option>
+                                                                    <option value="1" @selected((int) getOption('AFFILIATE_SUSPENDED_ACCRUES', 0) === 1)>{{ __('Keep accruing (withdrawable after reinstatement)') }}</option>
+                                                                </select>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                </div>
                                                 <button class="theme-btn"
                                                     title="{{ __('Update') }}">{{ __('Update') }}</button>
                                             </form>

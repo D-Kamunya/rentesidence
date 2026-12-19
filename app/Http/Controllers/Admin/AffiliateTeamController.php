@@ -24,7 +24,10 @@ class AffiliateTeamController extends Controller
         $month = (int) now()->format('n');
         $year  = (int) now()->format('Y');
 
-        $leadIds    = Affiliate::whereNotNull('recruited_by_affiliate_id')->distinct()->pluck('recruited_by_affiliate_id')->map(fn ($id) => (int) $id)->all();
+        // Live leads only (an archived lead's row is hidden, so the count must match the rows). Program
+        // cost below still sums every override ever paid, archived leads included: that money was paid.
+        $leadIds    = Affiliate::whereIn('id', Affiliate::whereNotNull('recruited_by_affiliate_id')->select('recruited_by_affiliate_id'))
+            ->pluck('id')->map(fn ($id) => (int) $id)->all();
         $partnerIds = Affiliate::whereNotNull('recruited_by_affiliate_id')->pluck('id')->map(fn ($id) => (int) $id)->all();
 
         $producingPartners = collect($partnerIds)->filter(fn ($id) => $this->team->payingOwnerCount($id) > 0)->count();

@@ -460,10 +460,13 @@
                             </svg>
                         </div>
                         <div class="info-text">
-                            <strong>{{ $closed ? 'No new commission' : 'New commission paused' }}</strong>
+                            @php($accrues = ! $closed && \App\Services\AffiliateCommissionService::suspendedAccrues())
+                            <strong>{{ $closed ? 'No new commission' : ($accrues ? 'Commission still building' : 'New commission paused') }}</strong>
                             <span>{{ $closed
                                 ? 'Your account no longer earns commission.'
-                                : 'You do not earn new commission while your account is suspended. If it is reinstated, you earn again from that point.' }}</span>
+                                : ($accrues
+                                    ? 'Commission from your owners keeps building in your balance while you are suspended. You can withdraw it once your account is reinstated.'
+                                    : 'You do not earn new commission while your account is suspended. If it is reinstated, you earn again from that point.') }}</span>
                         </div>
                     </div>
 

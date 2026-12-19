@@ -72,7 +72,10 @@
     @if (session('success'))<div class="il-flash il-flash--ok">{{ session('success') }}</div>@endif
     @if (session('error'))<div class="il-flash il-flash--err">{{ session('error') }}</div>@endif
 
-    @if ($hasGraduated)
+    @if (! empty($affiliateClosed))
+      {{-- Their linked affiliate account was archived: no switch, no second graduation. --}}
+      <div class="il-flash il-flash--err">{{ __('Your affiliate account has been closed. Your tenant account is not affected. Contact us if you think this is a mistake.') }}</div>
+    @elseif ($hasGraduated)
       <div class="il-grad">
         <div style="flex:none;font-size:28px;">🎉</div>
         <div class="g-txt"><b>{{ __('You\'re a Centresidence affiliate.') }}</b> {{ __('Switch to your affiliate account from the account menu (top right) to earn ongoing commission and use the full toolkit.') }}</div>
