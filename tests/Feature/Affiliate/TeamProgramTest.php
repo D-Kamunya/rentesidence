@@ -60,7 +60,7 @@ class TeamProgramTest extends TestCase
             $t->id(); $t->unsignedBigInteger('affiliate_id'); $t->integer('period_month'); $t->integer('period_year');
             foreach (['total_new_clients', 'total_recurring_clients'] as $c) { $t->integer($c)->default(0); }
             foreach (['new_commissions_amount', 'recurring_commissions_amount', 'total_commission_payout', 'new_commission_payout', 'recurring_commission_payout', 'rent_commissions_amount', 'rent_commission_payout', 'marketplace_commissions_amount', 'marketplace_commission_payout'] as $c) { $t->decimal($c, 14, 2)->default(0); }
-            $t->timestamps(); $t->unique(['affiliate_id', 'period_month', 'period_year']);
+            $t->timestamp('digest_notified_at')->nullable(); $t->timestamps(); $t->unique(['affiliate_id', 'period_month', 'period_year']);
         });
         Schema::create('owner_packages', function ($t) { $t->id(); $t->unsignedBigInteger('user_id'); $t->integer('status')->default(1); $t->string('pricing_model')->nullable(); $t->integer('is_trail')->nullable(); $t->date('end_date')->nullable(); $t->softDeletes(); $t->timestamps(); });
         Schema::create('subscription_orders', function ($t) { $t->id(); $t->unsignedBigInteger('user_id'); $t->unsignedBigInteger('package_id')->nullable(); $t->integer('payment_status')->default(0); $t->decimal('transaction_amount', 14, 2)->default(0); $t->softDeletes(); $t->timestamps(); });
@@ -276,6 +276,8 @@ class TeamProgramTest extends TestCase
         $this->assertSame(self::LEAD, $this->team()->recruiterForLink('lena1', 'new@example.test')?->id);
         $this->assertNull($this->team()->recruiterForLink('LENA1', 'LEAD@example.test'), 'own email');
         $this->assertNull($this->team()->recruiterForLink('LENA1', 'new@example.test', '0711 000 100'), 'own phone');
+        $this->assertNull($this->team()->recruiterForLink('LENA1', 'new@example.test', '+254 711 000 100'), 'own phone, international format');
+        $this->assertSame(self::LEAD, $this->team()->recruiterForLink('LENA1', 'new@example.test', '0722 000 100')?->id, 'a different number still attributes');
         $this->assertNull($this->team()->recruiterForLink('NOPE', 'new@example.test'));
 
         config(['settings.TEAM_PROGRAM_ENABLED' => 0]);
@@ -312,6 +314,7 @@ class TeamProgramTest extends TestCase
         $this->assertStringContainsString('One level', $html);
         $this->assertStringContainsString('unlocks once you have 1 paying owner', $html);
         $this->assertStringNotContainsString('team=LENA1', $html);
+        $this->assertStringNotContainsString('wa.me', $html); // no share links while locked
     }
 
     public function test_unlocked_page_gives_the_team_link_and_lists_partners_without_their_owners(): void
@@ -322,6 +325,12 @@ class TeamProgramTest extends TestCase
         $html = $this->teamPage(100);
 
         $this->assertStringContainsString('team=LENA1', $html);
+        // One-tap share links carry the SAME team link (url-encoded), copy still there.
+        $enc = rawurlencode(route('affiliate.apply', ['team' => 'LENA1']));
+        foreach (['https://wa.me/?text=', 'facebook.com/sharer/sharer.php?u=' . $enc, 'twitter.com/intent/tweet', 't.me/share/url?url=' . $enc, 'linkedin.com/sharing/share-offsite/?url=' . $enc, 'mailto:?subject=', 'sms:?&amp;body='] as $needle) {
+            $this->assertStringContainsString($needle, $html, "share link $needle");
+        }
+        $this->assertStringContainsString('id="tmCopy"', $html);
         $this->assertStringContainsString('Rafa Recruit', $html);
         $this->assertStringContainsString('Ksh 7.50', $html);              // earned you
         $this->assertStringNotContainsString('Secret', $html);             // the recruit's owner stays private
@@ -344,6 +353,14 @@ class TeamProgramTest extends TestCase
         $this->assertSame(0.0, $lines['subscription']['lifetime']);     // zero lines still listed
         $this->assertSame(10.5, round($lines->sum('lifetime'), 2));     // = the team total
         $this->assertSame(10.5, $this->team()->teamEarnings(self::LEAD)['lifetime']);
+
+        // A partner's account later removed (their parent rows go with it): their overrides still
+        // count, under "Earlier partners", so the lines keep adding up to the team total.
+        DB::table('affiliate_commissions')->where('affiliate_id', self::RECRUIT)->delete();
+        $lines = collect($this->team()->teamEarningsByLine(self::LEAD))->keyBy('source');
+        $this->assertSame(10.5, $lines['earlier_partners']['lifetime']);
+        $this->assertSame('Earlier partners', $lines['earlier_partners']['label']);
+        $this->assertSame(10.5, round($lines->sum('lifetime'), 2));
     }
 
     public function test_page_shows_the_calculator_per_line_the_by_line_split_and_a_withdraw_link(): void
@@ -386,6 +403,25 @@ class TeamProgramTest extends TestCase
         config(['settings.TEAM_PROGRAM_ENABLED' => 1]);
         $this->assertCount(2, \App\Models\KnowledgeBaseArticle::published()->get());
         $this->assertTrue($article->isVisible());
+    }
+
+    public function test_the_monthly_digest_says_how_much_came_from_the_team(): void
+    {
+        $this->leadIsProducing();                                          // lead's own 50
+        $this->earn(self::RECRUIT, self::RECRUIT_OWNER, 'order-9', 150);   // → 7.50 team
+        Schema::create('currencies', function ($t) { $t->id(); $t->string('currency_code')->nullable(); $t->string('symbol')->nullable(); $t->string('currency_placement')->nullable(); $t->string('current_currency')->nullable(); $t->timestamps(); });
+        DB::table('currencies')->insert(['currency_code' => 'KES', 'symbol' => 'KSh', 'currency_placement' => 'before', 'current_currency' => 'on']);
+        $this->travel(1)->months();                                        // the digest reports last month
+
+        $this->artisan('affiliate:commission-digest')->assertExitCode(0);
+
+        $lead = DB::table('notifications')->where('user_id', 100)->where('title', 'like', '%commission summary%')->value('body');
+        $this->assertStringContainsString('57.50', $lead);                 // the full payable total
+        $this->assertStringContainsString('includes', $lead);
+        $this->assertStringContainsString('7.50 from your team', $lead);
+
+        $recruit = DB::table('notifications')->where('user_id', 200)->where('title', 'like', '%commission summary%')->value('body');
+        $this->assertStringNotContainsString('from your team', $recruit);  // no team line for someone without team income
     }
 
     public function test_the_page_is_hidden_while_the_program_is_off(): void

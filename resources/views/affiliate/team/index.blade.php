@@ -55,6 +55,27 @@
                                         <input type="text" id="tmLink" value="{{ $teamLink }}" readonly aria-label="{{ __('Your team link') }}">
                                     </div>
                                     <button type="button" id="tmCopy" class="tm-btn">{{ __('Copy team link') }}</button>
+                                    {{-- Plain share links (no SDKs/tracking): each opens the app with the message pre-filled. --}}
+                                    @php
+                                        $shareText = __('I partner with Centresidence, helping property owners collect rent and run their properties. If you work with landlords, join my team: it is free, and you earn commission on the owners you bring on.');
+                                        $msg = rawurlencode($shareText . ' ' . $teamLink);
+                                        $u = rawurlencode($teamLink);
+                                        $shares = [
+                                            ['WhatsApp', 'ri-whatsapp-line', 'https://wa.me/?text=' . $msg],
+                                            ['Facebook', 'ri-facebook-circle-line', 'https://www.facebook.com/sharer/sharer.php?u=' . $u],
+                                            ['X', 'ri-twitter-line', 'https://twitter.com/intent/tweet?text=' . rawurlencode($shareText) . '&url=' . $u],
+                                            ['Telegram', 'ri-telegram-line', 'https://t.me/share/url?url=' . $u . '&text=' . rawurlencode($shareText)],
+                                            ['LinkedIn', 'ri-linkedin-box-line', 'https://www.linkedin.com/sharing/share-offsite/?url=' . $u],
+                                            [__('Email'), 'ri-mail-line', 'mailto:?subject=' . rawurlencode(__('Join my Centresidence partner team')) . '&body=' . $msg],
+                                            ['SMS', 'ri-message-2-line', 'sms:?&body=' . $msg],
+                                        ];
+                                    @endphp
+                                    <p class="tm-share__label">{{ __('Or share it on') }}</p>
+                                    <div class="tm-share">
+                                        @foreach ($shares as [$name, $icon, $href])
+                                            <a class="tm-share-btn" href="{{ $href }}" @if (!str_starts_with($href, 'mailto:') && !str_starts_with($href, 'sms:')) target="_blank" rel="noopener" @endif aria-label="{{ __('Share on :n', ['n' => $name]) }}"><i class="{{ $icon }}"></i><span>{{ $name }}</span></a>
+                                        @endforeach
+                                    </div>
                                 </div>
                                 <p class="tm-card__note">{{ __('You keep earning on your team while you have at least :n :w of your own.', ['n' => $min, 'w' => $ownersWord($min)]) }}</p>
                             @else
@@ -230,6 +251,13 @@
     .tm-link input { width: 100%; border: 1px solid #D6E6F5; border-radius: 9px; padding: 9px 12px; font-size: 13px; color: #10294D; background: #fff; margin-bottom: 10px; }
     .tm-btn { display: inline-flex; align-items: center; gap: 6px; background: #185FA5; color: #fff !important; border: 0; font-size: 13px; font-weight: 700; padding: 9px 16px; border-radius: 9px; text-decoration: none; cursor: pointer; }
     .tm-btn:hover { background: #0F4A84; }
+
+    .tm-share__label { margin: 14px 0 8px; font-size: 12px; font-weight: 600; color: #6b7280; }
+    .tm-share { display: flex; flex-wrap: wrap; gap: 8px; }
+    .tm-share-btn { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; padding: 7px 12px; border-radius: 99px; background: #fff; border: 1px solid #D6E6F5; color: #10294D !important; text-decoration: none; }
+    .tm-share-btn i { font-size: 15px; color: #185FA5; }
+    .tm-share-btn:hover { background: #185FA5; border-color: #185FA5; color: #fff !important; }
+    .tm-share-btn:hover i { color: #fff; }
 
     .tm-rows { padding: 4px 0; }
     .tm-row { display: flex; gap: 12px; padding: 12px 1.25rem; border-bottom: 0.5px solid #f3f4f6; }

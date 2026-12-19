@@ -46,6 +46,15 @@ class AffiliateCommissionDigest extends Command
             $title  = __('Your :month commission summary', ['month' => $label]);
             $body   = __('You earned :amount in commissions in :month. View the full breakdown on your affiliate dashboard.', ['amount' => $amount, 'month' => $label]);
 
+            // Team program: say how much of the total came from the team, so it is never one opaque figure.
+            $team = (float) \App\Models\AffiliateCommission::where('affiliate_id', $row->affiliate_id)
+                ->where('source', AFFILIATE_COMMISSION_SOURCE_TEAM_OVERRIDE)
+                ->where('period_month', $month)->where('period_year', $year)
+                ->sum('commission_amount');
+            if ($team > 0) {
+                $body .= ' ' . __('That includes :team from your team (paid by Centresidence on top of what your partners earned).', ['team' => currencyPrice($team)]);
+            }
+
             try {
                 addNotification($title, $body, route('affiliate.dashboard'), null, $user->id, $user->id);
                 if (! empty($user->email)) {

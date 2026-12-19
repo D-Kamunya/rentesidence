@@ -175,8 +175,10 @@ class AffiliateTeamService
         if ($email && strcasecmp((string) $lead->user->email, trim($email)) === 0) {
             return null;
         }
-        if ($phone && filled($lead->user->contact_number)
-            && preg_replace('/\D/', '', (string) $lead->user->contact_number) === preg_replace('/\D/', '', $phone)) {
+        // Same number in any format (0711…, +254 711…, 254711…): compare the last 9 digits.
+        $last9 = fn ($p) => substr(preg_replace('/\D/', '', (string) $p), -9);
+        if ($phone && filled($lead->user->contact_number) && strlen($last9($phone)) === 9
+            && $last9($lead->user->contact_number) === $last9($phone)) {
             return null;
         }
 
@@ -368,19 +370,21 @@ class AffiliateTeamService
         $month = (int) now()->format('n');
         $year  = (int) now()->format('Y');
 
+        // LEFT join: if a partner's account (and so their parent rows) was later removed, their overrides
+        // still count — under "Earlier partners" — so the lines always add up to the team total.
         $sums = DB::table('affiliate_commissions as o')
-            ->join('affiliate_commissions as p', 'p.id', '=', 'o.parent_commission_id')
+            ->leftJoin('affiliate_commissions as p', 'p.id', '=', 'o.parent_commission_id')
             ->where('o.affiliate_id', $leadId)
             ->where('o.source', AFFILIATE_COMMISSION_SOURCE_TEAM_OVERRIDE)
-            ->selectRaw('p.source as source, SUM(o.commission_amount) as lifetime, '
+            ->selectRaw("COALESCE(p.source, 'earlier_partners') as source, SUM(o.commission_amount) as lifetime, "
                 . 'SUM(CASE WHEN o.period_month = ? AND o.period_year = ? THEN o.commission_amount ELSE 0 END) as this_month', [$month, $year])
-            ->groupBy('p.source')
+            ->groupByRaw("COALESCE(p.source, 'earlier_partners')")
             ->get()
             ->keyBy('source');
 
         $labels = AffiliateCommissionService::surfacedStreams();
         foreach ($sums->keys() as $source) { // anything earned on a line not (yet) surfaced still shows
-            $labels[$source] ??= ucwords(str_replace('_', ' ', (string) $source));
+            $labels[$source] ??= $source === 'earlier_partners' ? __('Earlier partners') : ucwords(str_replace('_', ' ', (string) $source));
         }
 
         $lines = [];

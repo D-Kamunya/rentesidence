@@ -74,8 +74,11 @@ class AffiliateApplicationController extends Controller
         unset($data['agree']); // the checkbox gates submission; it isn't a column — consent is recorded below.
 
         // Team link → the team lead, re-validated now (program on, active producer, not their own link).
+        // Only named when there IS a lead, so an organic application never touches the new column.
         $teamLead = app(AffiliateTeamService::class)->recruiterForLink($request->input('team'), $data['email'], $data['phone']);
-        $data['recruited_by_affiliate_id'] = $teamLead?->id;
+        if ($teamLead) {
+            $data['recruited_by_affiliate_id'] = $teamLead->id;
+        }
 
         // Recorded consent to the commission-only Partner Terms (auditable e-consent on the row).
         $consent = [
@@ -99,7 +102,7 @@ class AffiliateApplicationController extends Controller
                     'country'        => $data['country'],
                     'county'         => $data['county'],
                     'town'           => $data['town'] ?? null,
-                    'recruited_by_affiliate_id' => $data['recruited_by_affiliate_id'],
+                    'recruited_by_affiliate_id' => $data['recruited_by_affiliate_id'] ?? null,
                 ]);
 
                 AffiliateApplication::create($data + $consent + [
