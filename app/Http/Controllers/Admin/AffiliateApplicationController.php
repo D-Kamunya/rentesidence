@@ -109,6 +109,12 @@ class AffiliateApplicationController extends Controller
                     ? __('This email or phone belonged to a previously-deleted account and still reserves it. Use different details, or permanently remove that account first.')
                     : __('An account already exists with this email or phone number.'));
             }
+            // An ARCHIVED affiliate re-applying: never auto-revive (they may have been archived for
+            // breaking the rules) and never create a second affiliate record beside the archived one.
+            // Restoring is a deliberate admin action on the Archived list, with their history intact.
+            if (Affiliate::onlyTrashed()->where('user_id', $existing->id)->exists()) {
+                return back()->with('error', __('This person is an archived affiliate. If you want them back, restore them from Affiliates → Archived (their history comes back with them), then reject this application.'));
+            }
             // A live affiliate already linked to an application = a duplicate application, nothing to do.
             if ($alreadyLinked && ! $existing->trashed()) {
                 return back()->with('error', __('An affiliate account already exists for this email/phone.'));

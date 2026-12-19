@@ -33,7 +33,7 @@ class DashboardRefreshTest extends TestCase
         View::getFinder()->prependLocation(__DIR__ . '/dashboard-views');
 
         Schema::create('users', function ($t) { $t->id(); $t->string('first_name')->nullable(); $t->string('last_name')->nullable(); $t->string('email')->nullable(); $t->unsignedTinyInteger('role')->nullable(); $t->softDeletes(); $t->timestamps(); });
-        Schema::create('affiliates', function ($t) { $t->id(); $t->unsignedBigInteger('user_id'); $t->string('referral_code')->nullable(); $t->string('academy_status')->nullable(); $t->timestamp('welcomed_at')->nullable(); $t->string('engagement_followup_step')->nullable(); $t->unsignedInteger('engagement_followup_count')->default(0); $t->timestamp('engagement_followup_at')->nullable(); $t->timestamps(); });
+        Schema::create('affiliates', function ($t) { $t->id(); $t->unsignedBigInteger('user_id'); $t->string('referral_code')->nullable(); $t->string('academy_status')->nullable(); $t->timestamp('welcomed_at')->nullable(); $t->string('engagement_followup_step')->nullable(); $t->unsignedInteger('engagement_followup_count')->default(0); $t->timestamp('engagement_followup_at')->nullable(); $t->tinyInteger('status')->default(1); $t->timestamps(); $t->softDeletes(); });
         Schema::create('owners', function ($t) { $t->id(); $t->unsignedBigInteger('user_id')->nullable(); $t->unsignedBigInteger('affiliate_id')->nullable(); $t->softDeletes(); $t->timestamps(); });
         Schema::create('affiliate_commissions', function ($t) {
             $t->id(); $t->unsignedBigInteger('affiliate_id'); $t->unsignedBigInteger('owner_id')->nullable();

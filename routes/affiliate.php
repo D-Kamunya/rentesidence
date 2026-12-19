@@ -36,7 +36,10 @@ Route::group([
         Route::get('notifications', [DashboardController::class, 'notification'])->name('notification');
 
         // Suspended landing — reachable while suspended (excluded in the affiliate middleware).
-        Route::get('account/suspended', fn() => view('affiliate.suspended'))->name('suspended');
+        // One page, two states: suspended (a pause, contact us to resolve) or closed (archived).
+        Route::get('account/suspended', fn() => view('affiliate.suspended', [
+            'closed' => ! \App\Models\Affiliate::where('user_id', auth()->id())->exists(),
+        ]))->name('suspended');
 
         // -------------------------------
         // Locked Affiliate Routes (requires academy completion)

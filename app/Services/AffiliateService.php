@@ -125,8 +125,35 @@ class AffiliateService
         }
     }
 
+    /**
+     * What history an affiliate has — the things a PERMANENT delete would destroy or orphan. Empty
+     * means a clean record (test row, duplicate, approved by mistake) that is safe to delete for good.
+     * Raw table reads on purpose: they count soft-deleted rows too.
+     *
+     * @return string[] human labels, e.g. ['commissions', 'owners']
+     */
+    public function historyReasons(int $affiliateId, ?int $userId): array
+    {
+        $id = $affiliateId;
+        $checks = [
+            'commissions'    => fn () => DB::table('affiliate_commissions')->where('affiliate_id', $id)->orWhere('recruit_affiliate_id', $id)->exists(),
+            'payout records' => fn () => DB::table('affiliate_commission_payments')->where('affiliate_id', $id)->exists(),
+            'withdrawals'    => fn () => DB::table('affiliate_withdrawals')->where('affiliate_id', $id)->exists(),
+            'owners'         => fn () => DB::table('owners')->where('affiliate_id', $id)->exists(),
+            'team recruits'  => fn () => DB::table('affiliates')->where('recruited_by_affiliate_id', $id)->exists(),
+            // leads.affiliate_id holds the affiliate's USER id.
+            'leads'          => fn () => $userId && DB::table('leads')->where('affiliate_id', $userId)->exists(),
+        ];
+
+        return array_keys(array_filter(array_map(fn ($check) => (bool) $check(), $checks)));
+    }
+
     public function getAllData($request)
     {
+        if ($request->query('view') === 'archived') {
+            return $this->getArchivedData();
+        }
+
         $affiliates = Affiliate::query()
             ->join('users', 'affiliates.user_id', '=', 'users.id')
             ->select('users.*', 'affiliates.referral_code', 'affiliates.status as affiliate_status', 'affiliates.id as affiliate_id')
@@ -152,7 +179,7 @@ class AffiliateService
                 // orphaned; history is preserved by the soft delete. Shown in either state.
                 $archiveBtn = '
                     <form action="' . route('admin.affiliates.delete', $affiliate->affiliate_id) . '" method="POST" style="display:inline;"
-                        data-cs-confirm="' . __('Archive this affiliate? Use this to clear out old or test records. It is blocked if they have any unpaid balance or a withdrawal in progress. Their commission history is kept for audit.') . '"
+                        data-cs-confirm="' . __('Archive this affiliate? Use this when the relationship is over: they left, went quiet, or broke the rules. They lose access and stop earning new commission. All their history is kept, and you can restore them later. Blocked while they have an unpaid balance or a withdrawal in progress.') . '"
                         data-cs-confirm-title="' . __('Archive affiliate?') . '"
                         data-cs-confirm-ok="' . __('Yes, archive') . '"
                         data-cs-confirm-tone="danger">
@@ -200,7 +227,7 @@ class AffiliateService
                         <div style="display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap;">
                             <span class="status-btn status-btn-green font-13 radius-4">Active</span>' . $editBtn . $earningsBtn . $messageBtn . '
                             <form action="' . route('admin.affiliates.suspend', $affiliate->affiliate_id) . '" method="POST" style="display:inline;"
-                                data-cs-confirm="' . __('Suspend this affiliate? They immediately lose access to their account until you reinstate them. Earned commissions, referrals and history are kept.') . '"
+                                data-cs-confirm="' . __('Suspend this affiliate while you decide? They immediately lose access and stop earning new commission until you reinstate them. What they already earned, their owners and their history are kept.') . '"
                                 data-cs-confirm-title="' . __('Suspend affiliate?') . '"
                                 data-cs-confirm-ok="' . __('Yes, suspend') . '"
                                 data-cs-confirm-tone="danger">
@@ -225,7 +252,7 @@ class AffiliateService
                     <div style="display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap;">
                         <span class="status-btn status-btn-orange font-13 radius-4">Suspended</span>' . $editBtn . $earningsBtn . $messageBtn . '
                         <form action="' . route('admin.affiliates.reinstate', $affiliate->affiliate_id) . '" method="POST" style="display:inline;"
-                            data-cs-confirm="' . __('Reinstate this affiliate and restore their access to the platform?') . '"
+                            data-cs-confirm="' . __('Reinstate this affiliate? They get their access back and earn commission again from now on. Nothing is back-paid for the suspended period.') . '"
                             data-cs-confirm-title="' . __('Reinstate affiliate?') . '"
                             data-cs-confirm-ok="' . __('Yes, reinstate') . '">
                             ' . csrf_field() . '
@@ -245,6 +272,61 @@ class AffiliateService
                     </div>';
             })
             ->rawColumns(['name', 'status', 'trail', 'action'])
+            ->make(true);
+    }
+
+    /** The Archived view: earnings (read-only history), Restore, and Delete permanently when clean. */
+    private function getArchivedData()
+    {
+        $affiliates = Affiliate::onlyTrashed()
+            ->join('users', 'affiliates.user_id', '=', 'users.id')
+            ->select('users.*', 'affiliates.referral_code', 'affiliates.status as affiliate_status',
+                'affiliates.id as affiliate_id', 'affiliates.user_id as affiliate_user_id', 'affiliates.deleted_at as archived_at')
+            ->orderBy('affiliates.deleted_at', 'desc');
+
+        $pill = 'display:inline-flex; align-items:center; gap:5px; border-radius:99px; font-size:11px; font-weight:500; padding:4px 11px; white-space:nowrap; cursor:pointer; line-height:1.4; text-decoration:none;';
+
+        return datatables($affiliates)
+            ->addIndexColumn()
+            ->addColumn('name', fn ($a) => e($a->first_name . ' ' . $a->last_name))
+            ->addColumn('email', fn ($a) => $a->email)
+            ->addColumn('contact_number', fn ($a) => $a->contact_number)
+            ->addColumn('referral_code', fn ($a) => $a->referral_code)
+            ->addColumn('status', function ($a) use ($pill) {
+                $archivedOn = $a->archived_at ? Carbon::parse($a->archived_at)->format('j M Y') : '';
+
+                $earnings = '<a href="' . route('admin.affiliates.earnings', $a->affiliate_id) . '" class="btn" style="' . $pill . ' background:#E6F6EE; border:0.5px solid #9FE1CB; color:#0F6E56;">' . __('Earnings') . '</a>';
+
+                $restore = '
+                    <form action="' . route('admin.affiliates.restore', $a->affiliate_id) . '" method="POST" style="display:inline;"
+                        data-cs-confirm="' . __('Restore this affiliate? They become Active again: access back and earning commission from now on. Nothing is back-paid for the archived period.') . '"
+                        data-cs-confirm-title="' . __('Restore affiliate?') . '"
+                        data-cs-confirm-ok="' . __('Yes, restore') . '">
+                        ' . csrf_field() . '
+                        <button type="submit" class="btn" style="' . $pill . ' background:#F0F9F4; border:0.5px solid #9FE1CB; color:#085041;">' . __('Restore') . '</button>
+                    </form>';
+
+                // Permanent delete is offered ONLY for a record with no history; otherwise say why not.
+                $history = $this->historyReasons((int) $a->affiliate_id, $a->affiliate_user_id ? (int) $a->affiliate_user_id : null);
+                $purge = $history
+                    ? '<span style="font-size:11px; color:#6B7280;" title="' . e(__('Has history: :what', ['what' => implode(', ', $history)])) . '">' . __('History kept') . '</span>'
+                    : '
+                    <form action="' . route('admin.affiliates.purge', $a->affiliate_id) . '" method="POST" style="display:inline;"
+                        data-cs-confirm="' . __('Delete this affiliate permanently? This record has no commissions, payouts, withdrawals, owners, recruits or leads. Their login stops working. This cannot be undone.') . '"
+                        data-cs-confirm-title="' . __('Delete permanently?') . '"
+                        data-cs-confirm-ok="' . __('Yes, delete forever') . '"
+                        data-cs-confirm-tone="danger">
+                        ' . csrf_field() . '
+                        <button type="submit" class="btn" style="' . $pill . ' background:#FDF4F1; border:0.5px solid #F5C4B3; color:#712B13;">' . __('Delete permanently') . '</button>
+                    </form>';
+
+                return '
+                    <div style="display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                        <span class="status-btn font-13 radius-4" style="background:#F4F5F7; color:#4B5563;">' . __('Archived') . ($archivedOn ? ' · ' . $archivedOn : '') . '</span>'
+                        . $earnings . $restore . $purge . '
+                    </div>';
+            })
+            ->rawColumns(['name', 'status'])
             ->make(true);
     }
 

@@ -31,6 +31,8 @@ class AffiliateController extends Controller
         } else {
             $data['pageTitle'] = __('Affiliates');
             $data['coverage']  = $this->buildCoverage();
+            $data['view']      = $request->query('view') === 'archived' ? 'archived' : 'active';
+            $data['archivedCount'] = Affiliate::onlyTrashed()->count();
             return view('admin.affiliates.index', $data);
         }
     }
@@ -43,11 +45,10 @@ class AffiliateController extends Controller
     private function buildCoverage(): array
     {
         // Count only affiliates whose USER is live, so this total always agrees with the dashboard's
-        // "Total Affiliates" (User::where('role', affiliate)->count()). The Affiliate model has no
-        // soft-deletes, so a soft-deleted V1 affiliate can still leave a live affiliates row — scoping
-        // to live affiliate users keeps the two admin surfaces from drifting apart.
+        // "Total Affiliates". Archived affiliates (soft-deleted) drop out via the model scope; a
+        // soft-deleted V1 affiliate USER can still leave a live affiliates row, so scoping to live
+        // affiliate users keeps the two admin surfaces from drifting apart.
         $base = Affiliate::query()
-            ->whereNull('deleted_at')
             ->whereIn('user_id', User::where('role', USER_ROLE_AFFILIATE)->select('id'));
 
         $total      = (clone $base)->count();
@@ -163,7 +164,8 @@ class AffiliateController extends Controller
      */
     public function earnings($id)
     {
-        $affiliate = \App\Models\Affiliate::with('user')->findOrFail($id);
+        // withTrashed: an archived affiliate's earnings stay viewable from the Archived list.
+        $affiliate = \App\Models\Affiliate::withTrashed()->with('user')->findOrFail($id);
         $svc = app(\App\Services\AffiliateCommissionService::class);
 
         $data['pageTitle']          = __('Affiliate Earnings');
@@ -201,9 +203,10 @@ class AffiliateController extends Controller
     }
 
     /**
-     * Suspend an affiliate (breach of operational rules). Reversible.
-     * Blocks their access at the affiliate middleware; earned commissions,
-     * referrals and history are preserved.
+     * Suspend an affiliate: a PAUSE while a decision is pending (complaint, suspected abuse, a
+     * breach under review). Reversible. Blocks their access at the affiliate middleware and stops
+     * NEW commission (AffiliateCommissionService::isEarning); everything already earned, their
+     * owners' attribution and their history are kept. Ends in Reinstate or Archive.
      */
     public function suspend($id)
     {
@@ -211,11 +214,12 @@ class AffiliateController extends Controller
         $affiliate->status = AFFILIATE_STATUS_INACTIVE;
         $affiliate->save();
 
-        return back()->with('success', __('Affiliate suspended successfully.'));
+        return back()->with('success', __('Affiliate suspended. They have lost access and stop earning new commission until you reinstate them.'));
     }
 
     /**
-     * Reinstate a suspended affiliate — restores platform access.
+     * Reinstate a suspended affiliate — restores access and earning from now on (no back-pay for
+     * the suspended period).
      */
     public function reinstate($id)
     {
@@ -223,14 +227,18 @@ class AffiliateController extends Controller
         $affiliate->status = AFFILIATE_STATUS_ACTIVE;
         $affiliate->save();
 
-        return back()->with('success', __('Affiliate reinstated successfully.'));
+        return back()->with('success', __('Affiliate reinstated. They have access again and earn commission from now on.'));
     }
 
     /**
-     * Archive (soft-delete) an affiliate — for cleaning up stale/test records so the register
-     * stays accurate. Guarded HARD on money: refuses while the affiliate has any unpaid balance
-     * or an in-flight (pending/processing) withdrawal, so funds are never orphaned. The soft
-     * delete preserves commission + referral history for audit; reversible via restore.
+     * ARCHIVE = the relationship is over (left, gone quiet, or broke the rules). A real soft delete:
+     * hidden from the working list and every count, no access ("account closed"), no new
+     * commission, and ALL history kept — commissions, payouts, withdrawals, owner attribution.
+     * Restorable from the Archived view. Guarded HARD on money: refuses while there is any unpaid
+     * balance or an in-flight withdrawal, so funds are never left stranded.
+     *
+     * (Route is still named `delete` for compatibility. Until 2026-12-19 this HARD-deleted the row
+     * because the model lacked SoftDeletes, and the FKs cascaded the commission ledger away.)
      */
     public function destroy($id)
     {
@@ -248,10 +256,71 @@ class AffiliateController extends Controller
             return back()->with('error', __('Can\'t archive — this affiliate has a withdrawal in progress. Wait for it to clear first.'));
         }
 
-        $affiliate->status = AFFILIATE_STATUS_INACTIVE;
-        $affiliate->save();
-        $affiliate->delete(); // soft delete — archived; history kept
+        DB::transaction(function () use ($affiliate) {
+            $affiliate->status = AFFILIATE_STATUS_INACTIVE;
+            $affiliate->save();
+            $affiliate->delete(); // SoftDeletes → sets deleted_at; nothing is removed
+        });
 
-        return back()->with('success', __('Affiliate archived. Their commission history is kept for audit.'));
+        return back()->with('success', __('Affiliate archived. They no longer have access or earn commission. All their history is kept, and you can restore them from the Archived list.'));
+    }
+
+    /**
+     * Bring an archived affiliate back: un-archive and make them Active again (access + earning
+     * from now on; nothing is back-paid for the archived period).
+     */
+    public function restore($id)
+    {
+        $affiliate = Affiliate::onlyTrashed()->with(['user' => fn ($q) => $q->withTrashed()])->findOrFail($id);
+
+        if (! $affiliate->user || $affiliate->user->trashed()) {
+            return back()->with('error', __('Can\'t restore — this affiliate\'s login account no longer exists.'));
+        }
+        if (Affiliate::where('user_id', $affiliate->user_id)->exists()) {
+            return back()->with('error', __('Can\'t restore — this person already has a live affiliate record.'));
+        }
+
+        DB::transaction(function () use ($affiliate) {
+            $affiliate->restore();
+            $affiliate->status = AFFILIATE_STATUS_ACTIVE;
+            $affiliate->save();
+        });
+
+        return back()->with('success', __('Affiliate restored. They have access again and earn commission from now on.'));
+    }
+
+    /**
+     * DELETE PERMANENTLY — only for an archived record with NO history at all (a test record, a
+     * duplicate, someone approved by mistake who never did anything). Anything with money,
+     * owners, recruits or leads is refused and stays archived: records of money earned or paid are
+     * never destroyed, even for an affiliate who broke the rules. Must be archived first, so it is
+     * always a deliberate second step.
+     */
+    public function purge($id)
+    {
+        $affiliate = Affiliate::onlyTrashed()->with(['user' => fn ($q) => $q->withTrashed()])->findOrFail($id);
+
+        $history = $this->affiliateService->historyReasons((int) $affiliate->id, $affiliate->user_id ? (int) $affiliate->user_id : null);
+        if ($history) {
+            return back()->with('error', __('Can\'t delete permanently — this affiliate has history (:what). They stay archived so that record is kept.', ['what' => implode(', ', $history)]));
+        }
+
+        DB::transaction(function () use ($affiliate) {
+            \App\Models\AffiliateProduct::where('affiliate_id', $affiliate->id)->delete(); // no FK cascade on this table
+            $user = $affiliate->user;
+            $affiliate->forceDelete(); // academy progress cascades; nothing else references it (checked above)
+
+            if ($user && ! $user->trashed()) {
+                if ($affiliate->origin_tenant_user_id) {
+                    // Graduated tenant → affiliate: the login is also their tenant account. Revert, never delete.
+                    $user->role = USER_ROLE_TENANT;
+                    $user->save();
+                } else {
+                    $user->delete(); // soft delete, same as the V1 wipe — the login stops working
+                }
+            }
+        });
+
+        return back()->with('success', __('Affiliate deleted permanently.'));
     }
 }

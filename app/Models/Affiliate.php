@@ -4,11 +4,19 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
+/**
+ * ARCHIVE = soft delete (deleted_at). Archived affiliates drop out of every default query, keep
+ * their full money history (commissions, payouts, withdrawals, owner attribution) and can be
+ * restored. Before 2026-12-19 this model had no SoftDeletes, so "Archive" hard-deleted the row and
+ * the FKs cascaded the commission ledger away. Permanent deletion is a separate, guarded action
+ * (Admin\AffiliateController::purge) for records with no history at all.
+ */
 class Affiliate extends Model
 {
-    use HasFactory;
+    use HasFactory, SoftDeletes;
 
     protected $fillable = [
         'user_id',

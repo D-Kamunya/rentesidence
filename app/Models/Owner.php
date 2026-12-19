@@ -26,7 +26,8 @@ class Owner extends Model
 
     public function affiliate()
     {
-        return $this->belongsTo(Affiliate::class);
+        // withTrashed: an owner stays attributed to an ARCHIVED affiliate for history.
+        return $this->belongsTo(Affiliate::class)->withTrashed();
     }
 
     public function package()
