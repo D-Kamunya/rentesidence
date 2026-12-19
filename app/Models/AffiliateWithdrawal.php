@@ -20,6 +20,7 @@ class AffiliateWithdrawal extends Model
     
     public function affiliate()
     {
-        return $this->belongsTo(\App\Models\Affiliate::class, 'affiliate_id');
+        // withTrashed: an archived affiliate's past withdrawals still show who was paid.
+        return $this->belongsTo(\App\Models\Affiliate::class, 'affiliate_id')->withTrashed();
     }
 }

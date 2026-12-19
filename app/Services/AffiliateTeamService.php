@@ -168,8 +168,9 @@ class AffiliateTeamService
             return null;
         }
 
+        // Archived leads drop out via the soft-delete scope; a SUSPENDED lead can't recruit either.
         $lead = Affiliate::with('user')->where('referral_code', $code)->first();
-        if (! $lead || ! $lead->user) {
+        if (! $lead || ! $lead->user || (int) $lead->status !== AFFILIATE_STATUS_ACTIVE) {
             return null;
         }
         if ($email && strcasecmp((string) $lead->user->email, trim($email)) === 0) {
@@ -294,7 +295,9 @@ class AffiliateTeamService
             return null;
         }
 
-        $leadId = (int) Affiliate::whereKey($parent->affiliate_id)->value('recruited_by_affiliate_id');
+        // withTrashed: a reversal of an ARCHIVED recruit's commission must still claw back the lead's
+        // override. (A new override to a suspended/archived lead is refused by recordEvent's gate.)
+        $leadId = (int) Affiliate::withTrashed()->whereKey($parent->affiliate_id)->value('recruited_by_affiliate_id');
         if (! $leadId || $leadId === (int) $parent->affiliate_id) {
             return null;
         }

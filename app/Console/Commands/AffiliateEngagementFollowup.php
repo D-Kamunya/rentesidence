@@ -33,7 +33,8 @@ class AffiliateEngagementFollowup extends Command
         }
 
         $sent = 0;
-        Affiliate::whereNotNull('welcomed_at')->with('user')->chunkById(200, function ($affiliates) use (&$sent, $force) {
+        // Active only: suspended affiliates are paused (no nudges); archived drop out via the soft-delete scope.
+        Affiliate::whereNotNull('welcomed_at')->where('status', AFFILIATE_STATUS_ACTIVE)->with('user')->chunkById(200, function ($affiliates) use (&$sent, $force) {
             foreach ($affiliates as $affiliate) {
                 if ($affiliate->user && AffiliateEngagementService::send($affiliate->user, $force)) {
                     $sent++;

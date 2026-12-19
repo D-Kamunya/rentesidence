@@ -43,7 +43,7 @@ class TeamProgramTest extends TestCase
         View::getFinder()->prependLocation(__DIR__ . '/dashboard-views');
 
         Schema::create('users', function ($t) { $t->id(); $t->string('first_name')->nullable(); $t->string('last_name')->nullable(); $t->string('email')->nullable(); $t->string('contact_number')->nullable(); $t->string('password')->nullable(); $t->integer('status')->nullable(); $t->unsignedTinyInteger('role')->nullable(); $t->boolean('must_change_password')->default(0); $t->string('verify_token')->nullable(); $t->softDeletes(); $t->timestamps(); });
-        Schema::create('affiliates', function ($t) { $t->id(); $t->unsignedBigInteger('user_id'); $t->string('referral_code')->nullable(); $t->unsignedBigInteger('recruited_by_affiliate_id')->nullable(); $t->timestamp('recruited_at')->nullable(); $t->string('academy_status')->nullable(); $t->string('country')->nullable(); $t->string('county')->nullable(); $t->string('town')->nullable(); $t->timestamps(); });
+        Schema::create('affiliates', function ($t) { $t->id(); $t->unsignedBigInteger('user_id'); $t->string('referral_code')->nullable(); $t->unsignedBigInteger('recruited_by_affiliate_id')->nullable(); $t->timestamp('recruited_at')->nullable(); $t->string('academy_status')->nullable(); $t->string('country')->nullable(); $t->string('county')->nullable(); $t->string('town')->nullable(); $t->tinyInteger('status')->default(1); $t->timestamps(); $t->softDeletes(); });
         Schema::create('owners', function ($t) { $t->id(); $t->unsignedBigInteger('user_id')->nullable(); $t->unsignedBigInteger('affiliate_id')->nullable(); $t->softDeletes(); $t->timestamps(); });
         Schema::create('affiliate_commissions', function ($t) {
             $t->id(); $t->unsignedBigInteger('affiliate_id'); $t->unsignedBigInteger('owner_id')->nullable();
@@ -215,6 +215,45 @@ class TeamProgramTest extends TestCase
         $this->assertCount(2, $rows);
         $this->assertSame(0.0, round((float) $rows->sum('commission_amount'), 2));
         $this->assertSame(50.0, $this->svc()->getLifeTimeGrossCommissions(self::LEAD)); // back to own sales only
+    }
+
+    public function test_a_suspended_or_archived_lead_earns_no_override_but_the_recruit_keeps_earning(): void
+    {
+        $this->leadIsProducing();
+        DB::table('affiliates')->where('id', self::LEAD)->update(['status' => AFFILIATE_STATUS_INACTIVE]); // suspended
+
+        $parent = $this->earn(self::RECRUIT, self::RECRUIT_OWNER, 'order-s', 150);
+        $this->assertSame(150.0, (float) $parent->commission_amount, 'recruit unaffected');
+        $this->assertCount(0, $this->overrides(), 'no override to a suspended lead');
+
+        DB::table('affiliates')->where('id', self::LEAD)->update(['status' => AFFILIATE_STATUS_ACTIVE]);
+        Affiliate::find(self::LEAD)->delete(); // archived
+        $this->earn(self::RECRUIT, self::RECRUIT_OWNER, 'order-a', 150);
+        $this->assertCount(0, $this->overrides(), 'no override to an archived lead');
+    }
+
+    public function test_an_archived_recruits_refund_still_claws_back_the_leads_override(): void
+    {
+        $this->leadIsProducing();
+        $this->earn(self::RECRUIT, self::RECRUIT_OWNER, '88', 30, AFFILIATE_COMMISSION_SOURCE_MARKETPLACE);
+        $this->assertSame(1.5, (float) $this->overrides(self::LEAD)->sum('commission_amount'));
+
+        DB::table('affiliates')->where('id', self::RECRUIT)->update(['status' => AFFILIATE_STATUS_INACTIVE, 'deleted_at' => now()]); // archived
+        $this->earn(self::RECRUIT, self::RECRUIT_OWNER, '88-reversal', -30, AFFILIATE_COMMISSION_SOURCE_MARKETPLACE);
+
+        $this->assertSame(0.0, round((float) $this->overrides(self::LEAD)->sum('commission_amount'), 2), 'override clawed back');
+    }
+
+    public function test_a_suspended_or_archived_leads_team_link_does_not_attribute(): void
+    {
+        $this->leadIsProducing();
+        $this->assertSame(self::LEAD, $this->team()->recruiterForLink('LENA1', 'new@example.test')?->id);
+
+        DB::table('affiliates')->where('id', self::LEAD)->update(['status' => AFFILIATE_STATUS_INACTIVE]);
+        $this->assertNull($this->team()->recruiterForLink('LENA1', 'new@example.test'), 'suspended');
+
+        DB::table('affiliates')->where('id', self::LEAD)->update(['status' => AFFILIATE_STATUS_ACTIVE, 'deleted_at' => now()]);
+        $this->assertNull($this->team()->recruiterForLink('LENA1', 'new@example.test'), 'archived');
     }
 
     public function test_a_reversal_never_claws_back_an_override_that_was_never_paid(): void

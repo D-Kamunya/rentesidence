@@ -48,8 +48,11 @@ abstract class AffiliateDatabaseTestCase extends TestCase
             $t->id();
             $t->unsignedBigInteger('user_id')->nullable();
             $t->string('referral_code')->nullable();
-            $t->integer('status')->nullable();
+            $t->integer('status')->default(1); // mirrors prod (tinyInteger default 1)
+            $t->unsignedBigInteger('recruited_by_affiliate_id')->nullable();
+            $t->unsignedBigInteger('origin_tenant_user_id')->nullable();
             $t->timestamps();
+            $t->softDeletes(); // archive = soft delete
         });
 
         Schema::create('affiliate_commission_payments', function ($t) {
@@ -82,6 +85,8 @@ abstract class AffiliateDatabaseTestCase extends TestCase
             $t->string('product')->default('property_management');
             $t->string('source')->nullable();
             $t->string('external_ref')->nullable();
+            $t->unsignedBigInteger('parent_commission_id')->nullable(); // team-override link (prod)
+            $t->unsignedBigInteger('recruit_affiliate_id')->nullable();
             $t->string('type')->nullable();
             $t->decimal('subscription_amount', 14, 2)->default(0);
             $t->unsignedBigInteger('subscription_id')->nullable();

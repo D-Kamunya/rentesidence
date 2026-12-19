@@ -37,7 +37,9 @@ class DashboardController extends Controller
         // but kept owner_user_id, so they're not in the "Helper" (self-registered) count above.
         $data['standaloneTenant'] = Tenant::where('status', TENANT_STATUS_CLOSE)->whereNotNull('owner_user_id')->count();
         // The rest of the user base, for uptake tracking across every account type.
-        $data['totalAffiliate']      = User::where('role', USER_ROLE_AFFILIATE)->count();
+        // Live affiliate records only — archived affiliates keep their login row but are not counted
+        // (matches the Affiliates page coverage total).
+        $data['totalAffiliate']      = User::where('role', USER_ROLE_AFFILIATE)->whereHas('affiliate')->count();
         $data['totalMaintainer']     = User::where('role', USER_ROLE_MAINTAINER)->count();
         $data['totalFinancePartner'] = User::where('role', USER_ROLE_FINANCE_PARTNER)->count();
 
