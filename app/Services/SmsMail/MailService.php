@@ -167,13 +167,15 @@ class MailService
         }
     }
 
-    public static function sendWelcomeMail($emails = [], $subject = null, $message = null, $ownerUserId = null)
+    /** @param array $extra optional template data (e.g. ['team_lead' => name] for a team-program recruit) */
+    public static function sendWelcomeMail($emails = [], $subject = null, $message = null, $ownerUserId = null, array $extra = [])
     {
         if (config('mail.status') == 1 && config('mail.mailers.smtp.username')) {
             if (count($emails)) {
                 foreach ($emails as $key => $email) {
                     try {
                         if (filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                            $details = $extra;
                             $details['subject'] = $subject;
                             $details['message'] = $message;
                             // send mail
