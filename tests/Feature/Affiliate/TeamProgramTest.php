@@ -328,6 +328,41 @@ class TeamProgramTest extends TestCase
         $this->assertStringNotContainsString('Sam Sub', $html);            // not a direct recruit of the lead
     }
 
+    public function test_team_earnings_are_split_by_the_line_the_partner_earned_on(): void
+    {
+        $this->leadIsProducing();
+        $this->earn(self::RECRUIT, self::RECRUIT_OWNER, 'order-9', 150);                                              // rent → 7.50
+        $this->earn(self::RECRUIT, self::RECRUIT_OWNER, 'scr-1', 60, AFFILIATE_COMMISSION_SOURCE_SCREENING);           // → 3.00
+        $this->earn(self::RECRUIT, self::RECRUIT_OWNER, '55', 40, AFFILIATE_COMMISSION_SOURCE_MARKETPLACE);             // → 2.00
+        $this->earn(self::RECRUIT, self::RECRUIT_OWNER, '55-reversal', -40, AFFILIATE_COMMISSION_SOURCE_MARKETPLACE);   // → -2.00
+
+        $lines = collect($this->team()->teamEarningsByLine(self::LEAD))->keyBy('source');
+
+        $this->assertSame(7.5, $lines['rent']['lifetime']);
+        $this->assertSame(3.0, $lines['screening']['this_month']);
+        $this->assertSame(0.0, $lines['marketplace']['lifetime']);      // the reversal nets it out
+        $this->assertSame(0.0, $lines['subscription']['lifetime']);     // zero lines still listed
+        $this->assertSame(10.5, round($lines->sum('lifetime'), 2));     // = the team total
+        $this->assertSame(10.5, $this->team()->teamEarnings(self::LEAD)['lifetime']);
+    }
+
+    public function test_page_shows_the_calculator_per_line_the_by_line_split_and_a_withdraw_link(): void
+    {
+        $this->leadIsProducing();
+        $this->earn(self::RECRUIT, self::RECRUIT_OWNER, 'order-9', 150);
+
+        $html = $this->teamPage(100);
+
+        foreach (['subscription', 'rent', 'marketplace', 'screening', 'agreement'] as $line) {
+            $this->assertStringContainsString('data-line="' . $line . '"', $html, "calculator row for $line");
+        }
+        $this->assertStringContainsString('e.g. 3 owners on a 1,000/month plan', $html); // assumption stated
+        $this->assertStringContainsString('value="300"', $html);                          // 3 × 1,000 × 10%, live rate
+        $this->assertStringContainsString('Your team earnings, by line', $html);
+        $this->assertStringContainsString(route('affiliate.commissions.index'), $html);   // Withdraw → wallet
+        $this->assertStringContainsString('Withdraw', $html);
+    }
+
     public function test_a_recruit_sees_who_their_team_lead_is(): void
     {
         $html = $this->teamPage(200);

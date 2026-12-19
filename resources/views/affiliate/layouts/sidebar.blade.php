@@ -56,7 +56,7 @@
                 <li>
                     <a href="{{ route('affiliate.commissions.index') }}">
                         <i class="ri-money-dollar-circle-line"></i>
-                        <span>{{ __('Earnings') }}</span>
+                        <span>{{ __('Earnings / Wallet') }}</span>
                     </a>
                 </li>
 

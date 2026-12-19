@@ -36,6 +36,8 @@ class TeamController extends Controller
             'teamLink'  => $unlocked ? route('affiliate.apply', ['team' => $affiliate->referral_code]) : null,
             'recruits'  => $this->team->recruitsFor($affiliate->id),
             'earnings'  => $this->team->teamEarnings($affiliate->id),
+            'byLine'    => $this->team->teamEarningsByLine($affiliate->id),
+            'calcLines' => $this->team->calculatorLines(),
             'example'   => $this->team->workedExample(),
             'lead'      => $affiliate->recruiter?->user,
             'activeDays'=> $this->team->activeDays(),

@@ -27,6 +27,8 @@
                         <div class="tm-hero__label">{{ __('Team earnings this month') }}</div>
                         <div class="tm-hero__money" data-testid="team-month">{{ $cp($earnings['this_month']) }}</div>
                         <div class="tm-hero__fine">{{ __(':a all time', ['a' => $cp($earnings['lifetime'])]) }}</div>
+                        {{-- Same Withdraw link the dashboard wallet card has — team income lands in the same balance. --}}
+                        <a href="{{ route('affiliate.commissions.index') }}" class="tm-hero__link">{{ __('Withdraw') }} ›</a>
                     </div>
                 </section>
 
@@ -63,6 +65,27 @@
                                 </div>
                                 <p class="tm-card__note">{{ __('A paying owner is one bringing real revenue: a paid subscription, rent collected through Centresidence in the last :d days, or paid services like screening and the marketplace. Free owners who don\'t use paid services don\'t count.', ['d' => $activeDays]) }}</p>
                             @endif
+                        </section>
+
+                        {{-- ══ Real team income, split by the line each partner earned on ══ --}}
+                        <section class="tm-card mb-4">
+                            <div class="tm-card__head">
+                                <span class="tm-card__title">{{ __('Your team earnings, by line') }}</span>
+                                <span class="tm-card__meta">{{ __(':r% of what your partners earn on each', ['r' => $rateTxt]) }}</span>
+                            </div>
+                            <table class="tm-ex tm-lines">
+                                <thead><tr><th>{{ __('Line') }}</th><th>{{ __('This month') }}</th><th>{{ __('All time') }}</th></tr></thead>
+                                <tbody>
+                                    @foreach ($byLine as $l)
+                                        <tr class="{{ $l['lifetime'] != 0 ? '' : 'is-zero' }}">
+                                            <td>{{ $l['label'] }}</td>
+                                            <td>{{ $cp($l['this_month']) }}</td>
+                                            <td>{{ $cp($l['lifetime']) }}</td>
+                                        </tr>
+                                    @endforeach
+                                    <tr class="tm-ex__total"><td>{{ __('Total') }}</td><td>{{ $cp($earnings['this_month']) }}</td><td>{{ $cp($earnings['lifetime']) }}</td></tr>
+                                </tbody>
+                            </table>
                         </section>
 
                         {{-- ══ How it works — the structure, affirmed ══ --}}
@@ -118,16 +141,25 @@
                                     <span>{{ __('Partners on your team') }}</span>
                                     <input type="number" id="tmN" min="0" max="500" step="1" value="3">
                                 </label>
-                                <label class="tm-field">
-                                    <span>{{ __('What each earns in a month (Ksh)') }}</span>
-                                    <input type="number" id="tmAvg" min="0" step="100" value="2000">
-                                </label>
+                                <p class="tm-calc__hint">{{ __('Your :r% applies on every line your partners earn on. Set what one partner might earn a month on each:', ['r' => $rateTxt]) }}</p>
+                                <div class="tm-calc__lines">
+                                    @foreach ($calcLines as $l)
+                                        <div class="tm-cl" data-line="{{ $l['source'] }}">
+                                            <div class="tm-cl__name">
+                                                <strong>{{ $l['label'] }}</strong>
+                                                @if ($l['assumption'])<span>{{ $l['assumption'] }}</span>@endif
+                                            </div>
+                                            <input type="number" class="tm-cl__in" min="0" step="10" value="{{ $l['default'] }}" aria-label="{{ __(':l: what one partner earns a month (Ksh)', ['l' => $l['label']]) }}">
+                                            <div class="tm-cl__you"><small>{{ __('You') }}</small><b data-you>Ksh 0</b></div>
+                                        </div>
+                                    @endforeach
+                                </div>
                                 <div class="tm-band tm-band--on tm-calc__out">
-                                    <p class="tm-band__lead">{{ __('You would earn, on top') }}</p>
+                                    <p class="tm-band__lead">{{ __('You would earn, on top, across all lines') }}</p>
                                     <p class="tm-band__figure"><span id="tmMonthly">Ksh 0</span> <small>{{ __('/ month') }}</small></p>
                                     <p class="tm-calc__year">{{ __('about') }} <span id="tmYearly">Ksh 0</span> {{ __('a year, if they keep earning') }}</p>
                                 </div>
-                                <p class="tm-card__note">{{ __('This is :r% of what your partners earn. They keep all of their own commission. It is an illustration, not a promise: your share depends entirely on what your partners actually earn.', ['r' => $rateTxt]) }}</p>
+                                <p class="tm-card__note">{{ __('Each "You" figure is :r% of that line × the number of partners. They keep all of their own commission. The figures are illustrations, not promises: your share depends entirely on what your partners actually earn.', ['r' => $rateTxt]) }}</p>
                             </div>
                         </section>
 
@@ -175,6 +207,8 @@
     .tm-hero__label { font-size: 11.5px; color: rgba(230,238,248,.75); }
     .tm-hero__money { font-size: 23px; font-weight: 800; color: #fff; line-height: 1.3; }
     .tm-hero__fine { font-size: 12px; color: #FFD08A; font-weight: 600; }
+    .tm-hero__link { display: inline-block; margin-top: 6px; font-size: 12px; font-weight: 700; color: #fff !important; text-decoration: none; border-bottom: 1px solid rgba(255,255,255,.4); }
+    .tm-hero__link:hover { border-bottom-color: #FFD08A; color: #FFD08A !important; }
 
     .tm-lead { display: flex; gap: 10px; align-items: center; background: #FFF7EA; border: 1px solid #F5DDB0; color: #7A4B0B; border-radius: 12px; padding: 12px 16px; font-size: 13.5px; }
     .tm-lead i { font-size: 18px; }
@@ -215,6 +249,17 @@
     .tm-field span { display: block; font-size: 12.5px; font-weight: 600; color: #374151; margin-bottom: 5px; }
     .tm-field input { width: 100%; border: 1px solid #e5e7eb; border-radius: 9px; padding: 8px 11px; font-size: 14px; }
     .tm-calc__out { margin-top: 14px; border-top: 0.5px solid #e5e7eb; }
+    .tm-calc__hint { font-size: 12.5px; color: #6b7280; margin: 12px 1.25rem 4px; }
+    .tm-calc__lines { padding: 0 1.25rem; }
+    .tm-cl { display: grid; grid-template-columns: 1fr 96px 92px; gap: 10px; align-items: center; padding: 9px 0; border-bottom: 0.5px solid #f3f4f6; }
+    .tm-cl:last-child { border-bottom: 0; }
+    .tm-cl__name strong { display: block; font-size: 13px; color: #111827; }
+    .tm-cl__name span { display: block; font-size: 11.5px; color: #9ca3af; line-height: 1.35; }
+    .tm-cl__in { width: 100%; border: 1px solid #e5e7eb; border-radius: 8px; padding: 6px 8px; font-size: 13px; text-align: right; }
+    .tm-cl__you { text-align: right; line-height: 1.2; }
+    .tm-cl__you small { display: block; font-size: 10.5px; color: #9ca3af; text-transform: uppercase; letter-spacing: .05em; }
+    .tm-cl__you b { font-size: 13px; color: #0F2A4A; font-variant-numeric: tabular-nums; }
+    .tm-lines tr.is-zero td { color: #b6bcc6; }
     .tm-calc__year { margin: 0; font-size: 12.5px; color: #34506e; }
     .tm-ex__intro { font-size: 13px; color: #374151; margin: 0; padding: 12px 1.25rem 4px; }
     .tm-ex { width: 100%; font-size: 13px; margin: 0 0 6px; }
@@ -250,14 +295,23 @@ document.addEventListener('DOMContentLoaded', function () {
     var calc = document.querySelector('.tm-calc');
     if (!calc) return;
     var rate = parseFloat(calc.dataset.rate) || 0;
-    var n = document.getElementById('tmN'), avg = document.getElementById('tmAvg');
+    var n = document.getElementById('tmN');
+    var rows = calc.querySelectorAll('.tm-cl');
     var fmt = function (v) { return 'Ksh ' + v.toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
+    // Per line: partners × what one partner earns on it × rate; the total is the sum of the lines.
     var run = function () {
-        var monthly = Math.max(0, parseFloat(n.value) || 0) * Math.max(0, parseFloat(avg.value) || 0) * rate / 100;
+        var partners = Math.max(0, parseFloat(n.value) || 0), monthly = 0;
+        rows.forEach(function (row) {
+            var you = partners * Math.max(0, parseFloat(row.querySelector('.tm-cl__in').value) || 0) * rate / 100;
+            row.querySelector('[data-you]').textContent = fmt(you);
+            monthly += you;
+        });
         document.getElementById('tmMonthly').textContent = fmt(monthly);
         document.getElementById('tmYearly').textContent = fmt(monthly * 12);
     };
-    n.addEventListener('input', run); avg.addEventListener('input', run); run();
+    n.addEventListener('input', run);
+    rows.forEach(function (row) { row.querySelector('.tm-cl__in').addEventListener('input', run); });
+    run();
 });
 </script>
 @endpush
