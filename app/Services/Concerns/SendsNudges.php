@@ -45,8 +45,13 @@ trait SendsNudges
         return $variants[(max(1, $stepCount) - 1) % count($variants)];
     }
 
-    /** @param array{subject:string, text:string, button:string} $copy */
-    private static function deliver(User $user, User $admin, array $copy): void
+    /**
+     * $openLink: for someone who can't sign in yet. The button goes straight there, and it's email only,
+     * because a message in their account is one they can't open.
+     *
+     * @param array{subject:string, text:string, button:string} $copy
+     */
+    private static function deliver(User $user, User $admin, array $copy, ?string $openLink = null): void
     {
         $support = app(SupportTicketService::class);
         $greeted = __('Hi :name,', ['name' => self::greetName($user)]) . "\n\n" . $copy['text'];
@@ -54,8 +59,13 @@ trait SendsNudges
         $email   = [
             'subject' => $copy['subject'],
             'text'    => $greeted,
-            'button'  => ['url' => route('next-step'), 'label' => $copy['button']],
+            'button'  => ['url' => $openLink ?? route('next-step'), 'label' => $copy['button']],
         ];
+
+        if ($openLink) {
+            $support->emailSignedOut($user, $email);
+            return;
+        }
 
         $ticket = self::findWelcomeThread($user);
         if ($ticket) {

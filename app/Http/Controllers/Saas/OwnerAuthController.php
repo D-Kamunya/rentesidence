@@ -116,9 +116,10 @@ class OwnerAuthController extends Controller
                 $ownerUserId = $user->id;
 
                 $mailService = new MailService;
-                $mailService->sendWelcomeMail($emails, $subject, $message, $ownerUserId);
 
                 if (getOption('email_verification_status', 0) == ACTIVE) {
+                    // Only the confirmation email for now: the welcome email says "your account is ready, sign in",
+                    // which isn't true until they confirm. Their welcome is waiting in the app.
                     $subject = __('Account Verification') . ' ' . getOption('app_name');
                     $message = __('Thank you for creating a new account. Please verify your account');
                     $template = EmailTemplate::where('owner_user_id', $ownerUserId)->where('category', EMAIL_TEMPLATE_EMAIL_VERIFY)->where('status', ACTIVE)->first();
@@ -136,6 +137,7 @@ class OwnerAuthController extends Controller
                     }
                     return redirect()->route('user.email.verify', $user->verify_token);
                 } else {
+                    $mailService->sendWelcomeMail($emails, $subject, $message, $ownerUserId);
                     $user->status = USER_STATUS_ACTIVE;
                     $user->email_verified_at = Carbon::now()->format("Y-m-d H:i:s");
                     $user->save();
