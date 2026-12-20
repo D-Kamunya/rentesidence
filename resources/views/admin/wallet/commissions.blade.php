@@ -8,26 +8,7 @@
             <div class="page-content-wrapper bg-white p-30 radius-20">
                 <div class="container-fluid">
 
-                    {{-- ── Page Header ── --}}
-                    <div class="cm-header">
-                        <div>
-                            <nav aria-label="breadcrumb">
-                                <ol class="cm-breadcrumb">
-                                    <li>
-                                        <a href="{{ route('admin.dashboard') }}">
-                                            <svg width="11" height="11" viewBox="0 0 24 24" fill="none"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                                            {{ __('Dashboard') }}
-                                        </a>
-                                    </li>
-                                    <li aria-current="page">{{ __('Commissions') }}</li>
-                                </ol>
-                            </nav>
-                            <h1 class="cm-page-title">{{ __('Commissions & Wallets') }}</h1>
-                            <p class="cm-page-sub">{{ __('Platform earnings, owner payouts, and withdrawal management') }}</p>
-                        </div>
-                    </div>
-
-                    @include('admin.partials.withdrawal-tabs', ['active' => 'owners'])
+                    @include('admin.wallet.partials.header', ['active' => 'owners', 'sub' => __('Owner balances, payout requests and every wallet transaction')])
 
                     {{-- ── KPI Strip ── --}}
                     <div class="cm-kpi-grid">
@@ -82,62 +63,20 @@
 
                     </div>
 
-                    {{-- ── Two-col: Owner Wallets + Pending Withdrawals ── --}}
-                    <div class="cm-two-col">
-
-                        {{-- Owner wallet balances --}}
-                        <div class="cm-panel">
-                            <div class="cm-panel__head">
-                                <div class="cm-panel__icon cm-panel__icon--blue">
-                                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none"><rect x="1" y="4" width="22" height="16" rx="2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><line x1="1" y1="10" x2="23" y2="10" stroke="currentColor" stroke-width="1.8"/></svg>
-                                </div>
-                                <h4 class="cm-panel__title">{{ __('Owner Wallet Balances') }}</h4>
-                            </div>
-                            <div class="table-responsive">
-                                <table class="cm-table">
-                                    <thead>
-                                        <tr>
-                                            <th>{{ __('Owner') }}</th>
-                                            <th>{{ __('Balance') }}</th>
-                                            <th>{{ __('Earned') }}</th>
-                                            <th>{{ __('Commission') }}</th>
-                                            <th></th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        @forelse($wallets as $wallet)
-                                        <tr>
-                                            <td>
-                                                <div class="cm-owner-cell">
-                                                    <div class="cm-avatar">{{ strtoupper(substr($wallet->user->name ?? 'O', 0, 1)) }}</div>
-                                                    <div>
-                                                        <div class="cm-owner-name">{{ $wallet->user->name ?? '—' }}</div>
-                                                        <div class="cm-owner-email">{{ $wallet->user->email ?? '' }}</div>
-                                                    </div>
-                                                </div>
-                                            </td>
-                                            <td><span class="cm-badge cm-badge--blue">KSh {{ number_format($wallet->balance, 2) }}</span></td>
-                                            <td class="cm-muted">KSh {{ number_format($wallet->transactions()->where('type','credit')->sum('net_amount'), 2) }}</td>
-                                            <td class="cm-muted">KSh {{ number_format($wallet->transactions()->sum('commission_amount'), 2) }}</td>
-                                            <td>
-                                                <a href="{{ route('admin.wallet.owner', $wallet->id) }}" class="cm-link">
-                                                    {{ __('View') }}
-                                                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none"><path d="M5 12h14M12 5l7 7-7 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                                                </a>
-                                            </td>
-                                        </tr>
-                                        @empty
-                                        <tr>
-                                            <td colspan="5" class="cm-empty">
-                                                <div class="cm-empty__icon"><svg width="28" height="28" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="1.5"/></svg></div>
-                                                <p>{{ __('No wallets found.') }}</p>
-                                            </td>
-                                        </tr>
-                                        @endforelse
-                                    </tbody>
-                                </table>
-                            </div>
-                        </div>
+                    @include('admin.wallet.partials.accounts-panel', [
+                        'title'       => __('Owner balances'),
+                        'accounts'    => $accounts,
+                        'search'      => $accountSearch,
+                        'action'      => route('admin.wallet.commissions'),
+                        'placeholder' => __('Find an owner by name, email or phone'),
+                        'drawer'      => fn ($w) => route('admin.wallet.owner.summary', $w->id),
+                        'columns'     => [
+                            __('Balance')    => fn ($w) => $w->balance,
+                            __('Earned')     => fn ($w) => $w->earned,
+                            __('Commission') => fn ($w) => $w->commission,
+                            __('Withdrawn')  => fn ($w) => $w->withdrawn,
+                        ],
+                    ])
 
                         {{-- Pending withdrawals --}}
                         <div class="cm-panel">
@@ -168,7 +107,7 @@
                                             <td>
                                                 <div class="cm-owner-cell">
                                                     <div class="cm-avatar cm-avatar--amber">{{ strtoupper(substr($wd->wallet->user->name ?? 'O', 0, 1)) }}</div>
-                                                    <span class="cm-owner-name">{{ $wd->wallet->user->name ?? '—' }}</span>
+                                                    <button type="button" class="wa-name" data-drawer="{{ route('admin.wallet.owner.summary', $wd->owner_wallet_id) }}" data-name="{{ $wd->wallet->user->name ?? '—' }}">{{ $wd->wallet->user->name ?? '—' }}</button>
                                                 </div>
                                             </td>
                                             <td><span class="cm-badge cm-badge--amber">KSh {{ number_format($wd->amount, 2) }}</span></td>
@@ -178,13 +117,13 @@
                                                 <div class="cm-action-group">
                                                     @if($payoutMode === 'auto_b2c')
                                                     <button class="cm-btn cm-btn--approve"
-                                                            onclick="triggerApprove({{ $wd->id }}, '{{ $wd->wallet->user->name ?? 'Owner' }}', '{{ number_format($wd->amount, 2) }}', '{{ $wd->phone }}')">
+                                                            onclick="triggerApprove({{ $wd->id }}, {{ \Illuminate\Support\Js::from($wd->wallet->user->name ?? 'Owner') }}, {{ \Illuminate\Support\Js::from(number_format($wd->amount, 2)) }}, {{ \Illuminate\Support\Js::from($wd->phone) }})">
                                                         <svg width="12" height="12" viewBox="0 0 24 24" fill="none"><polyline points="20 6 9 17 4 12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
                                                         {{ __('Approve') }}
                                                     </button>
                                                     @else
                                                     <button class="cm-btn cm-btn--approve"
-                                                            onclick="triggerMarkPaid({{ $wd->id }}, '{{ $wd->wallet->user->name ?? 'Owner' }}', '{{ number_format($wd->amount, 2) }}', '{{ $wd->phone }}')">
+                                                            onclick="triggerMarkPaid({{ $wd->id }}, {{ \Illuminate\Support\Js::from($wd->wallet->user->name ?? 'Owner') }}, {{ \Illuminate\Support\Js::from(number_format($wd->amount, 2)) }}, {{ \Illuminate\Support\Js::from($wd->phone) }})">
                                                         <svg width="12" height="12" viewBox="0 0 24 24" fill="none"><polyline points="20 6 9 17 4 12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
                                                         {{ __('Mark paid') }}
                                                     </button>
@@ -208,7 +147,6 @@
                             </div>
                         </div>
 
-                    </div>
 
                     {{-- ── All Transactions ── --}}
                     <div class="cm-panel">
@@ -264,7 +202,7 @@
                                     @forelse($allTransactions as $txn)
                                     <tr data-type="{{ $txn->type }}" data-source="{{ $txn->transaction_source }}">
                                         <td class="cm-date">{{ $txn->created_at->format('d M Y, H:i') }}</td>
-                                        <td><span class="cm-owner-name">{{ $txn->wallet->user->name ?? '—' }}</span></td>
+                                        <td><button type="button" class="wa-name" data-drawer="{{ route('admin.wallet.owner.summary', $txn->owner_wallet_id) }}" data-name="{{ $txn->wallet->user->name ?? '—' }}">{{ $txn->wallet->user->name ?? '—' }}</button></td>
                                         <td class="cm-desc">{{ $txn->description }}</td>
                                         <td>
                                             @if($txn->transaction_source === 'rent')
@@ -371,99 +309,13 @@
     </div>
 </div>
 
+@include('admin.wallet.partials.account-drawer')
+
 @endsection
 
 @push('style')
+@include('admin.wallet.partials.styles')
 <style>
-:root {
-    --blue:#185FA5;--blue-hover:#0F4A84;--blue-light:#E6F1FB;--blue-border:#B5D4F4;--blue-faint:#185ea56e;
-    --green:#1D9E75;--green-dark:#0F6E56;--green-light:#E1F5EE;
-    --amber:#854F0B;--amber-light:#FAEEDA;--amber-border:#F5D9A8;
-    --red:#993C1D;--red-light:#FAECE7;--purple:#534AB7;
-    --gray-900:#111827;--gray-700:#374151;--gray-500:#6b7280;--gray-400:#9ca3af;
-    --gray-200:#e5e7eb;--gray-100:#f3f4f6;--gray-50:#fafafa;--white:#ffffff;
-}
-.cm-header{display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:1rem;margin-bottom:24px}
-.cm-breadcrumb{display:flex;align-items:center;gap:5px;list-style:none;padding:0;margin:0 0 8px;font-size:12px;color:var(--gray-400)}
-.cm-breadcrumb li:not(:last-child)::after{content:'';display:inline-block;width:5px;height:5px;border-right:1.5px solid #d1d5db;border-top:1.5px solid #d1d5db;transform:rotate(45deg);margin-left:5px;opacity:.5}
-.cm-breadcrumb a{display:inline-flex;align-items:center;gap:4px;color:var(--blue);text-decoration:none;font-weight:500}
-.cm-page-title{font-size:22px;font-weight:500;color:var(--gray-900);margin:0 0 4px}
-.cm-page-sub{font-size:13px;color:var(--gray-500);margin:0}
-.cm-kpi-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:20px}
-.cm-kpi{background:var(--white);border:0.5px solid var(--blue-faint);border-radius:14px;padding:20px;display:flex;flex-direction:column;gap:10px;position:relative;overflow:hidden;transition:all .25s ease;box-shadow:0 4px 12px rgba(0,0,0,.04),0 0 0 1px rgba(24,95,165,.05),0 6px 18px rgba(24,95,165,.06)}
-.cm-kpi:hover{border-color:var(--blue);transform:translateY(-3px);box-shadow:0 10px 25px rgba(0,0,0,.06),0 0 0 1px rgba(24,95,165,.12),0 12px 30px rgba(24,95,165,.18)}
-.cm-kpi__top{display:flex;align-items:center;gap:10px}
-.cm-kpi__icon{width:40px;height:40px;border-radius:10px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
-.cm-kpi__icon--blue{background:var(--blue-light);color:var(--blue)}
-.cm-kpi__icon--amber{background:var(--amber-light);color:var(--amber)}
-.cm-kpi__icon--green{background:var(--green-light);color:var(--green)}
-.cm-kpi__icon--purple{background:#EEEDF9;color:var(--purple)}
-.cm-kpi__label{font-size:11px;font-weight:500;text-transform:uppercase;letter-spacing:.07em;color:var(--gray-400);margin:0}
-.cm-kpi__value{font-size:22px;font-weight:700;color:var(--gray-900);margin:0;line-height:1}
-.cm-kpi__sub{font-size:11px;color:var(--gray-400);margin:0}
-.cm-kpi__bar{position:absolute;bottom:0;left:0;right:0;height:3px}
-.cm-kpi__bar--blue{background:var(--blue)}.cm-kpi__bar--amber{background:#F59E0B}.cm-kpi__bar--green{background:var(--green)}.cm-kpi__bar--purple{background:var(--purple)}
-.cm-two-col{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:20px}
-.cm-panel{background:var(--white);border:0.5px solid var(--blue-faint);border-radius:12px;overflow:hidden;margin-bottom:20px;box-shadow:0 4px 12px rgba(0,0,0,.04),0 0 0 1px rgba(24,95,165,.05),0 6px 18px rgba(24,95,165,.06)}
-.cm-panel:last-child{margin-bottom:0}.cm-two-col .cm-panel{margin-bottom:0}
-.cm-panel__head{display:flex;align-items:center;gap:10px;padding:16px 20px;border-bottom:0.5px solid var(--gray-200);background:var(--gray-50);flex-wrap:wrap}
-.cm-panel__icon{width:34px;height:34px;border-radius:8px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
-.cm-panel__icon--blue{background:var(--blue-light);color:var(--blue)}
-.cm-panel__icon--green{background:var(--green-light);color:var(--green)}
-.cm-panel__icon--amber{background:var(--amber-light);color:var(--amber)}
-.cm-panel__title{font-size:14px;font-weight:600;color:var(--gray-900);margin:0}
-.cm-count-badge{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;background:var(--red);color:var(--white);font-size:11px;font-weight:700;border-radius:20px;padding:0 5px}
-
-/* Multiple filters side by side */
-.cm-filters{display:flex;align-items:center;gap:10px;margin-left:auto}
-.cm-filter{display:flex;align-items:center;gap:8px}
-.cm-filter__label{font-size:10px;font-weight:500;text-transform:uppercase;letter-spacing:.07em;color:var(--gray-400)}
-.cm-filter__wrap{display:flex;align-items:center;gap:6px;border:0.5px solid var(--gray-200);border-radius:7px;padding:5px 10px;background:var(--white);color:var(--gray-500)}
-.cm-filter__select{border:none;outline:none;background:transparent;font-size:12px;color:var(--gray-700);cursor:pointer;padding:0}
-.cm-filter__wrap:focus-within{border-color:var(--blue);box-shadow:0 0 0 3px rgba(24,95,165,.08)}
-
-.cm-table{width:100%;border-collapse:collapse}
-.cm-table thead th{padding:.65rem 1rem;font-size:10px;font-weight:500;text-transform:uppercase;letter-spacing:.07em;color:var(--gray-500);background:var(--gray-50);border-bottom:0.5px solid var(--gray-200);text-align:left;white-space:nowrap}
-.cm-table tbody td{padding:.8rem 1rem;font-size:13px;color:var(--gray-700);border-bottom:0.5px solid var(--gray-100);vertical-align:middle}
-.cm-table tbody tr:last-child td{border-bottom:none}
-.cm-table tbody tr:nth-child(even) td{background:var(--gray-50)}
-.cm-table tbody tr:hover td{background:var(--gray-100)}
-.cm-muted{color:var(--gray-500);font-size:12px}.cm-date{color:var(--gray-500);white-space:nowrap;font-size:12px}
-.cm-desc{max-width:180px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.cm-num{font-variant-numeric:tabular-nums;white-space:nowrap}
-.cm-num--net{font-weight:600;color:var(--green-dark)}.cm-num--commission{color:var(--amber)}.cm-na{color:var(--gray-200)}
-.cm-empty{text-align:center;padding:2.5rem 1rem !important;color:var(--gray-400)}
-.cm-empty__icon{display:flex;justify-content:center;margin-bottom:8px;color:var(--gray-200)}.cm-empty p{font-size:13px;margin:0}
-.cm-pagination{padding:14px 20px;border-top:0.5px solid var(--gray-200);background:var(--gray-50);display:flex;justify-content:flex-end}
-.cm-owner-cell{display:flex;align-items:center;gap:9px}
-.cm-avatar{width:30px;height:30px;border-radius:8px;background:var(--blue);color:var(--white);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;flex-shrink:0;border:2px solid var(--blue-light)}
-.cm-avatar--amber{background:#B45309;border-color:var(--amber-light)}
-.cm-owner-name{font-size:13px;font-weight:500;color:var(--gray-900)}.cm-owner-email{font-size:11px;color:var(--gray-400)}
-.cm-badge{display:inline-flex;padding:3px 10px;border-radius:99px;font-size:12px;font-weight:700;border:0.5px solid transparent}
-.cm-badge--blue{background:var(--blue-light);color:var(--blue);border-color:var(--blue-border)}
-.cm-badge--amber{background:var(--amber-light);color:var(--amber);border-color:var(--amber-border)}
-.cm-rate-pill{display:inline-flex;align-items:center;padding:2px 7px;border-radius:99px;background:var(--amber-light);color:var(--amber);border:0.5px solid var(--amber-border);font-size:10px;font-weight:500}
-.cm-txn-badge{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:99px;font-size:11px;font-weight:500;border:0.5px solid transparent}
-.cm-txn-badge__dot{width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.7}
-.cm-txn-badge--credit{background:var(--green-light);color:var(--green-dark)}
-.cm-txn-badge--debit{background:var(--red-light);color:var(--red)}
-.cm-txn-badge--withdrawal{background:#EEEDF9;color:var(--purple)}
-.cm-txn-badge--refund{background:var(--amber-light);color:var(--amber);border-color:var(--amber-border)}
-
-/* ── Source badges ── */
-.cm-source-badge{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:99px;font-size:10px;font-weight:600;white-space:nowrap}
-.cm-source-badge--rent{background:#EDE9FE;color:#5B21B6;border:0.5px solid #C4B5FD}
-.cm-source-badge--marketplace{background:var(--blue-light);color:var(--blue);border:0.5px solid var(--blue-border)}
-
-.cm-action-group{display:flex;gap:6px}
-.cm-btn{display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:7px;font-size:11px;font-weight:500;border:0.5px solid transparent;cursor:pointer;transition:all .13s}
-.cm-btn--approve{background:var(--green-light);color:var(--green-dark);border-color:#A7DFC9}
-.cm-btn--approve:hover{background:var(--green);color:var(--white);border-color:var(--green)}
-.cm-btn--reject{background:var(--red-light);color:var(--red);border-color:#f5c4b8}
-.cm-btn--reject:hover{background:var(--red);color:var(--white);border-color:var(--red)}
-.cm-link{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:500;color:var(--blue);text-decoration:none;transition:gap .13s}
-.cm-link:hover{gap:7px;color:var(--blue-hover)}
-
 /* Approve modal */
 .apv-overlay{position:fixed !important;top:0 !important;left:0 !important;right:0 !important;bottom:0 !important;width:100vw !important;height:100vh !important;background:rgba(17,24,39,.45) !important;backdrop-filter:blur(2px) !important;z-index:99999 !important;display:flex !important;align-items:center !important;justify-content:center !important;visibility:visible !important;opacity:1 !important}
 .apv-overlay[data-state="closed"]{display:none !important;visibility:hidden !important;pointer-events:none !important;opacity:0 !important}
@@ -490,9 +342,6 @@
 .apv-btn--confirm{background:var(--green);color:var(--white);border-color:var(--green)}
 .apv-btn--confirm:hover{background:var(--green-dark);transform:translateY(-1px)}
 .apv-btn--confirm:disabled{background:#a7dfc9;cursor:not-allowed;transform:none}
-@media(max-width:1200px){.cm-kpi-grid{grid-template-columns:repeat(2,1fr)}}
-@media(max-width:860px){.cm-two-col{grid-template-columns:1fr}}
-@media(max-width:600px){.cm-kpi-grid{grid-template-columns:1fr}}
 </style>
 @endpush
 
@@ -518,20 +367,19 @@
     var approveModal = document.getElementById('approveModal');
     var confirmBtn   = document.getElementById('confirmApproveBtn');
     var pendingUrl   = null;
+    var refField     = document.getElementById('apvRefField');
+    var confirmLabel = document.getElementById('apvConfirmLabel');
+    var modeLabel    = '{{ __("Confirm & Send") }}';
 
     function openApprove()  { approveModal.removeAttribute('data-state'); approveModal.style.setProperty('display','flex','important'); }
     function closeApprove() {
         approveModal.setAttribute('data-state','closed');
         approveModal.style.setProperty('display','none','important');
         confirmBtn.disabled = false;
-        confirmBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><polyline points="20 6 9 17 4 12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg> {{ __("Confirm & Send") }}';
+        confirmLabel.textContent = modeLabel; // never rewrite the button's HTML: it would delete this label
         pendingUrl = null;
     }
     closeApprove();
-
-    var refField     = document.getElementById('apvRefField');
-    var confirmLabel = document.getElementById('apvConfirmLabel');
-    var modeLabel    = '{{ __("Confirm & Send") }}';
 
     function setApproveMode() {
         document.getElementById('apvEyebrow').textContent = '{{ __("M-Pesa B2C Payout") }}';

@@ -5,7 +5,6 @@ namespace App\Http\Controllers\Affiliates;
 use App\Http\Controllers\Controller;
 use App\Models\AffiliateWithdrawal;
 use App\Models\Affiliate;
-use App\Models\AffiliateCommissionPayment;
 use App\Services\AffiliateCommissionService;
 use App\Services\Payment\MpesaB2CService;
 use App\Jobs\SendWalletNotificationJob;
@@ -23,26 +22,13 @@ class AffiliateWithdrawalController extends Controller
 
         $pendingCount   = AffiliateWithdrawal::where('status', AFFILIATE_WITHDRAWAL_PENDING)->count();
         $pendingAmount  = AffiliateWithdrawal::where('status', AFFILIATE_WITHDRAWAL_PENDING)->sum('amount');
-        $approvedCount  = AffiliateWithdrawal::where('status', AFFILIATE_WITHDRAWAL_APPROVED)->count();
-        $approvedAmount = AffiliateWithdrawal::where('status', AFFILIATE_WITHDRAWAL_APPROVED)->sum('amount');
-        $rejectedCount  = AffiliateWithdrawal::where('status', AFFILIATE_WITHDRAWAL_REJECTED)->count();
-        $rejectedAmount = AffiliateWithdrawal::where('status', AFFILIATE_WITHDRAWAL_REJECTED)->sum('amount');
-        $totalAffiliates = AffiliateWithdrawal::distinct('affiliate_id')->count('affiliate_id');
 
-        // ── Affiliate Performance Summary ──
-        $affiliateSummaries = Affiliate::with(['user'])
-            ->whereHas('withdrawals')
-            ->withSum(['withdrawals as total_withdrawn' => function ($q) {
-                $q->where('status', AFFILIATE_WITHDRAWAL_APPROVED);
-            }], 'amount')
-            ->withSum(['withdrawals as total_pending' => function ($q) {
-                $q->where('status', AFFILIATE_WITHDRAWAL_PENDING);
-            }], 'amount')
-            ->withCount(['withdrawals as pending_count' => function ($q) {
-                $q->where('status', AFFILIATE_WITHDRAWAL_PENDING);
-            }])
-            ->get()
-            ->sortByDesc('pending_count');
+        // Searchable, paginated balances + money totals (same list and drawer as the owner tab).
+        $wallets       = app(\App\Services\AdminWalletAccountsService::class);
+        $accountSearch = is_string(request('q')) ? trim(request('q')) : '';
+        $accounts      = $wallets->affiliates($accountSearch);
+        $totals        = $wallets->affiliateTotals();
+        $pageTitle     = __('Wallets & Withdrawals');
 
         // Global payout mode (shared with owner withdrawals): 'manual' = pay by M-Pesa + mark paid;
         // 'auto_b2c' = approve fires B2C. One switch governs both channels.
@@ -62,109 +48,20 @@ class AffiliateWithdrawalController extends Controller
         }
 
         return view('admin.affiliates.withdrawals', compact(
-            'withdrawals', 'pendingCount', 'pendingAmount',
-            'approvedCount', 'approvedAmount',
-            'rejectedCount', 'rejectedAmount',
-            'totalAffiliates', 'affiliateSummaries', 'payoutMode', 'teamFlags'
+            'pageTitle', 'withdrawals', 'pendingCount', 'pendingAmount',
+            'accounts', 'accountSearch', 'totals', 'payoutMode', 'teamFlags'
         ));
     }
 
-    // ── NEW: View affiliate earnings detail ─────────────────
+    /** Admin: the affiliate side drawer on Wallets & Withdrawals (JSON, read-only). */
     public function affiliateEarnings($affiliateId)
     {
         // withTrashed: the admin withdrawals list shows ARCHIVED affiliates' past payouts too.
-        $affiliate = Affiliate::withTrashed()->with(['user'])->findOrFail($affiliateId);
-        $svc = app(AffiliateCommissionService::class);
+        $affiliate = Affiliate::withTrashed()->with('user')->findOrFail($affiliateId);
 
-        // Stats
-        $availableBalance = $svc->getAvailableBalance($affiliateId);
-        $lifetimeEarned   = $svc->getLifeTimeGrossCommissions($affiliateId);
-        $totalWithdrawn   = AffiliateWithdrawal::where('affiliate_id', $affiliateId)
-            ->where('status', AFFILIATE_WITHDRAWAL_APPROVED)
-            ->sum('amount');
-        $currentMonthPayout = $svc->getLatestPeriodPayout(
-            $affiliateId,
-            (int) now()->format('n'),
-            (int) now()->format('Y')
-        );
-
-        // Monthly commission history (last 12 months)
-        $monthlyCommissions = AffiliateCommissionPayment::where('affiliate_id', $affiliateId)
-            ->whereIn('id', function ($q) use ($affiliateId) {
-                $q->selectRaw('MAX(id)')
-                  ->from('affiliate_commission_payments')
-                  ->where('affiliate_id', $affiliateId)
-                  ->groupBy('period_year', 'period_month');
-            })
-            ->orderByDesc('period_year')
-            ->orderByDesc('period_month')
-            ->take(12)
-            ->get()
-            ->map(function ($row) {
-                // total_commission_payout also carries the usage lines (screening/agreement/financing),
-                // which have no dedicated column. Derive an "Other" bucket so the per-source columns
-                // always reconcile to the Total (mirrors the affiliate-facing ledger fix).
-                $subscription = $row->new_commission_payout + $row->recurring_commission_payout;
-                $other = max(0, $row->total_commission_payout
-                    - $subscription - $row->rent_commission_payout - $row->marketplace_commission_payout);
-                return [
-                    'period' => \Carbon\Carbon::createFromDate($row->period_year, $row->period_month, 1)->format('M Y'),
-                    'subscription_payout' => $subscription,
-                    'rent_payout'         => $row->rent_commission_payout,
-                    'marketplace_payout'  => $row->marketplace_commission_payout,
-                    'other_payout'        => $other,
-                    'total_payout'        => $row->total_commission_payout,
-                ];
-            });
-
-        // Pending withdrawals for this affiliate
-        $pendingWithdrawals = AffiliateWithdrawal::where('affiliate_id', $affiliateId)
-            ->where('status', AFFILIATE_WITHDRAWAL_PENDING)
-            ->latest()
-            ->get();
-
-        // Recent withdrawals (last 10)
-        $recentWithdrawals = AffiliateWithdrawal::where('affiliate_id', $affiliateId)
-            ->latest()
-            ->take(10)
-            ->get()
-            ->map(function ($wd) {
-                return [
-                    'id'                => $wd->id,
-                    'amount'            => $wd->amount,
-                    'phone'             => $wd->phone,
-                    'status'            => $wd->status,
-                    'settlement_method' => $wd->settlement_method,
-                    'mpesa_reference'   => $wd->mpesa_reference,
-                    'notes'             => $wd->notes,
-                    'requested_at'      => $wd->created_at->format('M d, Y H:i'),
-                    'processed_at'      => $wd->processed_at ? \Carbon\Carbon::parse($wd->processed_at)->format('M d, Y H:i') : null,
-                    'status_label'      => ucfirst($wd->status),
-                ];
-            });
-
-        return response()->json([
-            'success' => true,
-            'data'    => [
-                'affiliate' => [
-                    'id'    => $affiliate->id,
-                    'name'  => $affiliate->user->name ?? '—',
-                    'email' => $affiliate->user->email ?? '—',
-                    'referral_code' => $affiliate->referral_code ?? '—',
-                ],
-                'stats' => [
-                    'available_balance'    => $availableBalance,
-                    'lifetime_earned'      => $lifetimeEarned,
-                    'total_withdrawn'      => (float) $totalWithdrawn,
-                    'current_month_payout' => $currentMonthPayout,
-                ],
-                'monthly_commissions' => $monthlyCommissions,
-                'pending_withdrawals' => $pendingWithdrawals,
-                'recent_withdrawals'  => $recentWithdrawals,
-            ],
-        ]);
+        return response()->json(['success' => true, 'data' => app(\App\Services\AdminWalletAccountsService::class)->affiliateDrawer($affiliate)]);
     }
-    
+
     // ── Affiliate: request withdrawal ─────────────────────────
 
     public function withdraw(Request $request)
@@ -238,7 +135,7 @@ class AffiliateWithdrawalController extends Controller
             ];
             \App\Models\User::where('role', USER_ROLE_ADMIN)
                 ->each(function ($admin) use ($adminEmailData, $adminNotification, $withdrawal) {
-                    SendWalletNotificationJob::dispatch($admin, $adminEmailData, $adminNotification, $withdrawal);
+                    SendWalletNotificationJob::notify($admin, $adminEmailData, $adminNotification, $withdrawal);
                 });
 
             return response()->json([
@@ -279,25 +176,29 @@ class AffiliateWithdrawalController extends Controller
                 return response()->json(['success' => false, 'error' => __('This withdrawal has no phone number for M-Pesa payout. Settle it manually.')]);
             }
 
-            // Send BEFORE the state change and OUTSIDE a wrapping transaction: an
-            // accepted request must never be lost to a rollback (that would pay the
-            // affiliate with no record). If send is rejected, nothing changed.
+            // Claim it as PROCESSING before sending, so a second click or a second admin can't send
+            // the money twice. Sent OUTSIDE a wrapping transaction: an accepted request must never be
+            // lost to a rollback (that would pay the affiliate with no record).
+            if (! $withdrawal->claimStatus(AFFILIATE_WITHDRAWAL_PENDING, ['status' => AFFILIATE_WITHDRAWAL_PROCESSING])) {
+                return response()->json(['success' => false, 'error' => __('Already processed.')]);
+            }
             try {
                 $result = app(MpesaB2CService::class)->send($withdrawal->phone, $withdrawal->amount);
             } catch (\Throwable $e) {
+                $withdrawal->claimStatus(AFFILIATE_WITHDRAWAL_PROCESSING, ['status' => AFFILIATE_WITHDRAWAL_PENDING]);
                 Log::error('Affiliate B2C send threw: ' . $e->getMessage(), ['withdrawal_id' => $withdrawal->id]);
                 return response()->json(['success' => false, 'error' => __('M-Pesa payout could not be initiated. Please try again.')]);
             }
 
             if (! ($result['success'] ?? false)) {
-                // Rejected up-front — stays PENDING, safe to retry or settle manually.
+                // Rejected up-front — back to PENDING, safe to retry or settle manually.
+                $withdrawal->claimStatus(AFFILIATE_WITHDRAWAL_PROCESSING, ['status' => AFFILIATE_WITHDRAWAL_PENDING]);
                 Log::warning('Affiliate B2C rejected on send', ['withdrawal_id' => $withdrawal->id, 'message' => $result['message'] ?? null]);
                 return response()->json(['success' => false, 'error' => __('M-Pesa rejected the payout: ') . ($result['message'] ?? __('unknown error'))]);
             }
 
             // Accepted → in-flight. Store the correlation ref so B2CResult can find it.
             $withdrawal->update([
-                'status'            => AFFILIATE_WITHDRAWAL_PROCESSING,
                 'settlement_method' => 'b2c',
                 'mpesa_reference'   => $result['reference'] ?? null,
                 'notes'             => $request->notes,
@@ -314,7 +215,7 @@ class AffiliateWithdrawalController extends Controller
                     'body'  => __(':amount is being sent to your M-Pesa.', ['amount' => currencyPrice($withdrawal->amount)]),
                     'url'   => route('affiliate.commissions.index', ['tab' => 'withdrawals']),
                 ];
-                SendWalletNotificationJob::dispatch($recipient, $emailData, $notificationData, $withdrawal, false);
+                SendWalletNotificationJob::notify($recipient, $emailData, $notificationData, $withdrawal, false);
             }
 
             return response()->json([
@@ -326,12 +227,16 @@ class AffiliateWithdrawalController extends Controller
         // ── Manual: admin confirms an out-of-band transfer → APPROVED now ─────
         DB::beginTransaction();
         try {
-            $withdrawal->update([
+            $claimed = $withdrawal->claimStatus(AFFILIATE_WITHDRAWAL_PENDING, [
                 'status'            => AFFILIATE_WITHDRAWAL_APPROVED,
                 'settlement_method' => 'manual',
                 'processed_at'      => now(),
                 'notes'             => $request->notes,
             ]);
+            if (! $claimed) {
+                DB::rollBack();
+                return response()->json(['success' => false, 'error' => __('Already processed.')]);
+            }
 
             DB::commit();
 
@@ -348,7 +253,7 @@ class AffiliateWithdrawalController extends Controller
                 ];
                 // SMS the affiliate too on the PAID event (parity with owners) — "your money is sent"
                 // is exactly what an SMS is for; interim statuses stay email-only for cost discipline.
-                SendWalletNotificationJob::dispatch($recipient, $emailData, $notificationData, $withdrawal, true);
+                SendWalletNotificationJob::notify($recipient, $emailData, $notificationData, $withdrawal, true);
             }
 
             return response()->json([
@@ -370,15 +275,14 @@ class AffiliateWithdrawalController extends Controller
 
     public function reject(Request $request, AffiliateWithdrawal $withdrawal)
     {
-        if ($withdrawal->status !== AFFILIATE_WITHDRAWAL_PENDING) {
-            return response()->json(['success' => false, 'error' => __('Already processed.')]);
-        }
-
-        $withdrawal->update([
+        $claimed = $withdrawal->claimStatus(AFFILIATE_WITHDRAWAL_PENDING, [
             'status'       => AFFILIATE_WITHDRAWAL_REJECTED,
             'processed_at' => now(),
             'notes'        => $request->notes,
         ]);
+        if (! $claimed) {
+            return response()->json(['success' => false, 'error' => __('Already processed.')]);
+        }
 
         // Notify affiliate
         $recipient = $withdrawal->affiliate?->user;
@@ -394,7 +298,7 @@ class AffiliateWithdrawalController extends Controller
                 'body'  => __(':amount withdrawal was rejected.', ['amount' => currencyPrice($withdrawal->amount)]),
                 'url'   => route('affiliate.commissions.index', ['tab' => 'withdrawals']),
             ];
-            SendWalletNotificationJob::dispatch($recipient, $emailData, $notificationData, $withdrawal, false);
+            SendWalletNotificationJob::notify($recipient, $emailData, $notificationData, $withdrawal, false);
         }
 
         return response()->json([

@@ -41,16 +41,13 @@ class OwnerWalletController extends Controller
             ->paginate(20, ['*'], 'rent_page');
  
         // Summary stats across all sources
-        $totalEarned = WalletTransaction::where('owner_wallet_id', $wallet->id)
-            ->where('type', 'credit')
-            ->sum('net_amount');
+        $totalEarned = $wallet->earnedTotal();
  
         $totalCommission = WalletTransaction::where('owner_wallet_id', $wallet->id)
             ->sum('commission_amount');
  
-        $totalWithdrawn = WalletTransaction::where('owner_wallet_id', $wallet->id)
-            ->where('type', 'debit')
-            ->sum('net_amount');
+        $totalWithdrawn      = $wallet->withdrawnTotal();
+        $withdrawalsInFlight = $wallet->inProgressTotal();
 
         // Deposits the owner is currently HOLDING. This money is INCLUDED in the wallet balance
         // above (the owner received it) but it is the tenant's — refundable, not income. Surfaced
@@ -78,6 +75,7 @@ class OwnerWalletController extends Controller
             'totalEarned',
             'totalCommission',
             'totalWithdrawn',
+            'withdrawalsInFlight',
             'depositsHeld',
             'isTransactionModel'
         ));
@@ -233,7 +231,7 @@ class OwnerWalletController extends Controller
         ]);
  
         $wallet = OwnerWallet::forUser(auth()->id());
-        $amount = (float) $request->amount;
+        $amount = round((float) $request->amount, 2); // wallet money is whole cents
  
         // Fast, friendly pre-check (non-authoritative — the atomic reserve below is the guard).
         if ($amount > $wallet->balance) {
@@ -298,7 +296,7 @@ class OwnerWalletController extends Controller
                 'body'  => __('KSh ') . number_format($amount, 2) . __(' withdrawal is pending approval.'),
                 'url'   => route('owner.wallet.index'),
             ];
-            SendWalletNotificationJob::dispatch($recipient, $emailData, $notificationData, $withdrawal);
+            SendWalletNotificationJob::notify($recipient, $emailData, $notificationData, $withdrawal);
  
             // ── Notify all admins: action required ───────────────────
             $ownerName         = auth()->user()->name;
@@ -315,7 +313,7 @@ class OwnerWalletController extends Controller
             ];
             \App\Models\User::where('role', USER_ROLE_ADMIN)
                 ->each(function ($admin) use ($adminEmailData, $adminNotification, $withdrawal) {
-                    SendWalletNotificationJob::dispatch($admin, $adminEmailData, $adminNotification, $withdrawal);
+                    SendWalletNotificationJob::notify($admin, $adminEmailData, $adminNotification, $withdrawal);
                 });
  
             return response()->json([
@@ -346,16 +344,12 @@ class OwnerWalletController extends Controller
         $totalGmv         = WalletTransaction::sum('gross_amount');
         $totalCommission  = WalletTransaction::sum('commission_amount');
         $totalOwnerBalance= OwnerWallet::sum('balance');
-        $totalWithdrawn   = WalletTransaction::where('type', 'debit')->sum('net_amount');
+        $totalWithdrawn   = WithdrawalRequest::where('status', 'approved')->sum('amount'); // really paid out, not just requested
 
-        // Owner balances only. OwnerWallet::forUser() creates a wallet on demand, so an admin who
-        // once opened an owner wallet page got an empty one. Hide EMPTY non-owner wallets; any
-        // non-owner wallet holding money or history stays listed (never hide money), and the
-        // totals above are left unfiltered for the same reason.
-        $wallets           = OwnerWallet::with('user')->withCount('transactions')->get()
-            ->filter(fn ($w) => (int) optional($w->user)->role === USER_ROLE_OWNER
-                || (float) $w->balance != 0.0 || $w->transactions_count > 0)
-            ->values();
+        // Searchable, paginated balances (which wallets are listed: see AdminWalletAccountsService).
+        // The totals above stay unfiltered so money is never hidden.
+        $accountSearch     = is_string(request('q')) ? trim(request('q')) : '';
+        $accounts          = app(\App\Services\AdminWalletAccountsService::class)->owners($accountSearch);
         $pendingWithdrawals= WithdrawalRequest::with('wallet.user')
             ->where('status', 'pending')
             ->latest()
@@ -365,7 +359,7 @@ class OwnerWalletController extends Controller
             ->latest()
             ->paginate(30);
 
-        $pageTitle = __('Commissions & Wallets');
+        $pageTitle = __('Wallets & Withdrawals');
 
         // Payout mode: 'manual' = admin pays by M-Pesa and marks the request paid (automated B2C is
         // slow/unreliable right now); 'auto_b2c' = admin approve fires the M-Pesa B2C payout. Flip the
@@ -378,11 +372,18 @@ class OwnerWalletController extends Controller
             'totalCommission',
             'totalOwnerBalance',
             'totalWithdrawn',
-            'wallets',
+            'accounts',
+            'accountSearch',
             'pendingWithdrawals',
             'allTransactions',
             'payoutMode'
         ));
+    }
+
+    /** Admin: the owner side drawer on Wallets & Withdrawals (JSON, read-only). */
+    public function adminOwnerSummary(OwnerWallet $wallet)
+    {
+        return response()->json(['success' => true, 'data' => app(\App\Services\AdminWalletAccountsService::class)->ownerDrawer($wallet)]);
     }
 
     /**
@@ -394,17 +395,19 @@ class OwnerWalletController extends Controller
             ->latest()
             ->paginate(20);
 
-        $totalEarned     = WalletTransaction::where('owner_wallet_id', $wallet->id)
-            ->where('type', 'credit')->sum('net_amount');
+        $totalEarned     = $wallet->earnedTotal();
 
         $totalCommission = WalletTransaction::where('owner_wallet_id', $wallet->id)
             ->sum('commission_amount');
 
-        $totalWithdrawn  = WalletTransaction::where('owner_wallet_id', $wallet->id)
-            ->where('type', 'debit')->sum('net_amount');
+        $totalWithdrawn      = $wallet->withdrawnTotal();
+        $withdrawalsInFlight = $wallet->inProgressTotal();
+
+        $pageTitle = __('Wallets & Withdrawals');
 
         return view('admin.wallet.owner-detail', compact(
-            'wallet', 'transactions', 'totalEarned', 'totalCommission', 'totalWithdrawn'
+            'pageTitle',
+            'wallet', 'transactions', 'totalEarned', 'totalCommission', 'totalWithdrawn', 'withdrawalsInFlight'
         ));
     }
 
@@ -413,32 +416,31 @@ class OwnerWalletController extends Controller
      */
     public function approveWithdrawal(WithdrawalRequest $withdrawal)
     {
-        if ($withdrawal->status !== 'pending') {
-            return response()->json(['success' => false, 'error' => 'Already processed.']);
+        // Claim it as 'processing' BEFORE sending, so a second click or a second admin can't send the
+        // money twice. Sent OUTSIDE any transaction: an accepted request must never be lost to a
+        // rollback. Daraja's sync response only confirms the request was accepted, so the payout stays
+        // 'processing' until the ResultURL (MpesaController::B2CResult) confirms delivery or failure;
+        // on failure the balance is refunded there.
+        if (! $withdrawal->claimStatus('pending', ['status' => 'processing'])) {
+            return response()->json(['success' => false, 'error' => __('Already processed.')]);
         }
 
-        // Fire B2C BEFORE mutating state and OUTSIDE any transaction: an accepted
-        // request must never be lost to a rollback. Daraja's sync response only
-        // confirms the request was accepted, so the payout is held as 'processing'
-        // until the ResultURL (MpesaController::B2CResult) confirms delivery or
-        // failure. On failure the balance is refunded there.
         try {
             $result = app(MpesaB2CService::class)->send($withdrawal->phone, $withdrawal->amount);
         } catch (\Throwable $e) {
+            $withdrawal->claimStatus('processing', ['status' => 'pending']);
             Log::error('Owner B2C send threw: ' . $e->getMessage(), ['withdrawal_id' => $withdrawal->id]);
             return response()->json(['success' => false, 'error' => __('M-Pesa payout could not be initiated. Please try again.')]);
         }
 
         if (!($result['success'] ?? false)) {
-            // Rejected up-front — stays 'pending', balance still reserved, safe to retry.
+            // Rejected up-front — back to 'pending', balance still reserved, safe to retry.
+            $withdrawal->claimStatus('processing', ['status' => 'pending']);
             Log::warning('Owner B2C rejected on send', ['withdrawal_id' => $withdrawal->id, 'message' => $result['message'] ?? null]);
             return response()->json(['success' => false, 'error' => __('M-Pesa rejected the payout: ') . ($result['message'] ?? __('unknown error'))]);
         }
 
-        $withdrawal->update([
-            'status'          => 'processing',
-            'mpesa_reference' => $result['reference'] ?? null,
-        ]);
+        $withdrawal->update(['mpesa_reference' => $result['reference'] ?? null]);
 
         WalletTransaction::where('owner_wallet_id', $withdrawal->owner_wallet_id)
             ->where('description', "Withdrawal request #{$withdrawal->id} — pending")
@@ -459,7 +461,7 @@ class OwnerWalletController extends Controller
                            __(' is being sent to ') . $withdrawal->phone . '.',
                 'url'   => route('owner.wallet.index'),
             ];
-            SendWalletNotificationJob::dispatch($recipient, $emailData, $notificationData, $withdrawal);
+            SendWalletNotificationJob::notify($recipient, $emailData, $notificationData, $withdrawal);
         }
 
         return response()->json([
@@ -473,19 +475,17 @@ class OwnerWalletController extends Controller
      */
     public function rejectWithdrawal(WithdrawalRequest $withdrawal)
     {
-        if ($withdrawal->status !== 'pending') {
-            return response()->json(['success' => false, 'error' => 'Already processed.']);
-        }
-
         DB::beginTransaction();
         try {
+            // Only the request that flips pending → rejected may refund: a double click, or a second
+            // admin marking it paid at the same moment, must never put the money back twice.
+            if (! $withdrawal->claimStatus('pending', ['status' => 'rejected', 'processed_at' => now()])) {
+                DB::rollBack();
+                return response()->json(['success' => false, 'error' => __('Already processed.')]);
+            }
+
             // Refund balance
             $withdrawal->wallet->increment('balance', $withdrawal->amount);
-
-            $withdrawal->update([
-                'status'       => 'rejected',
-                'processed_at' => now(),
-            ]);
 
             WalletTransaction::where('owner_wallet_id', $withdrawal->owner_wallet_id)
                 ->where('description', "Withdrawal request #{$withdrawal->id} — pending")
@@ -520,7 +520,7 @@ class OwnerWalletController extends Controller
                                __(' has been returned to your wallet.'),
                     'url'   => route('owner.wallet.index'),
                 ];
-                SendWalletNotificationJob::dispatch($recipient, $emailData, $notificationData, $withdrawal);
+                SendWalletNotificationJob::notify($recipient, $emailData, $notificationData, $withdrawal);
             }
 
             return response()->json([
@@ -549,26 +549,31 @@ class OwnerWalletController extends Controller
      */
     public function markPaidWithdrawal(Request $request, WithdrawalRequest $withdrawal)
     {
-        if ($withdrawal->status !== 'pending') {
-            return response()->json(['success' => false, 'error' => __('Already processed.')]);
-        }
-
         $data = $request->validate([
             'mpesa_reference' => ['nullable', 'string', 'max:50'],
         ]);
         $ref = $data['mpesa_reference'] ?? null;
 
-        DB::transaction(function () use ($withdrawal, $ref) {
-            $withdrawal->update([
+        $paid = DB::transaction(function () use ($withdrawal, $ref) {
+            $claimed = $withdrawal->claimStatus('pending', [
                 'status'          => 'approved',   // same terminal success state as a confirmed B2C payout
                 'processed_at'    => now(),
                 'mpesa_reference' => $ref ?: $withdrawal->mpesa_reference,
             ]);
+            if (! $claimed) {
+                return false;
+            }
 
             WalletTransaction::where('owner_wallet_id', $withdrawal->owner_wallet_id)
                 ->where('description', "Withdrawal request #{$withdrawal->id} — pending")
                 ->update(['description' => "Withdrawal #{$withdrawal->id} — paid (manual)"]);
+
+            return true;
         });
+
+        if (! $paid) {
+            return response()->json(['success' => false, 'error' => __('Already processed.')]);
+        }
 
         // ── Notify owner: paid ───────────────────────────────────
         $recipient = $withdrawal->wallet->user;
@@ -584,7 +589,7 @@ class OwnerWalletController extends Controller
                 'body'  => __('KSh ') . number_format($withdrawal->amount, 2) . __(' has been sent to ') . $withdrawal->phone . '.',
                 'url'   => route('owner.wallet.index'),
             ];
-            SendWalletNotificationJob::dispatch($recipient, $emailData, $notificationData, $withdrawal);
+            SendWalletNotificationJob::notify($recipient, $emailData, $notificationData, $withdrawal);
         }
 
         return response()->json([

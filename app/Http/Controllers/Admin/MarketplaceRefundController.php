@@ -47,11 +47,14 @@ class MarketplaceRefundController extends Controller
     {
         $order = ProductOrder::findOrFail($id);
 
-        if ($order->refund_status !== REFUND_STATUS_REQUESTED) {
+        // Check and clear in one step, so it can't be declined while another admin is sending it.
+        $declined = ProductOrder::whereKey($order->id)
+            ->where('refund_status', REFUND_STATUS_REQUESTED)
+            ->update(['refund_status' => null]) === 1;
+        if (! $declined) {
             return back()->with('error', __('Only a refund still awaiting review can be declined.'));
         }
-
-        $order->forceFill(['refund_status' => null])->save();
+        $order->refresh();
 
         try {
             \App\Jobs\SendOrderStatusNotificationJob::dispatch(

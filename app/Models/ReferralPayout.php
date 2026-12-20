@@ -10,6 +10,8 @@ use Illuminate\Database\Eloquent\Model;
  */
 class ReferralPayout extends Model
 {
+    use Concerns\ClaimsStatus;
+
     public const STATUS_PENDING    = 'pending';     // created, B2C not yet initiated
     public const STATUS_PROCESSING = 'processing';  // B2C accepted, awaiting the ResultURL
     public const STATUS_PAID       = 'paid';        // money confirmed delivered

@@ -125,7 +125,9 @@ class ReferralPayoutController extends Controller
         }
 
         if ($request->method === 'manual') {
-            $this->referrals->settlePayoutManually($payout, $request->notes);
+            if (! $this->referrals->settlePayoutManually($payout, $request->notes)) {
+                return back()->with('error', __('This payout is not awaiting release.'));
+            }
             return back()->with('success', __('Payout recorded as manually settled.'));
         }
 
@@ -133,16 +135,21 @@ class ReferralPayoutController extends Controller
             return back()->with('error', __('This request has no M-Pesa number — settle it manually.'));
         }
 
-        // ── B2C: send BEFORE the state change and outside a transaction. On send-reject we leave
-        //    the request PENDING (referrals stay reserved) so it can be retried — mirrors affiliates. ──
+        // ── B2C: claim it as PROCESSING, then send outside a transaction, so two clicks can't pay twice.
+        //    On send-reject it goes back to PENDING (referrals stay reserved) so it can be retried. ──
+        if (! $payout->claimStatus(ReferralPayout::STATUS_PENDING, ['status' => ReferralPayout::STATUS_PROCESSING])) {
+            return back()->with('error', __('This payout is not awaiting release.'));
+        }
         try {
             $result = app(MpesaB2CService::class)->send($payout->phone, (float) $payout->amount, 'Referral reward', 'ReferralReward');
         } catch (\Throwable $e) {
+            $payout->claimStatus(ReferralPayout::STATUS_PROCESSING, ['status' => ReferralPayout::STATUS_PENDING]);
             Log::error('Referral payout B2C send threw: ' . $e->getMessage(), ['payout_id' => $payout->id]);
             return back()->with('error', __('M-Pesa payout could not be initiated. Please try again.'));
         }
 
         if (! ($result['success'] ?? false)) {
+            $payout->claimStatus(ReferralPayout::STATUS_PROCESSING, ['status' => ReferralPayout::STATUS_PENDING]);
             return back()->with('error', __('M-Pesa rejected the payout: ') . ($result['message'] ?? __('unknown error')));
         }
 
@@ -158,7 +165,9 @@ class ReferralPayoutController extends Controller
             return back()->with('error', __('Only a pending request can be declined.'));
         }
 
-        $this->referrals->cancelPayout($payout, 'Declined by admin: ' . (string) $request->input('reason', ''));
+        if (! $this->referrals->cancelPayout($payout, 'Declined by admin: ' . (string) $request->input('reason', ''))) {
+            return back()->with('error', __('Only a pending request can be declined.'));
+        }
 
         return back()->with('success', __('Payout request declined — the rewards are back in the tenant\'s balance.'));
     }
