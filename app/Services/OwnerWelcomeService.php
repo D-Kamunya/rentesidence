@@ -43,7 +43,7 @@ class OwnerWelcomeService
             $body = __(":name, welcome to :app — we're really glad you're here. 👋\n\n"
                 . "Your account is ready. Two quick things to start collecting rent:\n"
                 . "1. Add your first property and a tenant from your dashboard checklist.\n"
-                . "2. Set up how you get paid — add your M-Pesa Till or Paybill under Settings → Gateway, so rent comes straight to you.\n\n"
+                . "2. Set up how you get paid — add your M-Pesa Till or Paybill on the same checklist, so rent comes straight to you.\n\n"
                 . "This is a direct line to our team — just reply here any time you're stuck or have a question, and we'll help you personally.",
                 ['name' => $firstName, 'app' => $appName]
             );

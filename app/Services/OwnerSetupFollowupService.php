@@ -2,27 +2,26 @@
 
 namespace App\Services;
 
+use App\Models\Invoice;
 use App\Models\Owner;
-use App\Models\SupportTicket;
 use App\Models\User;
+use App\Services\Concerns\SendsNudges;
 use App\Services\OwnerAdvisor\OwnerSetupService;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * The ongoing "stuck in setup" follow-up — the automated second-and-onward touch after the welcome,
  * for owners who signed up but haven't finished setting up to collect rent. It's a bounded, stage-
  * aware CADENCE, not a one-off:
  *
- *   - It names the owner's FIRST unfinished step (property → units → tenant → get-paid → recurring)
- *     and points them at it — including the get-paid / rent-account step the email activation-nudge
- *     never reaches.
- *   - It repeats on a spacing interval, up to MAX_PER_STEP nudges per sticking point, so it persists
- *     without pestering.
- *   - When the owner ADVANCES to a new step, the cadence RESETS (count back to 1 on the new step), so
- *     each sticking point gets its own fresh sequence — i.e. it anticipates the next place they stall.
- *   - After setup is complete it does NOT stop at a half-measure: an owner with tenants but ZERO
- *     invoices is set up on paper yet not collecting, so it nudges a 'transact' check-in until the
- *     first invoice exists. Only then (genuinely active) does the cadence stop. Welcomed owners only.
+ *   - It names the owner's next unfinished step and the email's button opens it (see nextStep()).
+ *   - It repeats weekly, up to MAX_PER_STEP nudges per sticking point, each one worded differently.
+ *   - When the owner ADVANCES to a new step, the cadence RESETS (count back to 1 on the new step).
+ *   - Owners who already bill are left alone, whatever the checklist says: a step we add later must not
+ *     tell a working owner they're "not set up". The one exception is get-paid, because invoices without
+ *     a Till/Paybill go out with nowhere for the money to land.
+ *   - Setup finished but ZERO invoices → a 'transact' check-in until the first invoice exists.
  *
  * Delivered as a reply INTO the owner's welcome support thread (so it reads as us checking in, and
  * they can reply), falling back to a fresh thread. State on owners: setup_followup_count (per current
@@ -32,6 +31,8 @@ use Illuminate\Support\Facades\Log;
  */
 class OwnerSetupFollowupService
 {
+    use SendsNudges;
+
     public const GRACE_DAYS    = 3; // give a newly-welcomed owner room before the first follow-up
     public const SPACING_DAYS  = 7; // minimum gap between follow-ups
     public const MAX_PER_STEP  = 3; // never more than this many nudges about the SAME stuck step
@@ -53,27 +54,9 @@ class OwnerSetupFollowupService
                 return false;
             }
 
-            $checklist = app(OwnerSetupService::class)->checklist((int) $user->id);
-            if (($checklist['total'] ?? 0) === 0) {
-                return false; // bare install → nothing to nudge
-            }
-
-            if (empty($checklist['complete'])) {
-                // Still setting up → nudge the first unfinished step (property → … → recurring).
-                $next = collect($checklist['steps'])->firstWhere('done', false);
-                if (! $next) {
-                    return false;
-                }
-            } else {
-                // Setup is DONE, but is the owner actually transacting? An owner with tenants and ZERO
-                // invoices is set up on paper but not collecting — a red flag worth a human check-in.
-                // Once any invoice exists they're genuinely active → stop the cadence.
-                $hasInvoices = \Illuminate\Support\Facades\Schema::hasTable('invoices')
-                    && \App\Models\Invoice::where('owner_user_id', $user->id)->exists();
-                if ($hasInvoices) {
-                    return false;
-                }
-                $next = ['key' => 'transact', 'label' => __('Start collecting rent')];
+            $next = self::nextStep((int) $user->id);
+            if (! $next) {
+                return false;
             }
             $currentStep = $next['key'];
             $sameStep    = $owner->setup_followup_step === $currentStep;
@@ -90,22 +73,7 @@ class OwnerSetupFollowupService
             // Nudge number for THIS step (resets when the owner advances to a new step).
             $stepCount = $sameStep ? ((int) $owner->setup_followup_count + 1) : 1;
 
-            $firstName = trim((string) ($user->first_name ?? '')) ?: __('there');
-            $appName   = getOption('app_name') ?: 'Centresidence';
-            $body      = self::body($firstName, $appName, $next, $stepCount);
-
-            // Continue the welcome conversation if it's still open; otherwise open a fresh thread.
-            $ticket  = self::findWelcomeThread($user);
-            $support = app(SupportTicketService::class);
-
-            if ($ticket) {
-                $support->reply($ticket, $admin, $body, true);
-            } else {
-                $subject = $currentStep === 'transact'
-                    ? __('Let\'s get your first rent collected')
-                    : __('Need a hand finishing your setup?');
-                $support->adminStartConversation($user, $admin, $subject, $body);
-            }
+            self::deliver($user, $admin, self::variant(self::copy($next), $stepCount));
 
             $owner->forceFill([
                 'setup_followup_step'  => $currentStep,
@@ -123,16 +91,14 @@ class OwnerSetupFollowupService
     /** Cadence gate: respect the post-welcome grace, the spacing interval, and the per-step cap. */
     private static function isDue(Owner $owner, bool $sameStep): bool
     {
-        // welcomed_at / setup_followup_at aren't cast on the model — parse defensively to Carbon.
+        // welcomed_at isn't cast on the model — parse defensively to Carbon.
         $welcomedAt = $owner->welcomed_at ? \Illuminate\Support\Carbon::parse($owner->welcomed_at) : null;
-        $lastSentAt = $owner->setup_followup_at ? \Illuminate\Support\Carbon::parse($owner->setup_followup_at) : null;
 
         // Grace: give a freshly-welcomed owner room before the first follow-up.
         if ($welcomedAt && $welcomedAt->gt(now()->subDays(self::GRACE_DAYS))) {
             return false;
         }
-        // Spacing: never two follow-ups closer than SPACING_DAYS.
-        if ($lastSentAt && $lastSentAt->gt(now()->subDays(self::SPACING_DAYS))) {
+        if (! self::spacingPassed($owner->setup_followup_at, self::SPACING_DAYS)) {
             return false;
         }
         // Per-step cap: only applies while they're stuck on the SAME step. Advancing resets it.
@@ -142,50 +108,94 @@ class OwnerSetupFollowupService
         return true;
     }
 
-    /** The owner's most recent still-open support thread that WE started (the welcome), if any. */
-    private static function findWelcomeThread(User $user): ?SupportTicket
+    /**
+     * The step worth chasing now, with the page that does it, or null when there's nothing to chase.
+     * Also answers the next-step link in the emails, so a click always opens the CURRENT step.
+     *
+     * The deposit rule is only chased before the first tenant: after that the owner is already placing
+     * tenants without it, and it would hide the steps that stop rent reaching them.
+     *
+     * @return array{key:string, url:string, partial:bool}|null
+     */
+    public static function nextStep(int $userId): ?array
     {
-        return SupportTicket::where('requester_user_id', $user->id)
-            ->where('status', '!=', SupportTicket::STATUS_CLOSED)
-            ->with(['replies' => fn ($q) => $q->oldest()])
-            ->latest('last_reply_at')
-            ->get()
-            ->first(fn ($t) => (bool) optional($t->replies->first())->is_admin === true);
-    }
-
-    /** Warm, stage-aware body naming the owner's next step; tone escalates with the per-step count. */
-    private static function body(string $firstName, string $appName, array $next, int $stepCount): string
-    {
-        $guidance = [
-            'property'  => __("The first step is adding your property — once it's in, you can add units and tenants and start billing. It only takes a minute."),
-            'units'     => __("You've added your property — next add the units inside it, so you can place tenants and bill rent."),
-            'deposit'   => __("Your units are in — next choose your deposit rule (most landlords take one month's rent). It's one tap on your dashboard checklist, and every new tenant then pays it with their first rent."),
-            'tenant'    => __("You've got your property set up — next add your first tenant, and their login is sent to them automatically by SMS and email."),
-            'getpaid'   => __("You're almost there — the one thing left before rent can actually reach you is setting up how you get paid: add your M-Pesa Till or Paybill under Settings → Gateway. Without it, invoices go out but the money has nowhere to land."),
-            'recurring' => __("You're set up — just switch on automatic rent invoices so billing runs itself each month."),
-            'transact'  => __("You've got your property and tenants in — the last mile is actually billing them. I noticed no rent invoices have gone out yet. Want a hand raising your first invoice (or turning on automatic monthly rent) so the money starts coming in?"),
-        ];
-        $line = $guidance[$next['key']] ?? __("You're partway through setup — let's get the next step done so you can start collecting rent.");
-
-        // The 'transact' stage is for owners who've FINISHED setup but aren't billing — a different
-        // framing from the "haven't finished setting up" nudges.
-        $isTransact = ($next['key'] ?? '') === 'transact';
-
-        if ($isTransact) {
-            $opener = $stepCount <= 1
-                ? __(":name, checking in. 👋\n\nYou're all set up on :app — nice work. But I noticed you haven't billed any rent yet, and I didn't want you to leave money on the table.\n\n", ['name' => $firstName, 'app' => $appName])
-                : __(":name, still here for you. 🙌\n\nYou're fully set up on :app but still not collecting — let's fix that; it's usually one quick step.\n\n", ['name' => $firstName, 'app' => $appName]);
-        } else {
-            // First nudge for a step is a gentle check-in; later ones lean in with a direct offer of help.
-            $opener = $stepCount <= 1
-                ? __(":name, just checking in. 👋\n\nI noticed you haven't quite finished setting up your :app account yet, and I didn't want you to get stuck.\n\n", ['name' => $firstName, 'app' => $appName])
-                : __(":name, still here to help. 🙌\n\nYou're nearly set up on :app — I'd hate for you to miss out on collecting rent over one quick step.\n\n", ['name' => $firstName, 'app' => $appName]);
+        $checklist = app(OwnerSetupService::class)->checklist($userId);
+        if (($checklist['total'] ?? 0) === 0) {
+            return null; // bare install → nothing to nudge
         }
 
-        $closer = $stepCount <= 1
-            ? __("\n\nReply right here if anything's unclear or you'd like us to walk you through it — we're happy to help you get your first rent collected.")
-            : __("\n\nJust reply here and we'll walk you through it personally — even hop on a quick call if that's easier. We really do want to see you up and running.");
+        $open = collect($checklist['steps'])->where('done', false)->keyBy('key')
+            ->only(['property', 'units', 'deposit', 'tenant', 'getpaid', 'recurring']);
+        if (! $open->has('tenant')) {
+            $open->forget('deposit');
+        }
 
-        return $opener . $line . $closer;
+        $hasInvoices = Schema::hasTable('invoices') && Invoice::where('owner_user_id', $userId)->exists();
+        if ($hasInvoices) {
+            $open = $open->only(['getpaid']);
+        }
+
+        $step = $open->first();
+        if (! $step) {
+            return $hasInvoices ? null : ['key' => 'transact', 'url' => route('owner.invoice.index'), 'partial' => false];
+        }
+
+        return [
+            'key'     => $step['key'],
+            // Steps done right on the dashboard checklist: open that form there (even if the checklist was dismissed).
+            'url'     => isset($step['inline']) ? route('owner.dashboard', ['setup' => $step['key']]) : $step['cta_url'],
+            'partial' => ! empty($step['partial']),
+        ];
+    }
+
+    /** Three nudges per step: what to do, why it matters or how small it is, then an offer of help. */
+    private static function copy(array $next): array
+    {
+        $app  = getOption('app_name') ?: 'Centresidence';
+        $n    = fn (string $subject, string $text, string $button) => compact('subject', 'text', 'button');
+        $key  = $next['key'] === 'getpaid' && ! empty($next['partial']) ? 'getpaid_partial' : $next['key'];
+
+        return match ($key) {
+            'property' => [
+                $n(__('Next step: add your first property'), __("Your :app account is open, but there's no property in it yet, so there's nothing to collect rent on.\n\nStart with one building. You need its name, the number of units and a short description.", ['app' => $app]), __('Add a property')),
+                $n(__('You can start with just one building'), __("You don't have to load everything you manage at once.\n\nAdd one property, its units and one tenant. That's enough to see how rent collection works before you bring in the rest."), __('Start with one property')),
+                $n(__('Is something stopping you adding a property?'), __("Your account still has no property in it. If you're short of time, or you're not sure :app fits the way you work, tell us and we'll help you set it up.\n\nIf you'd rather do it yourself, the button takes you straight to the page.", ['app' => $app]), __('Add a property')),
+            ],
+            'units' => [
+                $n(__('Next step: add the units in your property'), __("Your property is in. Now add its units (the houses, rooms or shops you rent out), so each tenant has a place and a rent amount."), __('Add units')),
+                $n(__('Your property has no units yet'), __("Tenants and rent are attached to units, so nothing can be billed until there's at least one.\n\nAdd the units that are occupied now. The empty ones can wait."), __('Add units')),
+                $n(__('Want help adding your units?'), __("Your property still has no units. If you have many, or aren't sure how to enter them, send us the list and we'll help you get them in."), __('Add units')),
+            ],
+            'deposit' => [
+                $n(__('Next step: choose your deposit rule'), __("Your units are in. Before your first tenant, choose the deposit you ask for. One month's rent is already picked for you, so it may only need saving.\n\nIt's on your dashboard checklist."), __('Choose deposit rule')),
+                $n(__('Do you ask tenants for a deposit?'), __("Choose one month's rent, two months' rent or no deposit at all. New tenants are then asked for the right amount when they move in, and you can change the rule whenever you like."), __('Choose deposit rule')),
+                $n(__('Not sure which deposit rule to pick?'), __("If your deposits work differently, for example a fixed amount or a percentage, you can set that too, under Other options. Tell us how you do it and we'll help you set it up."), __('Choose deposit rule')),
+            ],
+            'tenant' => [
+                $n(__('Next step: add your first tenant'), __("Your property and units are ready. Add a tenant and we'll send them their own login, so they can see what they owe."), __('Add a tenant')),
+                $n(__('Start with one tenant'), __("Pick one tenant you're comfortable trying this with. Add them, see how their rent is billed, then bring in the others when you're ready."), __('Add a tenant')),
+                $n(__('Want help bringing your tenants in?'), __("Your units are ready but there are no tenants in them yet. If you have a list of tenants, tell us and we'll help you add them."), __('Add a tenant')),
+            ],
+            'getpaid' => [
+                $n(__('Where should your rent be paid?'), __("You haven't added where your rent should be paid. Until you do, tenants can't pay you by M-Pesa through :app.\n\nAdd your Till or Paybill on your dashboard checklist. The button opens the form.", ['app' => $app]), __('Add my Till or Paybill')),
+                $n(__('Your tenants can\'t pay you by M-Pesa yet'), __("The only thing missing is your Till or Paybill number. Rent then goes straight to that number, not through us.\n\nHave the number ready, check it carefully and save it on your dashboard checklist."), __('Add my Till or Paybill')),
+                $n(__('Don\'t have a Till or Paybill?'), __("You still haven't added where your rent should be paid. If you don't have a Till or Paybill, or aren't sure which number to use, tell us and we'll go through your options with you."), __('Add my Till or Paybill')),
+            ],
+            'getpaid_partial' => [
+                $n(__('Some of your properties can\'t take M-Pesa yet'), __("You've added M-Pesa for some of your properties, but at least one isn't covered, so its tenants can't pay you that way.\n\nYour dashboard checklist names the ones that are missing."), __('Cover my other properties')),
+                $n(__('One M-Pesa account can cover the rest'), __("The Till or Paybill you save on your dashboard checklist is used for every property that doesn't have its own account. Add it once and they're all covered."), __('Cover my other properties')),
+                $n(__('Want help with M-Pesa for your other properties?'), __("At least one of your properties still has no M-Pesa account. If different buildings should be paid into different accounts, tell us how you want it and we'll help you set it up."), __('Cover my other properties')),
+            ],
+            'recurring' => [
+                $n(__('Next step: turn on automatic rent invoices'), __("Your tenants are in. Turn on automatic invoices and each month's rent is billed for you."), __('Turn on automatic invoices')),
+                $n(__('Stop billing rent by hand'), __("Set the amount and the day once. After that the invoices go out on their own every month, and you only step in when something changes."), __('Turn on automatic invoices')),
+                $n(__('Want help with automatic invoices?'), __("Automatic rent invoices are still off. If your billing is unusual, for example different dates or extra charges, tell us how it works and we'll help you set it up."), __('Turn on automatic invoices')),
+            ],
+            default => [ // transact: set up, never billed
+                $n(__('You\'re set up, but no rent has been billed yet'), __("Your property and tenants are in, but no rent invoice has gone out. Raise the first one and your tenants will know what to pay and how."), __('Raise an invoice')),
+                $n(__('Try it with one invoice'), __("Bill one tenant this month and see how it goes. If it works for you, do the rest."), __('Raise an invoice')),
+                $n(__('Is something holding up your first invoice?'), __("You're fully set up, but nothing has been billed. If the dates or amounts don't look right, or you're waiting for something, tell us and we'll help you sort it out."), __('Raise an invoice')),
+            ],
+        };
     }
 }

@@ -1,9 +1,11 @@
 {{-- Owner setup checklist — a live "get set up to collect rent" tracker for new owners. Each step's
-     done state is computed from real data; auto-hides once complete, or when the owner dismisses it. --}}
+     done state is computed from real data; auto-hides once complete, or when the owner dismisses it.
+     ?setup=getpaid|deposit (the nudge emails' button) opens that step's form, even on a dismissed checklist. --}}
 @php
     $csSetup = app(\App\Services\OwnerAdvisor\OwnerSetupService::class)->checklist((int) auth()->id());
     $csSetupDismissed = app(\App\Services\OnboardingTourService::class)->completed((int) auth()->id(), 'owner_setup');
-    $csSetupShow = ! $csSetup['complete'] && ! $csSetupDismissed && $csSetup['total'] > 0;
+    $csSetupFocus = collect($csSetup['steps'])->first(fn ($s) => ! $s['done'] && isset($s['inline']) && $s['key'] === request('setup'))['inline'] ?? null;
+    $csSetupShow = ! $csSetup['complete'] && (! $csSetupDismissed || $csSetupFocus) && $csSetup['total'] > 0;
     $csSetupPct = $csSetup['total'] ? round($csSetup['done'] / $csSetup['total'] * 100) : 0;
 @endphp
 @if ($csSetupShow)
@@ -85,7 +87,12 @@
                 });
             } catch (e) {}
         };
-
+@if ($csSetupFocus)
+        // Arrived from a nudge: open the form they came for and bring it into view.
+        (window.{{ $csSetupFocus === 'mpesa' ? 'csMpesaToggle' : 'csDepToggle' }} || function () {})();
+        var form = document.getElementById('{{ $csSetupFocus === 'mpesa' ? 'csMpesa' : 'csDep' }}');
+        if (form) form.scrollIntoView({ block: 'center' });
+@endif
     })();
 </script>
 @endif
