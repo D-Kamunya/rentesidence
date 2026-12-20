@@ -76,6 +76,11 @@ class AffiliateWithdrawalController extends Controller
             return response()->json(['success' => false, 'error' => __('Affiliate account not found.')]);
         }
 
+        $confirm = app(\App\Services\UserEmailVerifyService::class);
+        if ($confirm->needsConfirming(auth()->user())) {
+            return response()->json(['success' => false, 'error' => $confirm->withdrawalMessage(auth()->user())]);
+        }
+
         $svc    = app(AffiliateCommissionService::class);
         $amount = round((float) $request->amount, 2);
         $phone  = '+254' . $request->phone;

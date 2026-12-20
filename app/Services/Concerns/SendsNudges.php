@@ -46,8 +46,8 @@ trait SendsNudges
     }
 
     /**
-     * $openLink: for someone who can't sign in yet. The button goes straight there, and it's email only,
-     * because a message in their account is one they can't open.
+     * $openLink: for someone who has never got into their account. The button goes straight there, and it's
+     * email only, because a message inside the account is one they wouldn't see.
      *
      * @param array{subject:string, text:string, button:string} $copy
      */

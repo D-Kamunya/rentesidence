@@ -2,12 +2,12 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\EmailTemplate;
-use App\Services\SmsMail\MailService;
-use App\Services\UserEmailVerifyService;
 use App\Models\User;
+use App\Services\Mail\EmailGuard;
+use App\Services\UserEmailVerifyService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\RateLimiter;
 
 class UserEmailVerifyController extends Controller
 {
@@ -50,65 +50,34 @@ class UserEmailVerifyController extends Controller
         return redirect()->route($this->home($user))->with('success', __('Your email is confirmed. Welcome in!'));
     }
 
-    /** Dashboard for the accounts that open by confirming an email; anyone else signs in as usual. */
+    /** Where the link takes the people who are asked to confirm; anyone else signs in as usual. */
     private function home(User $user): ?string
     {
         return [USER_ROLE_OWNER => 'owner.dashboard', USER_ROLE_AFFILIATE => 'affiliate.dashboard'][(int) $user->role] ?? null;
     }
 
-    public function emailVerify($token)
+    /** The old "check your email" page. Signing in no longer waits for the email, so it leads there. */
+    public function emailVerify()
     {
-        $user = $this->userEmailVerifyService->getUserByToken($token);
-
-        if (!is_null($user)) {
-            if ($user->status == USER_STATUS_ACTIVE) {
-                return redirect()->route('login');
-            }
-        } else {
-            return redirect()->route('login')->with('error', __(SOMETHING_WENT_WRONG));
-        }
-        // Mask the email a little so the token URL alone doesn't fully reveal it, while still
-        // telling the signer-up where to look.
-        $email = $user->email;
-        $maskedEmail = $email;
-        if (str_contains($email, '@')) {
-            [$name, $domain] = explode('@', $email, 2);
-            $maskedEmail = (mb_strlen($name) <= 2 ? mb_substr($name, 0, 1) : mb_substr($name, 0, 2)) . '***@' . $domain;
-        }
-
-        return view('auth.verify', compact('token', 'maskedEmail'));
+        return redirect()->route('login')->with('success', __('Your account is open. Sign in to continue.'));
     }
 
-    public function emailVerifyResend($token)
+    /** "Send the link again" for the signed-in person. Never shows them the link: that would prove nothing. */
+    public function resend()
     {
-        $user = $this->userEmailVerifyService->getUserByToken($token);
-
-        if (getOption('email_verification_status', 0) == 1) {
-            if ($user) {
-                $subject = __('Resent Account Verification') . ' ' . getOption('app_name');
-                $message = __('Please verify your account');
-                $emails = [$user->email];
-                $ownerUserId = $user->role == USER_ROLE_OWNER ? $user->id : $user->owner_user_id;
-
-                $mailService = new MailService;
-                $template = EmailTemplate::where('owner_user_id', $ownerUserId)->where('category', EMAIL_TEMPLATE_EMAIL_VERIFY)->where('status', ACTIVE)->first();
-                if ($template) {
-                    $customizedFieldsArray = [
-                        '{{user_name}}' => $user->name,
-                        '{{verify_link}}' => route('user.email.verified', $user->verify_token),
-                        '{{otp}}' => $user->otp,
-                        '{{app_name}}' => getOption('app_name'),
-                    ];
-                    $content = getEmailTemplate($template->body, $customizedFieldsArray);
-                    $mailService->sendCustomizeMail($emails, $template->subject, $content);
-                } else {
-                    $mailService->sendUserEmailVerificationMail($emails, $subject, $message, $user, $ownerUserId);
-                }
-
-                return redirect()->route('login')->with('success', __(SENT_SUCCESSFULLY));
-            }
-        } else {
-            return redirect()->route('login')->with('error', __(SOMETHING_WENT_WRONG));
+        $user = Auth::user();
+        if (! $this->userEmailVerifyService->needsConfirming($user)) {
+            return back()->with('success', __('Your email is already confirmed.'));
         }
+        if (EmailGuard::shouldSuppress($user->email)) {
+            return back()->with('error', __('We can\'t deliver to :email. Change it in your profile and we\'ll send the link to the new address.', ['email' => $user->email]));
+        }
+        if (! RateLimiter::attempt('confirm-email:' . $user->id, 3, fn () => true, 600)) {
+            return back()->with('error', __('We\'ve just sent it a few times. Check your spam folder, then try again in 10 minutes.'));
+        }
+
+        $this->userEmailVerifyService->send($user);
+
+        return back()->with('success', __('Sent to :email. If it isn\'t there in a few minutes, check your spam folder.', ['email' => $user->email]));
     }
 }

@@ -66,6 +66,7 @@ Route::group(['middleware' => ['auth']], function () {
 
         // One-time onboarding tours — mark a tour complete for the signed-in user (role-agnostic).
         Route::post('tour/complete', [\App\Http\Controllers\TourController::class, 'complete'])->name('tour.complete');
+        Route::post('confirm-email/resend', [UserEmailVerifyController::class, 'resend'])->name('confirm-email.resend');
         Route::post('delete-my-account', [ProfileController::class, 'deleteMyAccount'])->name('delete-my-account');
 
         // Graduation account switch — swaps the session between a person's linked tenant and
@@ -95,7 +96,6 @@ Route::group(['middleware' => ['auth']], function () {
 Route::group(['prefix' => 'user', 'as' => 'user.'], function () {
     Route::get('email/verified/{token}', [UserEmailVerifyController::class, 'emailVerified'])->name('email.verified');
     Route::get('email/verify/{token}', [UserEmailVerifyController::class, 'emailVerify'])->name('email.verify');
-    Route::post('email/verify/resend/{token}', [UserEmailVerifyController::class, 'emailVerifyResend'])->name('email.verify.resend');
 });
 
 Route::group(['prefix' => 'payment'], function () {

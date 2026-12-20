@@ -154,7 +154,7 @@ class SupportTicketService
         return $reply;
     }
 
-    /** An automatic message to someone who can't sign in yet: email only, no thread. $nudge: see emailRequester(). */
+    /** An automatic message to someone who has never been in their account: email only, no thread. $nudge: see emailRequester(). */
     public function emailSignedOut(User $user, array $nudge): void
     {
         $this->emailRequester(null, $user, $nudge['subject'], $nudge['text'], $nudge);
@@ -167,7 +167,7 @@ class SupportTicketService
      *
      * $nudge = ['subject' => ..., 'text' => ..., 'button' => ['url' => ..., 'label' => ...]] for automatic
      * messages: the email carries its own subject and text and its button opens the step itself; the
-     * thread becomes a secondary link. Without a thread (someone who can't sign in) the links that need an
+     * thread becomes a secondary link. Without a thread (someone who has never been in) the links that need an
      * account are left out.
      */
     private function emailRequester(?SupportTicket $ticket, ?User $requester, string $subject, string $body, array $nudge = []): void

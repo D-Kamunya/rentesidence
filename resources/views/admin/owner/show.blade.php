@@ -49,11 +49,11 @@
                         </div>
                         <h3 style="font-size:17px;font-weight:600;color:#111827;margin-bottom:2px;">{{ $name }}</h3>
                         <span style="display:inline-block;font-size:11px;font-weight:600;padding:2px 10px;border-radius:99px;margin-bottom:16px;{{ $isActive ? 'background:#E1F5EE;color:#0F6E56;' : 'background:#FAEEDA;color:#854F0B;' }}">
-                            {{ $isActive ? __('Active') : __('Pending email verification') }}
+                            {{ $isActive ? __('Active') : ((int) $user->status === USER_STATUS_UNVERIFIED ? __('Never signed in') : __('Closed')) }}
                         </span>
                         @php
                             $rows = [
-                                [__('Email'), $user->email],
+                                [__('Email'), $user->email . (app(\App\Services\UserEmailVerifyService::class)->needsConfirming($user) ? ' (' . __('not confirmed') . ')' : '')],
                                 [__('Phone'), $user->contact_number ?: '—'],
                                 [__('Joined'), optional($user->created_at)->format('M d, Y')],
                                 [__('Last activity'), $lastActivity ? $lastActivity->diffForHumans() : '—'],
