@@ -45,6 +45,16 @@ class WalletTransaction extends Model
 
     // ── Scopes ─────────────────────────────────────────────────
 
+    /**
+     * What the owner earned: sales, rent and token credits, less refunded sales (booked negative).
+     * Leaves out the credit that puts a rejected or failed withdrawal back in the wallet: that is the
+     * owner's own money returning, not income. Every income row carries a gross amount; a return has none.
+     */
+    public function scopeIncome($query)
+    {
+        return $query->whereIn('type', ['credit', 'refund'])->whereNotNull('gross_amount');
+    }
+
     public function scopeMarketplace($query)
     {
         return $query->where('transaction_source', 'marketplace');

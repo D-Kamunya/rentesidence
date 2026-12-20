@@ -31,7 +31,7 @@ class AdminTabsTest extends TestCase
         Model::unguard();
         View::getFinder()->prependLocation(dirname(__DIR__) . '/Affiliate/dashboard-views');
 
-        Schema::create('users', function ($t) { $t->id(); $t->string('first_name')->nullable(); $t->string('last_name')->nullable(); $t->string('email')->nullable(); $t->unsignedTinyInteger('role')->nullable(); $t->softDeletes(); $t->timestamps(); });
+        Schema::create('users', function ($t) { $t->id(); $t->string('first_name')->nullable(); $t->string('last_name')->nullable(); $t->string('email')->nullable(); $t->string('contact_number')->nullable(); $t->unsignedTinyInteger('role')->nullable(); $t->softDeletes(); $t->timestamps(); });
         Schema::create('settings', function ($t) { $t->id(); $t->string('option_key')->unique(); $t->text('option_value')->nullable(); $t->timestamps(); });
         (require database_path('migrations/2026_09_20_000001_create_support_tickets_tables.php'))->up();
     }
@@ -142,9 +142,10 @@ class AdminTabsTest extends TestCase
     {
         Schema::create('owner_wallets', function ($t) { $t->id(); $t->unsignedBigInteger('user_id')->nullable(); $t->decimal('balance', 14, 2)->default(0); $t->timestamps(); });
         Schema::create('withdrawal_requests', function ($t) { $t->id(); $t->unsignedBigInteger('owner_wallet_id'); $t->decimal('amount', 14, 2); $t->string('phone')->nullable(); $t->string('status')->default('pending'); $t->timestamp('processed_at')->nullable(); $t->string('mpesa_reference')->nullable(); $t->timestamps(); });
-        Schema::create('wallet_transactions', function ($t) { $t->id(); $t->unsignedBigInteger('owner_wallet_id'); foreach (['gross_amount', 'commission_amount', 'net_amount'] as $c) { $t->decimal($c, 14, 2)->default(0); } $t->string('type')->nullable(); $t->text('description')->nullable(); $t->timestamps(); });
+        Schema::create('wallet_transactions', function ($t) { $t->id(); $t->unsignedBigInteger('owner_wallet_id'); foreach (['gross_amount', 'commission_amount', 'net_amount'] as $c) { $t->decimal($c, 14, 2)->nullable(); } $t->string('transaction_source')->default('rent'); $t->decimal('commission_rate', 5, 2)->nullable(); $t->string('type')->nullable(); $t->text('description')->nullable(); $t->timestamps(); });
         Schema::create('affiliates', function ($t) { $t->id(); $t->unsignedBigInteger('user_id'); $t->unsignedBigInteger('recruited_by_affiliate_id')->nullable(); $t->string('referral_code')->nullable(); $t->tinyInteger('status')->default(1); $t->timestamps(); $t->softDeletes(); });
         Schema::create('affiliate_withdrawals', function ($t) { $t->id(); $t->unsignedBigInteger('affiliate_id'); $t->decimal('amount', 14, 2)->default(0); $t->string('phone')->nullable(); $t->integer('status')->default(0); $t->string('settlement_method')->nullable(); $t->string('mpesa_reference')->nullable(); $t->text('notes')->nullable(); $t->timestamp('processed_at')->nullable(); $t->timestamps(); });
+        Schema::create('affiliate_commission_payments', function ($t) { $t->id(); $t->unsignedBigInteger('affiliate_id'); $t->integer('period_month')->default(1); $t->integer('period_year')->default(2026); foreach (['total_commission_payout', 'new_commission_payout', 'recurring_commission_payout', 'rent_commission_payout', 'marketplace_commission_payout'] as $c) { $t->decimal($c, 14, 2)->default(0); } $t->timestamps(); });
 
         $owner = DB::table('users')->insertGetId(['first_name' => 'Olive', 'last_name' => 'Owner', 'role' => USER_ROLE_OWNER]);
         $aff   = DB::table('users')->insertGetId(['first_name' => 'Ada', 'last_name' => 'Affiliate', 'role' => USER_ROLE_AFFILIATE]);
@@ -171,6 +172,161 @@ class AdminTabsTest extends TestCase
         $html = app(AffiliateWithdrawalController::class)->adminIndex()->render();
         $this->assertStringContainsString('<a href="' . $affiliates . '" class="adm-tab is-active"', $html);
         $this->assertStringContainsString('<a href="' . $owners . '" class="adm-tab "', $html);
+    }
+
+    // ── Balances list + drawer ───────────────────────────────────────────────
+
+    /** Render a tab at ?… exactly as a browser asks for it. */
+    private function walletPage(string $tab, array $query = []): \Illuminate\Contracts\View\View
+    {
+        $this->app->instance('request', Request::create($tab === 'owners' ? route('admin.wallet.commissions') : route('admin.affiliate.withdrawals'), 'GET', $query));
+        \Illuminate\Pagination\Paginator::currentPageResolver(fn ($name = 'page') => (int) ($query[$name] ?? 1));
+        \Illuminate\Pagination\Paginator::queryStringResolver(fn () => $query);
+
+        return $tab === 'owners' ? app(OwnerWalletController::class)->adminDashboard() : app(AffiliateWithdrawalController::class)->adminIndex();
+    }
+
+    private function names(\Illuminate\Contracts\View\View $view): array
+    {
+        return collect($view->getData()['accounts']->items())->map(fn ($a) => $a->user?->first_name)->all();
+    }
+
+    private function owner(string $first, string $last, float $balance, string $phone = '', int $role = USER_ROLE_OWNER): int
+    {
+        $uid = DB::table('users')->insertGetId(['first_name' => $first, 'last_name' => $last, 'email' => strtolower($first) . '@mail.test', 'contact_number' => $phone, 'role' => $role]);
+
+        return DB::table('owner_wallets')->insertGetId(['user_id' => $uid, 'balance' => $balance]);
+    }
+
+    private function affiliate(string $first, float $earned, float $withdrawn = 0, ?string $code = null): int
+    {
+        $uid = DB::table('users')->insertGetId(['first_name' => $first, 'last_name' => 'Partner', 'email' => strtolower($first) . '@mail.test', 'role' => USER_ROLE_AFFILIATE]);
+        $id  = DB::table('affiliates')->insertGetId(['user_id' => $uid, 'referral_code' => $code]);
+        if ($earned)    { DB::table('affiliate_commission_payments')->insert(['affiliate_id' => $id, 'total_commission_payout' => $earned]); }
+        if ($withdrawn) { DB::table('affiliate_withdrawals')->insert(['affiliate_id' => $id, 'amount' => $withdrawn, 'status' => AFFILIATE_WITHDRAWAL_APPROVED, 'created_at' => now()]); }
+
+        return $id;
+    }
+
+    public function test_owner_balances_are_paged_biggest_first_and_collapsed_until_asked_for(): void
+    {
+        $this->seedWithdrawals(); // Olive, 500
+        foreach (range(1, 20) as $i) { $this->owner("Own{$i}", 'Er', $i); }
+
+        $view = $this->walletPage('owners');
+        $this->assertSame(21, $view->getData()['accounts']->total());
+        $this->assertCount(15, $view->getData()['accounts']->items());
+        $this->assertSame('Olive', $this->names($view)[0]);
+        $this->assertStringContainsString('id="accountsBody"  hidden', $view->render());
+
+        $page2 = $this->walletPage('owners', ['accounts' => 2]);
+        $this->assertCount(6, $page2->getData()['accounts']->items());
+        $this->assertStringNotContainsString('id="accountsBody"  hidden', $page2->render(), 'paging keeps the list open');
+        $this->assertSame(1, $page2->getData()['allTransactions']->currentPage(), 'transactions page separately');
+        $this->assertEquals(710, $page2->getData()['totalOwnerBalance'], 'totals ignore the page');
+    }
+
+    public function test_owner_search_matches_full_name_email_and_phone_in_any_saved_form(): void
+    {
+        $this->seedWithdrawals();
+        $this->owner('Ada', 'Mwangi', 10, '+254712000111');
+        $this->owner('Ada', 'Otieno', 20, '0733000222');
+
+        $this->assertSame(['Ada'], $this->names($this->walletPage('owners', ['q' => 'ada mwangi'])));
+        $this->assertSame(['Ada'], $this->names($this->walletPage('owners', ['q' => ' mwangi ADA '])));
+        $this->assertSame(['Ada'], $this->names($this->walletPage('owners', ['q' => '0712000111'])));
+        $this->assertSame(['Ada'], $this->names($this->walletPage('owners', ['q' => '+254733000222'])));
+        $this->assertSame(['Olive'], $this->names($this->walletPage('owners', ['q' => 'Olive'])));
+
+        $none = $this->walletPage('owners', ['q' => 'zzz']);
+        $this->assertSame([], $this->names($none));
+        $this->assertStringContainsString('Nobody matches', $none->render());
+        $this->assertEquals(530, $none->getData()['totalOwnerBalance'], 'searching never changes the totals');
+        $this->assertCount(3, $this->names($this->walletPage('owners', ['q' => ['x']])), 'tampered search is ignored');
+    }
+
+    public function test_empty_non_owner_wallets_stay_hidden_but_money_never_does(): void
+    {
+        $this->seedWithdrawals();
+        $this->owner('Emptyadmin', 'X', 0, '', USER_ROLE_ADMIN);
+        $this->owner('Richadmin', 'X', 5, '', USER_ROLE_ADMIN);
+        $history = $this->owner('Histadmin', 'X', 0, '', USER_ROLE_ADMIN);
+        DB::table('wallet_transactions')->insert(['owner_wallet_id' => $history, 'net_amount' => 1, 'type' => 'credit']);
+
+        $this->assertSame(['Olive', 'Richadmin', 'Histadmin'], $this->names($this->walletPage('owners')));
+        $this->assertSame([], $this->names($this->walletPage('owners', ['q' => 'emptyadmin'])), 'search cannot widen the list');
+    }
+
+    public function test_affiliate_balances_include_those_who_never_withdrew_and_match_the_commission_service(): void
+    {
+        $this->seedWithdrawals();                       // Ada: nothing earned, 2 × 50 pending
+        $never = $this->affiliate('Never', 300);        // earned, never withdrew: invisible before
+        $some  = $this->affiliate('Some', 900, 100, 'CODE77');
+        $this->affiliate('Zero', 0);                    // no money at all
+
+        $view = $this->walletPage('affiliates');
+        $this->assertSame(['Some', 'Never', 'Ada'], $this->names($view));
+        $svc = app(\App\Services\AffiliateCommissionService::class);
+        foreach ($view->getData()['accounts'] as $a) {
+            $this->assertSame($svc->getAvailableBalance($a->id), (float) $a->balance, "affiliate {$a->id}");
+        }
+        $this->assertSame(['earned' => 1200.0, 'balance' => 1000.0, 'withdrawn' => 100.0], $view->getData()['totals']);
+        $this->assertSame(['Some'], $this->names($this->walletPage('affiliates', ['q' => 'code77'])));
+        $this->assertSame(['Never'], $this->names($this->walletPage('affiliates', ['q' => 'never partner'])));
+    }
+
+    public function test_both_drawers_answer_in_the_same_shape(): void
+    {
+        $this->seedWithdrawals();
+        DB::table('wallet_transactions')->insert(['owner_wallet_id' => 1, 'gross_amount' => 612, 'net_amount' => 600, 'commission_amount' => 12, 'type' => 'credit', 'description' => 'Rent', 'created_at' => now()]);
+        $affiliate = $this->affiliate('Some', 900, 100, 'CODE77');
+
+        $owner = app(OwnerWalletController::class)->adminOwnerSummary(\App\Models\OwnerWallet::find(1))->getData(true)['data'];
+        $aff   = app(AffiliateWithdrawalController::class)->affiliateEarnings($affiliate)->getData(true)['data'];
+
+        $this->assertSame(array_keys($owner), array_keys($aff));
+        $this->assertSame(['KSh 500.00', 'KSh 600.00', 'KSh 0.00', 'KSh 12.00'], array_column($owner['stats'], 'value'));
+        $this->assertStringContainsString('1 withdrawal(s)', $owner['pending']);
+        $this->assertSame(route('admin.wallet.owner', 1), $owner['link']['url']);
+        $this->assertSame(['KSh 800.00', 'KSh 900.00', 'KSh 100.00'], array_slice(array_column($aff['stats'], 'value'), 0, 3));
+        $this->assertNull($aff['pending']);
+        $this->assertSame('Approved', $aff['sections'][1]['rows'][0][2]['text'], 'a word, not the raw status code');
+        foreach ([$owner, $aff] as $data) {
+            foreach ($data['sections'] as $section) {
+                foreach ($section['rows'] as $row) { $this->assertCount(count($section['head']), $row); }
+            }
+        }
+    }
+
+    public function test_an_owner_name_cannot_break_or_inject_into_the_payout_buttons(): void
+    {
+        $this->seedWithdrawals();
+        DB::table('users')->where('first_name', 'Olive')->update(['first_name' => "O'Brien');alert(1);//", 'last_name' => '<b>x</b>']);
+        $html = $this->walletPage('owners')->render();
+
+        preg_match('/onclick="(triggerMarkPaid[^"]*)"/', $html, $m);
+        $js = html_entity_decode($m[1], ENT_QUOTES);             // what the browser actually runs
+        $this->assertStringNotContainsString("');alert(1)", $js);
+        $this->assertStringContainsString('\\u0027', $js);
+        $this->assertStringNotContainsString('<b>x</b>', $html);
+    }
+
+    public function test_the_owner_payout_popup_never_destroys_its_own_button_label(): void
+    {
+        // Resetting the button with innerHTML deleted #apvConfirmLabel before it was looked up, so
+        // "Mark paid" threw on null and the pop-up never opened (owner tab, found 2026-12-20).
+        $script = \Illuminate\Support\Str::after(file_get_contents(resource_path('views/admin/wallet/commissions.blade.php')), "@push('script')");
+
+        $this->assertStringNotContainsString('confirmBtn.innerHTML', $script);
+        $this->assertLessThan(strpos($script, "\n    closeApprove();"), strpos($script, "getElementById('apvConfirmLabel')"), 'label is looked up before the first reset');
+    }
+
+    public function test_the_owner_summary_is_admin_only(): void
+    {
+        $route = app('router')->getRoutes()->getByName('admin.wallet.owner.summary');
+        $this->assertContains('admin', $route->gatherMiddleware());
+        $this->assertContains('auth', $route->gatherMiddleware());
+        $this->assertSame(['GET', 'HEAD'], $route->methods());
     }
 
     public function test_sidebar_has_one_withdrawals_entry_with_the_combined_badge(): void

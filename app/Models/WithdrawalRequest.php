@@ -9,11 +9,13 @@ use Illuminate\Database\Eloquent\Model;
  
 class WithdrawalRequest extends Model
 {
+    use Concerns\ClaimsStatus;
+
     protected $fillable = [
         'owner_wallet_id',
         'amount',
         'phone',
-        'status',        // pending | approved | rejected
+        'status',        // pending | processing | approved | rejected | failed
         'processed_at',
         'mpesa_reference', // populated after B2C success
     ];

@@ -297,6 +297,15 @@ class CommissionService
             return ['ok' => false, 'message' => __('Nothing to refund on this order.')];
         }
 
+        // Claim it BEFORE sending: a second click (or a decline at the same moment) must not refund twice.
+        $claimed = ProductOrder::whereKey($order->id)
+            ->whereIn('refund_status', [REFUND_STATUS_REQUESTED, REFUND_STATUS_FAILED])
+            ->update(['refund_status' => REFUND_STATUS_PROCESSING]) === 1;
+        $order->refresh();
+        if (! $claimed) {
+            return ['ok' => false, 'message' => __('This refund is not awaiting approval.')];
+        }
+
         // B2C can throw outright (missing/invalid initiator cert, bad config, network) — not just
         // return success=false. Guard it so a failure marks the refund FAILED (retryable) and shows
         // a clean message, instead of a 500. (B2C go-live needs the cert + creds on disk.)
@@ -335,8 +344,12 @@ class CommissionService
             return;
         }
 
-        if (! $success) {
-            $order->forceFill(['refund_status' => REFUND_STATUS_FAILED])->save();
+        // A result and a timeout callback can land together: only the one that flips the status acts.
+        $claimed = ProductOrder::whereKey($order->id)
+            ->where('refund_status', REFUND_STATUS_PROCESSING)
+            ->update(['refund_status' => $success ? REFUND_STATUS_REFUNDED : REFUND_STATUS_FAILED]) === 1;
+        $order->refresh();
+        if (! $claimed || ! $success) {
             return;
         }
 

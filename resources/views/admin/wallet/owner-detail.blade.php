@@ -23,7 +23,7 @@
                                             {{ __('Dashboard') }}
                                         </a>
                                     </li>
-                                    <li><a href="{{ route('admin.wallet.commissions') }}">{{ __('Commissions') }}</a></li>
+                                    <li><a href="{{ route('admin.wallet.commissions') }}">{{ __('Wallets & Withdrawals') }}</a></li>
                                     <li aria-current="page">{{ $wallet->user->name ?? __('Owner') }}</li>
                                 </ol>
                             </nav>
@@ -77,6 +77,9 @@
                                 <span class="ow-stat__label">{{ __('Total Withdrawn') }}</span>
                             </div>
                             <p class="ow-stat__value">KSh {{ number_format($totalWithdrawn, 2) }}</p>
+                            @if (($withdrawalsInFlight ?? 0) > 0)
+                                <span style="font-size:11px;color:var(--amber,#854F0B)">{{ __('plus') }} KSh {{ number_format($withdrawalsInFlight, 2) }} {{ __('in progress') }}</span>
+                            @endif
                             <div class="ow-stat__bar ow-stat__bar--purple"></div>
                         </div>
                     </div>
@@ -195,7 +198,7 @@
                     <div style="margin-top:20px">
                         <a href="{{ route('admin.wallet.commissions') }}" class="ow-back-link">
                             <svg width="13" height="13" viewBox="0 0 24 24" fill="none"><path d="M19 12H5M12 5l-7 7 7 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                            {{ __('Back to Commissions Dashboard') }}
+                            {{ __('Back to Wallets & Withdrawals') }}
                         </a>
                     </div>
 

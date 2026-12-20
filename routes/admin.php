@@ -137,6 +137,7 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['auth', 'a
     // Wallet actions
     Route::get('/wallet/commissions',          [OwnerWalletController::class, 'adminDashboard'])->name('wallet.commissions');
     Route::get('/wallet/owner/{wallet}',       [OwnerWalletController::class, 'adminOwnerWallet'])->name('wallet.owner');
+    Route::get('/wallet/owner/{wallet}/summary', [OwnerWalletController::class, 'adminOwnerSummary'])->name('wallet.owner.summary');
     Route::post('/wallet/withdrawal/{withdrawal}/approve', [OwnerWalletController::class, 'approveWithdrawal'])->name('wallet.withdrawal.approve');
     Route::post('/wallet/withdrawal/{withdrawal}/mark-paid',[OwnerWalletController::class, 'markPaidWithdrawal'])->name('wallet.withdrawal.mark-paid');
     Route::post('/wallet/withdrawal/{withdrawal}/reject',  [OwnerWalletController::class, 'rejectWithdrawal'])->name('wallet.withdrawal.reject');

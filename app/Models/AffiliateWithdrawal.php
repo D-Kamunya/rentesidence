@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class AffiliateWithdrawal extends Model
 {
-    use HasFactory;
+    use HasFactory, Concerns\ClaimsStatus;
     protected $fillable = [
         'affiliate_id', 'amount', 'status', 'phone',
         'mpesa_reference', 'transaction_id', 'processed_at',
