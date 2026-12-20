@@ -340,7 +340,7 @@ class PayoutExactlyOnceTest extends TestCase
         $this->assertTrue($svc->approveAndSendRefund($a)['ok']);
 
         $this->assertSame(1, $this->b2c->sent);
-        (new MarketplaceRefundController)->decline($id); // too late: it is already on its way
+        (new MarketplaceRefundController)->decline($id, $svc); // too late: it is already on its way
         $this->assertSame(REFUND_STATUS_PROCESSING, ProductOrder::find($id)->refund_status);
 
         [$a, $b] = [ProductOrder::find($id), ProductOrder::find($id)];

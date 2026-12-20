@@ -85,11 +85,21 @@ class ProductOrderController extends Controller
             return $this->error([], __('Order is already completed.'));
         }
     
-        $order->order_status = ORDER_STATUS_COMPLETED;
-        $order->payment_status = ORDER_PAYMENT_STATUS_PAID;
-        $order->fulfilment_status = FULFILMENT_DELIVERED; // completing = delivered; keeps it out of the caretaker dispatch queue
-        $order->delivered_at      = $order->delivered_at ?: now(); // starts the return window
-        $order->save();
+        // Only a PAID, still-open order can be delivered, checked and written in one step. Delivery never
+        // sets "paid": that is only ever written by a confirmed payment (ProductOrderSettler), because
+        // refunds and the owner's payout both rely on it.
+        $delivered = ProductOrder::whereKey($order->id)
+            ->where('payment_status', PRODUCT_ORDER_STATUS_PAID)
+            ->where('order_status', ORDER_STATUS_PENDING)
+            ->update([
+                'order_status'      => ORDER_STATUS_COMPLETED,
+                'fulfilment_status' => FULFILMENT_DELIVERED, // keeps it out of the caretaker dispatch queue
+                'delivered_at'      => $order->delivered_at ?: now(), // starts the return window
+            ]) === 1;
+        $order->refresh();
+        if (! $delivered) {
+            return $this->error([], __('Only a paid order can be marked delivered. The tenant has to pay for it in the app first.'));
+        }
 
         // Escrow: completing (delivered) STARTS the return window — it does NOT release the money.
         // Payout happens when the buyer confirms receipt or the window closes (held funds cover an

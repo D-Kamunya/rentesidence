@@ -46,6 +46,9 @@ class DispatchService
         if ((int) $order->fulfilment_status >= FULFILMENT_DELIVERED) {
             return ['ok' => false, 'message' => __('This order is already delivered.')];
         }
+        if ((int) $order->payment_status !== PRODUCT_ORDER_STATUS_PAID) {
+            return ['ok' => false, 'message' => __('Only a paid order can be marked delivered. If a refund was requested, wait for it to be decided.')];
+        }
 
         $order->fulfilment_status = FULFILMENT_DELIVERED;
         $order->delivered_at      = now();

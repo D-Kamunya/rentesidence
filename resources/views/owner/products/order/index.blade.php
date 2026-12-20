@@ -281,7 +281,7 @@
                                                                 $first = is_array($imgs) && count($imgs) ? $imgs[0] : null;
                                                                 echo $first ? asset('storage/' . ltrim($first, '/')) : '';
                                                             @endphp"
-                                                            data-complete-url="{{ !$isOrderCompleted && !$isCancelledByTenant && !$isOrderCancelled ? route('owner.productOrder.markComplete', $order->id) : '' }}"
+                                                            data-complete-url="{{ $isPaid && !$isOrderCompleted && !$isOrderCancelled ? route('owner.productOrder.markComplete', $order->id) : '' }}"
                                                             data-cancel-url="{{ !$isOrderCompleted && !$isOrderCancelled && !$isPayCancelled && !$isRefundPending ? route('owner.productOrder.cancel', $order->id) : '' }}"
                                                             data-confirm-cancel-url=""
                                                             data-refund-url="">{{-- old owner refund/cancel gate removed — refunds are admin-gated now --}}
@@ -294,8 +294,8 @@
                                             
                                                     {{-- Complete — greyed/disabled if cancelled by tenant --}}
                                                     @if (!$isOrderCompleted && !$isOrderCancelled)
-                                                        @if ($isCancelledByTenant)
-                                                            <button type="button" class="inv-btn inv-btn--complete inv-btn--disabled" disabled title="{{ __('Cannot deliver a cancelled order') }}">
+                                                        @if (! $isPaid)
+                                                            <button type="button" class="inv-btn inv-btn--complete inv-btn--disabled" disabled title="{{ $isCancelledByTenant ? __('Cannot deliver a cancelled order') : __('Available once the tenant has paid') }}">
                                                                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
                                                                     <path d="M20 6L9 17l-5-5" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
                                                                 </svg>

@@ -413,7 +413,7 @@ class OwnerKnowledgeBaseSeeder extends Seeder
             $this->a('ow-shop', 'ow-product-orders',
                 'Manage product orders',
                 'Track and progress the orders tenants place.',
-                '<h3>Orders</h3><p><strong>My Shop → Product Orders</strong> lists every order and its status. From here you confirm an order, mark it complete, or handle a cancellation.</p><p>Payment status and fulfilment status are separate: an order can be <em>paid</em> while still being <em>dispatched</em> and <em>delivered</em> — so you always know both where the money is and where the goods are.</p>'),
+                '<h3>Orders</h3><p><strong>My Shop → Product Orders</strong> lists every order and its status. From here you mark a <strong>paid</strong> order delivered, or handle a cancellation. An unpaid order cannot be marked delivered: the tenant pays for it in the app first, and that payment is what gets released to you.</p><p>Payment status and fulfilment status are separate: an order can be <em>paid</em> while still being <em>dispatched</em> and <em>delivered</em> — so you always know both where the money is and where the goods are.</p>'),
             $this->a('ow-shop', 'ow-dispatch',
                 'Dispatch & deliver an order',
                 'Move a paid order from dispatched to delivered — yourself or via a caretaker.',
