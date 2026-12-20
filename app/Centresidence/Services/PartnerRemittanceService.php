@@ -39,76 +39,98 @@ class PartnerRemittanceService
             return null;
         }
 
-        return DB::transaction(function () use ($partnerId, $method, $transactions) {
-            $total = $transactions->reduce(
-                fn (Money $c, $t) => $c->plus(Money::fromDecimal($t->amount)),
-                Money::zero()
-            );
-            $grossDec = $total->toDecimal();
+        $takenElsewhere = new \RuntimeException('Repayments already claimed by another remittance run.');
 
-            // ── Centresidence earnings, NETTED from this remittance (never invoiced) ──
-            $partner = FinancePartner::find($partnerId);
-            $fees    = app(PartnerFeeService::class);
-
-            // Servicing — recurring % of the whole collected batch.
-            $servicing = $partner ? round($grossDec * $fees->servicingRate($partner) / 100, 2) : 0.0;
-
-            // Origination — one-time per facility, only from DISBURSED facilities, and
-            // capped per remittance so it amortises over cycles and never starves the payout.
-            $originationCollected = 0.0;
-            $budget = $partner ? round($grossDec * $fees->originationCollectionCap() / 100, 2) : 0.0;
-            if ($budget > 0) {
-                $facilities = FinanceFacility::whereIn('id', $transactions->pluck('finance_facility_id')->filter()->unique())
-                    ->where('disbursement_status', FinanceFacility::DISBURSE_DONE)
-                    ->orderBy('id')
-                    ->get();
-                foreach ($facilities as $facility) {
-                    if ($budget <= 0) { break; }
-                    $outstanding = $facility->originationOutstanding();
-                    if ($outstanding <= 0) { continue; }
-                    $take = round(min($outstanding, $budget), 2);
-                    if ($take <= 0) { continue; }
-                    $facility->increment('origination_fee_collected', $take);
-                    $originationCollected = round($originationCollected + $take, 2);
-                    $budget = round($budget - $take, 2);
-                }
+        try {
+            return DB::transaction(fn () => $this->buildBatch($partnerId, $method, $transactions, $takenElsewhere));
+        } catch (\RuntimeException $e) {
+            if ($e !== $takenElsewhere) {
+                throw $e;
             }
 
-            // Net actually remitted to the partner (PartnerPayoutService pays total_amount).
-            $net = max(0.0, round($grossDec - $servicing - $originationCollected, 2));
+            return null; // rolled back whole: whatever is still pending waits for the next run
+        }
+    }
 
-            $batch = PartnerRemittanceBatch::create([
-                'finance_partner_id' => $partnerId,
-                'remittance_date' => Carbon::now()->toDateString(),
-                'total_amount' => $net,
-                'gross_amount' => $grossDec,
-                'servicing_fee' => $servicing,
-                'origination_fee' => $originationCollected,
-                'net_amount' => $net,
-                'facility_count' => $transactions->pluck('finance_facility_id')->unique()->count(),
-                'transaction_count' => $transactions->count(),
-                'settlement_method' => $method,
-                'status' => PartnerRemittanceBatch::STATUS_PREPARED,
+    /** Runs inside prepareBatchForPartner's transaction. */
+    private function buildBatch(int $partnerId, string $method, $transactions, \RuntimeException $takenElsewhere): PartnerRemittanceBatch
+    {
+        // Claim the repayments first. Two runs at once (a double click, or the admin button during
+        // the daily run) both read the same pending rows; only the one that flips all of them may
+        // build a batch, otherwise the partner is paid the same money twice.
+        $claimed = SettlementTransaction::whereIn('id', $transactions->pluck('id'))
+            ->where('reconciliation_status', SettlementTransaction::RECON_PENDING)
+            ->update(['reconciliation_status' => SettlementTransaction::RECON_RECONCILED]);
+        if ($claimed !== $transactions->count()) {
+            throw $takenElsewhere;
+        }
+
+        $total = $transactions->reduce(
+            fn (Money $c, $t) => $c->plus(Money::fromDecimal($t->amount)),
+            Money::zero()
+        );
+        $grossDec = $total->toDecimal();
+
+        // ── Centresidence earnings, NETTED from this remittance (never invoiced) ──
+        $partner = FinancePartner::find($partnerId);
+        $fees    = app(PartnerFeeService::class);
+
+        // Servicing — recurring % of the whole collected batch.
+        $servicing = $partner ? round($grossDec * $fees->servicingRate($partner) / 100, 2) : 0.0;
+
+        // Origination — one-time per facility, only from DISBURSED facilities, and
+        // capped per remittance so it amortises over cycles and never starves the payout.
+        $originationCollected = 0.0;
+        $budget = $partner ? round($grossDec * $fees->originationCollectionCap() / 100, 2) : 0.0;
+        if ($budget > 0) {
+            $facilities = FinanceFacility::whereIn('id', $transactions->pluck('finance_facility_id')->filter()->unique())
+                ->where('disbursement_status', FinanceFacility::DISBURSE_DONE)
+                ->orderBy('id')
+                ->get();
+            foreach ($facilities as $facility) {
+                if ($budget <= 0) { break; }
+                $outstanding = $facility->originationOutstanding();
+                if ($outstanding <= 0) { continue; }
+                $take = round(min($outstanding, $budget), 2);
+                if ($take <= 0) { continue; }
+                $facility->increment('origination_fee_collected', $take);
+                $originationCollected = round($originationCollected + $take, 2);
+                $budget = round($budget - $take, 2);
+            }
+        }
+
+        // Net actually remitted to the partner (PartnerPayoutService pays total_amount).
+        $net = max(0.0, round($grossDec - $servicing - $originationCollected, 2));
+
+        $batch = PartnerRemittanceBatch::create([
+            'finance_partner_id' => $partnerId,
+            'remittance_date' => Carbon::now()->toDateString(),
+            'total_amount' => $net,
+            'gross_amount' => $grossDec,
+            'servicing_fee' => $servicing,
+            'origination_fee' => $originationCollected,
+            'net_amount' => $net,
+            'facility_count' => $transactions->pluck('finance_facility_id')->unique()->count(),
+            'transaction_count' => $transactions->count(),
+            'settlement_method' => $method,
+            'status' => PartnerRemittanceBatch::STATUS_PREPARED,
+        ]);
+
+        $batch->forceFill([
+            'batch_number' => 'REM-' . now()->year . '-' . str_pad((string) $batch->id, 5, '0', STR_PAD_LEFT),
+        ])->save();
+
+        foreach ($transactions as $txn) {
+            PartnerRemittanceBatchItem::create([
+                'partner_remittance_batch_id' => $batch->id,
+                'settlement_transaction_id' => $txn->id,
+                'facility_id' => $txn->finance_facility_id,
+                'amount' => $txn->amount,
+                'created_at' => Carbon::now(),
             ]);
+        }
 
-            $batch->forceFill([
-                'batch_number' => 'REM-' . now()->year . '-' . str_pad((string) $batch->id, 5, '0', STR_PAD_LEFT),
-            ])->save();
-
-            foreach ($transactions as $txn) {
-                PartnerRemittanceBatchItem::create([
-                    'partner_remittance_batch_id' => $batch->id,
-                    'settlement_transaction_id' => $txn->id,
-                    'facility_id' => $txn->finance_facility_id,
-                    'amount' => $txn->amount,
-                    'created_at' => Carbon::now(),
-                ]);
-
-                $txn->update(['reconciliation_status' => SettlementTransaction::RECON_RECONCILED]);
-            }
-
-            return $batch;
-        });
+        return $batch;
     }
 
     /**
@@ -147,13 +169,19 @@ class PartnerRemittanceService
             return $batch;
         }
 
+        // Claim it as SENT before sending, so two runs can't pay the same batch twice.
+        $claimed = PartnerRemittanceBatch::whereKey($batch->id)
+            ->whereIn('status', [PartnerRemittanceBatch::STATUS_PREPARED, PartnerRemittanceBatch::STATUS_FAILED])
+            ->update(['status' => PartnerRemittanceBatch::STATUS_SENT]) === 1;
+        $batch->refresh();
+        if (! $claimed) {
+            return $batch;
+        }
+
         $result = $this->payouts->pay($batch);
 
         if ($result['success']) {
-            $batch->update([
-                'status' => PartnerRemittanceBatch::STATUS_SENT,
-                'reference' => $result['reference'],
-            ]);
+            $batch->update(['reference' => $result['reference']]);
         } else {
             $batch->update([
                 'status' => PartnerRemittanceBatch::STATUS_FAILED,

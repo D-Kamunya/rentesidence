@@ -216,7 +216,12 @@ class FinanceFacilityService
         $quote = $this->interest->earlySettlementQuote($facility);
 
         return DB::transaction(function () use ($facility, $quote, $source) {
-            if ($facility->status === FinanceFacility::STATUS_COMPLETED) {
+            // The status flip is the check: the M-Pesa callback and the partner's "confirm" can land
+            // together, and only one of them may book the payoff the partner is then remitted.
+            $claimed = FinanceFacility::whereKey($facility->id)
+                ->where('status', '!=', FinanceFacility::STATUS_COMPLETED)
+                ->update(['status' => FinanceFacility::STATUS_COMPLETED]) === 1;
+            if (! $claimed) {
                 return $this->quoteArray($quote); // idempotent
             }
 
