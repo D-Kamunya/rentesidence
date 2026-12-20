@@ -43,14 +43,19 @@ class MarketplaceRefundController extends Controller
      * the window auto-releases). Only a requested refund can be declined; once a payout is in
      * flight (processing) it can't be. The buyer is told.
      */
-    public function decline($id)
+    public function decline($id, CommissionService $commissions)
     {
         $order = ProductOrder::findOrFail($id);
 
         // Check and clear in one step, so it can't be declined while another admin is sending it.
         $declined = ProductOrder::whereKey($order->id)
             ->where('refund_status', REFUND_STATUS_REQUESTED)
-            ->update(['refund_status' => null]) === 1;
+            ->update([
+                'refund_status'  => null,
+                // Asking for the refund moved it off "paid". Put it back, or the owner's held money would
+                // never auto-release; an order nobody paid for goes back to awaiting payment.
+                'payment_status' => $commissions->moneyReceived($order) ? PRODUCT_ORDER_STATUS_PAID : PRODUCT_ORDER_STATUS_PENDING,
+            ]) === 1;
         if (! $declined) {
             return back()->with('error', __('Only a refund still awaiting review can be declined.'));
         }
