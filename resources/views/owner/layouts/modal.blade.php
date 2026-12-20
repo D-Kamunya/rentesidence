@@ -9,6 +9,12 @@
             letter-spacing: -0.02em;
             color: #111827;
         }
+        #choosePlanModal .cpm-loading {
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            gap: 10px; min-height: 220px; width: 100%; color: #6b7280; font-size: 14px; text-align: center;
+        }
+        #choosePlanModal .cpm-spin { color: #185FA5; animation: cpmSpin .8s linear infinite; }
+        @keyframes cpmSpin { to { transform: rotate(360deg); } }
     </style>
     <div class="modal fade big-modal" id="choosePlanModal" tabindex="-1" aria-hidden="true">
         <input type="hidden" id="chooseAPanRoute" value="{{ route('owner.subscription.get_plan') }}">
