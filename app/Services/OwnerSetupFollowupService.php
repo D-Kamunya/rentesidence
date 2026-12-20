@@ -28,6 +28,7 @@ use Illuminate\Support\Facades\Log;
  * they can reply), falling back to a fresh thread. State on owners: setup_followup_count (per current
  * step), setup_followup_step (last step nudged), setup_followup_at (last sent — spacing). $force sends
  * now regardless of grace/spacing/cap (for a deliberate sweep of the current stuck cohort).
+ * Never sends while one of their threads is waiting on our reply, $force included.
  */
 class OwnerSetupFollowupService
 {
@@ -46,6 +47,12 @@ class OwnerSetupFollowupService
         }
 
         try {
+            // They wrote to us and haven't had an answer: a person replies first, the nudge waits for a
+            // later run (nothing is counted). Applies to $force too, since it would bury the question.
+            if (app(SupportTicketService::class)->isAwaitingAdminReply((int) $user->id)) {
+                return false;
+            }
+
             $checklist = app(OwnerSetupService::class)->checklist((int) $user->id);
             if (($checklist['total'] ?? 0) === 0) {
                 return false; // bare install → nothing to nudge

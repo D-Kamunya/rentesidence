@@ -185,10 +185,12 @@
                         <span>{{ __('Lead Marketplace') }}</span>
                     </a>
                 </li>
-                <li>
-                    <a class="{{ @$navCommissionsAddMMShowClass }}" href="{{ route('admin.wallet.commissions') }}">
+                {{-- One entry for both payout queues; the page itself has Owners | Affiliates tabs. --}}
+                @php $onWithdrawals = request()->routeIs('admin.wallet.*', 'admin.affiliate.withdrawals'); @endphp
+                <li class="{{ $onWithdrawals ? 'mm-active' : '' }}">
+                    <a class="{{ $onWithdrawals ? 'active' : '' }}" href="{{ route('admin.wallet.commissions') }}">
                         <i class="ri-wallet-3-line"></i>
-                        <span>{{ __('Wallet') }}@include('partials.nav-count', ['n' => $navBadges['owner_withdrawals'] ?? 0])</span>
+                        <span>{{ __('Wallets & Withdrawals') }}@include('partials.nav-count', ['n' => ($navBadges['owner_withdrawals'] ?? 0) + ($navBadges['affiliate_withdrawals'] ?? 0)])</span>
                     </a>
                 </li>
                 <li>
@@ -237,12 +239,6 @@
                             <a class="{{ @$navAffiliatesAddMMShowClass }}" href="{{ route('admin.affiliates.teams.index') }}">
                                 <i class="ri-team-line" aria-hidden="true"></i>
                                 <span>{{ __('Teams') }}</span>
-                            </a>
-                        </li>
-                        <li>
-                            <a class="{{ @$navAffiliatesWithdrawAddMMShowClass }}" href="{{ route('admin.affiliate.withdrawals') }}">
-                            <i class="fa fa-users" aria-hidden="true"></i>
-                                <span>{{ __('Accounts & Withdrawals') }}@include('partials.nav-count', ['n' => $navBadges['affiliate_withdrawals'] ?? 0])</span>
                             </a>
                         </li>
                         @if (config('referrals.enabled'))

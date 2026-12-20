@@ -27,6 +27,8 @@
                         </div>
                     </div>
 
+                    @include('admin.partials.withdrawal-tabs', ['active' => 'owners'])
+
                     {{-- ── KPI Strip ── --}}
                     <div class="cm-kpi-grid">
 
