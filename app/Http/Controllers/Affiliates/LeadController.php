@@ -87,7 +87,10 @@ class LeadController extends Controller
         $urgentSuggestions = $suggestionCounts->sum('urgent_count');
         $leadsWithSuggestions = $suggestionCounts->count();
 
+        $leadsLeft = app(\App\Services\AcademyAccess::class)->leadsLeft(auth()->user()->affiliate); // null = no limit
+
         return view('affiliate.leads.index', compact(
+            'leadsLeft',
             'leads',
             'leadSummary',
             'suggestionCounts',
@@ -97,8 +100,24 @@ class LeadController extends Controller
         ));
     }
 
+    /** Uncertified affiliates may add a few leads; after that, certification comes first. */
+    private function leadLimitReached(): ?\Illuminate\Http\RedirectResponse
+    {
+        $access = app(\App\Services\AcademyAccess::class);
+        if ($access->leadsLeft(auth()->user()?->affiliate) !== 0) {
+            return null;
+        }
+
+        return redirect()->route('affiliate.leads')->with('error',
+            __('You can add up to :n leads before you\'re certified. Finish the academy to add more.', ['n' => $access->leadLimit()]));
+    }
+
     public function create()
     {
+        if ($blocked = $this->leadLimitReached()) {
+            return $blocked;
+        }
+
         return view('affiliate.leads.create');
     }
 
@@ -134,6 +153,10 @@ class LeadController extends Controller
 
     public function store(Request $request, LeadService $leads)
     {
+        if ($blocked = $this->leadLimitReached()) {
+            return $blocked;
+        }
+
         $request->validate([
             'company_name'          => 'required|string|max:255',
             'country'               => 'required|string|max:100',
