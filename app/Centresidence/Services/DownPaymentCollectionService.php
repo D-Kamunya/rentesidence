@@ -60,8 +60,12 @@ class DownPaymentCollectionService
     public function markCollected(FinanceFacility $facility, ?string $reference = null): FinanceFacility
     {
         return DB::transaction(function () use ($facility, $reference) {
-            if ($facility->down_payment_status === self::STATUS_COLLECTED) {
-                return $facility;
+            // The status flip is the check, so a repeated callback can't book the payment twice.
+            $claimed = FinanceFacility::whereKey($facility->id)
+                ->where(fn ($q) => $q->whereNull('down_payment_status')->orWhere('down_payment_status', '!=', self::STATUS_COLLECTED))
+                ->update(['down_payment_status' => self::STATUS_COLLECTED]) === 1;
+            if (! $claimed) {
+                return $facility->refresh();
             }
 
             FacilityTransaction::create([

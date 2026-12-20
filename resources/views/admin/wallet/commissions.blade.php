@@ -165,7 +165,6 @@
                                             <option value="">{{ __('All Types') }}</option>
                                             <option value="credit">{{ __('Credit') }}</option>
                                             <option value="debit">{{ __('Debit') }}</option>
-                                            <option value="withdrawal">{{ __('Withdrawal') }}</option>
                                             <option value="refund">{{ __('Refund') }}</option>
                                         </select>
                                     </div>
@@ -177,6 +176,8 @@
                                             <option value="">{{ __('All Sources') }}</option>
                                             <option value="marketplace">{{ __('Marketplace') }}</option>
                                             <option value="rent">{{ __('Rent') }}</option>
+                                            <option value="token">{{ __('Utility tokens') }}</option>
+                                            <option value="withdrawal">{{ __('Withdrawal') }}</option>
                                         </select>
                                     </div>
                                 </div>
@@ -200,22 +201,12 @@
                                 </thead>
                                 <tbody>
                                     @forelse($allTransactions as $txn)
-                                    <tr data-type="{{ $txn->type }}" data-source="{{ $txn->transaction_source }}">
+                                    <tr data-type="{{ $txn->type }}" data-source="{{ $txn->sourceKey() }}">
                                         <td class="cm-date">{{ $txn->created_at->format('d M Y, H:i') }}</td>
                                         <td><button type="button" class="wa-name" data-drawer="{{ route('admin.wallet.owner.summary', $txn->owner_wallet_id) }}" data-name="{{ $txn->wallet->user->name ?? '—' }}">{{ $txn->wallet->user->name ?? '—' }}</button></td>
                                         <td class="cm-desc">{{ $txn->description }}</td>
                                         <td>
-                                            @if($txn->transaction_source === 'rent')
-                                                <span class="cm-source-badge cm-source-badge--rent">
-                                                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                                                    {{ __('Rent') }}
-                                                </span>
-                                            @else
-                                                <span class="cm-source-badge cm-source-badge--marketplace">
-                                                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none"><path d="M6 2L3 6v14a2 2 0 002 2h14a2 2 0 002-2V6l-3-4zM3 6h18" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                                                    {{ __('Marketplace') }}
-                                                </span>
-                                            @endif
+                                            @include('admin.wallet.partials.source-badge', ['prefix' => 'cm'])
                                         </td>
                                         <td class="cm-num">
                                             @if($txn->gross_amount) KSh {{ number_format($txn->gross_amount, 2) }}

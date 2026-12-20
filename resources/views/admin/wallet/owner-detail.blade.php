@@ -102,7 +102,6 @@
                                             <option value="">{{ __('All Types') }}</option>
                                             <option value="credit">{{ __('Credit') }}</option>
                                             <option value="debit">{{ __('Debit') }}</option>
-                                            <option value="withdrawal">{{ __('Withdrawal') }}</option>
                                             <option value="refund">{{ __('Refund') }}</option>
                                         </select>
                                     </div>
@@ -114,6 +113,8 @@
                                             <option value="">{{ __('All Sources') }}</option>
                                             <option value="marketplace">{{ __('Marketplace') }}</option>
                                             <option value="rent">{{ __('Rent') }}</option>
+                                            <option value="token">{{ __('Utility tokens') }}</option>
+                                            <option value="withdrawal">{{ __('Withdrawal') }}</option>
                                         </select>
                                     </div>
                                 </div>
@@ -136,21 +137,11 @@
                                 </thead>
                                 <tbody>
                                     @forelse($transactions as $txn)
-                                    <tr data-type="{{ $txn->type }}" data-source="{{ $txn->transaction_source }}">
+                                    <tr data-type="{{ $txn->type }}" data-source="{{ $txn->sourceKey() }}">
                                         <td class="ow-td-date">{{ $txn->created_at->format('d M Y, H:i') }}</td>
                                         <td class="ow-td-desc">{{ $txn->description }}</td>
                                         <td>
-                                            @if($txn->transaction_source === 'rent')
-                                                <span class="ow-source-badge ow-source-badge--rent">
-                                                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                                                    {{ __('Rent') }}
-                                                </span>
-                                            @else
-                                                <span class="ow-source-badge ow-source-badge--marketplace">
-                                                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none"><path d="M6 2L3 6v14a2 2 0 002 2h14a2 2 0 002-2V6l-3-4zM3 6h18" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                                                    {{ __('Marketplace') }}
-                                                </span>
-                                            @endif
+                                            @include('admin.wallet.partials.source-badge', ['prefix' => 'ow'])
                                         </td>
                                         <td class="ow-td-num">
                                             @if($txn->gross_amount) KSh {{ number_format($txn->gross_amount, 2) }}
@@ -258,6 +249,8 @@
 /* Source badges */
 .ow-source-badge{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:99px;font-size:10px;font-weight:600;white-space:nowrap}
 .ow-source-badge--rent{background:#EDE9FE;color:#5B21B6;border:0.5px solid #C4B5FD}
+.ow-source-badge--withdrawal{background:#FCEBEB;color:#A32D2D;border:0.5px solid #F0B4B4}
+.ow-source-badge--token{background:#E1F5EE;color:#0F6E56;border:0.5px solid #9FDCC6}
 .ow-source-badge--marketplace{background:var(--blue-light);color:var(--blue);border:0.5px solid var(--blue-border)}
 .ow-empty{text-align:center;padding:3rem 1rem !important;color:var(--gray-400)}
 .ow-empty__icon{display:flex;justify-content:center;margin-bottom:10px;color:var(--gray-200)}.ow-empty p{font-size:13px;margin:0}

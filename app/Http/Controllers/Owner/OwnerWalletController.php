@@ -28,12 +28,19 @@ class OwnerWalletController extends Controller
         $wallet = OwnerWallet::forUser(auth()->id());
         $owner = Owner::where('user_id', auth()->id())->first();
  
-        // Paginated per tab — uses query string keys mp_page and rent_page
-        // so both paginators work independently on the same page.
+        // Paginated per tab, each with its own query key so the paginators work independently.
         $marketplaceTransactions = WalletTransaction::where('owner_wallet_id', $wallet->id)
-            ->where('transaction_source', 'marketplace')
+            ->marketplace()->whereNotNull('gross_amount') // sales and refunded sales, not withdrawals
             ->latest()
             ->paginate(20, ['*'], 'mp_page');
+
+        $tokenTransactions = $wallet->transactions()->where('transaction_source', 'token')
+            ->latest()
+            ->paginate(20, ['*'], 'tk_page');
+
+        $withdrawalTransactions = $wallet->transactions()->withdrawals()
+            ->latest()->latest('id')
+            ->paginate(20, ['*'], 'wd_page');
  
         $rentTransactions = WalletTransaction::where('owner_wallet_id', $wallet->id)
             ->where('transaction_source', 'rent')
@@ -72,6 +79,8 @@ class OwnerWalletController extends Controller
             'wallet',
             'marketplaceTransactions',
             'rentTransactions',
+            'tokenTransactions',
+            'withdrawalTransactions',
             'totalEarned',
             'totalCommission',
             'totalWithdrawn',
