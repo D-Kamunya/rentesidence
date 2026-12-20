@@ -439,29 +439,37 @@ class LandlordReferralService
         ]);
     }
 
-    /** Abandon a payout before/at send failure → release its reserved referrals. */
-    public function cancelPayout(ReferralPayout $payout, string $reason = 'cancelled'): void
+    /** Abandon a payout before/at send failure → release its reserved referrals. False if already handled. */
+    public function cancelPayout(ReferralPayout $payout, string $reason = 'cancelled'): bool
     {
-        DB::transaction(function () use ($payout, $reason) {
-            LandlordReferral::where('payout_id', $payout->id)->update(['payout_id' => null]);
-            $payout->update([
+        return DB::transaction(function () use ($payout, $reason) {
+            if (! $payout->claimStatus(ReferralPayout::STATUS_PENDING, [
                 'status' => ReferralPayout::STATUS_CANCELLED,
                 'notes'  => trim(($payout->notes ? $payout->notes . "\n" : '') . $reason),
-            ]);
+            ])) {
+                return false;
+            }
+            LandlordReferral::where('payout_id', $payout->id)->update(['payout_id' => null]);
+
+            return true;
         });
     }
 
-    /** Admin settled the payout out-of-band → mark it and its referrals paid immediately. */
-    public function settlePayoutManually(ReferralPayout $payout, ?string $notes = null): void
+    /** Admin settled the payout out-of-band → mark it and its referrals paid. False if already handled. */
+    public function settlePayoutManually(ReferralPayout $payout, ?string $notes = null): bool
     {
-        DB::transaction(function () use ($payout, $notes) {
-            $this->markReferralsPaid($payout);
-            $payout->update([
+        return DB::transaction(function () use ($payout, $notes) {
+            if (! $payout->claimStatus(ReferralPayout::STATUS_PENDING, [
                 'status'            => ReferralPayout::STATUS_PAID,
                 'settlement_method' => 'manual',
                 'processed_at'      => now(),
                 'notes'             => trim(($payout->notes ? $payout->notes . "\n" : '') . ($notes ?? '')),
-            ]);
+            ])) {
+                return false;
+            }
+            $this->markReferralsPaid($payout);
+
+            return true;
         });
     }
 
@@ -478,24 +486,26 @@ class LandlordReferralService
 
         if ($success) {
             DB::transaction(function () use ($payout, $transactionId) {
-                $this->markReferralsPaid($payout);
-                $payout->update([
+                if ($payout->claimStatus(ReferralPayout::STATUS_PROCESSING, [
                     'status'         => ReferralPayout::STATUS_PAID,
                     'transaction_id' => $transactionId,
                     'processed_at'   => now(),
-                ]);
+                ])) {
+                    $this->markReferralsPaid($payout);
+                }
             });
 
             return;
         }
 
         DB::transaction(function () use ($payout, $resultDesc) {
-            LandlordReferral::where('payout_id', $payout->id)->update(['payout_id' => null]);
-            $payout->update([
+            if ($payout->claimStatus(ReferralPayout::STATUS_PROCESSING, [
                 'status'       => ReferralPayout::STATUS_FAILED,
                 'processed_at' => now(),
                 'notes'        => trim(($payout->notes ? $payout->notes . "\n" : '') . 'M-Pesa failed: ' . ($resultDesc ?: 'unknown')),
-            ]);
+            ])) {
+                LandlordReferral::where('payout_id', $payout->id)->update(['payout_id' => null]);
+            }
         });
     }
 

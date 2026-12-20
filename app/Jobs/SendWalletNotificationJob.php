@@ -26,6 +26,19 @@ class SendWalletNotificationJob implements ShouldQueue
         public bool $sendSms = true   // affiliate flows pass false to stay email-only (SMS cost)
     ) {}
 
+    /**
+     * Queue it, but never let a queue problem surface as a money failure. By the time we notify, the
+     * balance has already moved: telling the owner "failed, try again" would have them withdraw twice.
+     */
+    public static function notify(...$args): void
+    {
+        try {
+            static::dispatch(...$args);
+        } catch (\Throwable $e) {
+            Log::error('Wallet notification could not be queued: ' . $e->getMessage());
+        }
+    }
+
     public function handle(): void
     {
         try {

@@ -71,6 +71,9 @@
                                 <span class="wl-stat__label">{{ __('Total Withdrawn') }}</span>
                             </div>
                             <p class="wl-stat__value">KSh {{ number_format($totalWithdrawn, 2) }}</p>
+                            @if (($withdrawalsInFlight ?? 0) > 0)
+                                <span class="wl-stat__depnote">{{ __('plus') }} KSh {{ number_format($withdrawalsInFlight, 2) }} {{ __('requested, being processed') }}</span>
+                            @endif
                             <div class="wl-stat__bar wl-stat__bar--purple"></div>
                         </div>
                     </div>

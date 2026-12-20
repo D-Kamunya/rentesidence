@@ -592,11 +592,13 @@ class MpesaController extends Controller
         $recipient = $withdrawal->affiliate?->user;
 
         if ($success) {
-            $withdrawal->update([
+            if (! $withdrawal->claimStatus(AFFILIATE_WITHDRAWAL_PROCESSING, [
                 'status'         => AFFILIATE_WITHDRAWAL_APPROVED,
                 'transaction_id' => $transactionId,
                 'processed_at'   => now(),
-            ]);
+            ])) {
+                return; // another callback settled it first
+            }
 
             if ($recipient) {
                 $emailData = (object) [
@@ -609,18 +611,20 @@ class MpesaController extends Controller
                     'url'   => route('affiliate.commissions.index', ['tab' => 'withdrawals']),
                 ];
                 // SMS on the PAID event (parity with owners) — the affiliate's money has landed.
-                SendWalletNotificationJob::dispatch($recipient, $emailData, $notificationData, $withdrawal, true);
+                SendWalletNotificationJob::notify($recipient, $emailData, $notificationData, $withdrawal, true);
             }
             return;
         }
 
         // Failure -> terminal FAILED; reservation releases automatically -> balance restored.
         $reason = $resultDesc ?: __('code :c', ['c' => $resultCode]);
-        $withdrawal->update([
+        if (! $withdrawal->claimStatus(AFFILIATE_WITHDRAWAL_PROCESSING, [
             'status'       => AFFILIATE_WITHDRAWAL_FAILED,
             'processed_at' => now(),
             'notes'        => trim(($withdrawal->notes ? $withdrawal->notes . "\n" : '') . 'M-Pesa failed: ' . $reason),
-        ]);
+        ])) {
+            return; // another callback settled it first
+        }
 
         if ($recipient) {
             $emailData = (object) [
@@ -632,7 +636,7 @@ class MpesaController extends Controller
                 'body'  => __(':amount was returned to your balance.', ['amount' => currencyPrice($withdrawal->amount)]),
                 'url'   => route('affiliate.commissions.index', ['tab' => 'withdrawals']),
             ];
-            SendWalletNotificationJob::dispatch($recipient, $emailData, $notificationData, $withdrawal, false);
+            SendWalletNotificationJob::notify($recipient, $emailData, $notificationData, $withdrawal, false);
         }
 
         Log::warning('Affiliate B2C payout failed', [
@@ -656,7 +660,9 @@ class MpesaController extends Controller
         $recipient = $withdrawal->wallet?->user;
 
         if ($success) {
-            $withdrawal->update(['status' => 'approved', 'processed_at' => now()]);
+            if (! $withdrawal->claimStatus('processing', ['status' => 'approved', 'processed_at' => now()])) {
+                return; // another callback settled it first
+            }
 
             WalletTransaction::where('owner_wallet_id', $withdrawal->owner_wallet_id)
                 ->where('description', "Withdrawal request #{$withdrawal->id} — processing")
@@ -672,16 +678,18 @@ class MpesaController extends Controller
                     'body'  => __('KSh ') . number_format($withdrawal->amount, 2) . __(' has been paid to ') . $withdrawal->phone . '.',
                     'url'   => route('owner.wallet.index'),
                 ];
-                SendWalletNotificationJob::dispatch($recipient, $emailData, $notificationData, $withdrawal);
+                SendWalletNotificationJob::notify($recipient, $emailData, $notificationData, $withdrawal);
             }
             return;
         }
 
         // Failure -> refund the wallet and mark terminal 'failed'.
-        DB::transaction(function () use ($withdrawal) {
+        $refunded = DB::transaction(function () use ($withdrawal) {
+            // A result and a timeout callback can land together: only the one that flips the status refunds.
+            if (! $withdrawal->claimStatus('processing', ['status' => 'failed', 'processed_at' => now()])) {
+                return false;
+            }
             $withdrawal->wallet->increment('balance', $withdrawal->amount);
-
-            $withdrawal->update(['status' => 'failed', 'processed_at' => now()]);
 
             WalletTransaction::where('owner_wallet_id', $withdrawal->owner_wallet_id)
                 ->where('description', "Withdrawal request #{$withdrawal->id} — processing")
@@ -697,7 +705,12 @@ class MpesaController extends Controller
                 'type'              => 'credit',
                 'description'       => "Refund — failed withdrawal #{$withdrawal->id}",
             ]);
+
+            return true;
         });
+        if (! $refunded) {
+            return;
+        }
 
         if ($recipient) {
             $emailData = (object) [
@@ -709,7 +722,7 @@ class MpesaController extends Controller
                 'body'  => __('KSh ') . number_format($withdrawal->amount, 2) . __(' has been returned to your wallet.'),
                 'url'   => route('owner.wallet.index'),
             ];
-            SendWalletNotificationJob::dispatch($recipient, $emailData, $notificationData, $withdrawal);
+            SendWalletNotificationJob::notify($recipient, $emailData, $notificationData, $withdrawal);
         }
 
         Log::warning('Owner B2C payout failed', [
