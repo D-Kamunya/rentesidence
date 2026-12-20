@@ -35,7 +35,7 @@ class AffiliateWelcomeService
 
             $body = __(":name, welcome to the :app affiliate team — great to have you. 🙌\n\n"
                 . "Here's the quickest path to your first earnings:\n"
-                . "1. Finish the academy to get certified — it's short, and it unlocks everything.\n"
+                . "1. Start the academy. The first modules open your dashboard; finishing it lets you withdraw and opens everything else.\n"
                 . "2. Add your first landlord as a lead (your own, or one you know) — a warm, easy first win.\n"
                 . "3. Help them get set up, and you start earning.\n\n"
                 . "This is a direct line to our team — reply here any time you're stuck or want a hand, and we'll help you personally.",

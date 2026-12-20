@@ -58,8 +58,8 @@ class DashboardRefreshTest extends TestCase
         Schema::create('lead_suggestions', function ($t) { $t->id(); $t->unsignedBigInteger('lead_id'); $t->string('status')->nullable(); $t->string('priority')->nullable(); $t->timestamps(); });
         Schema::create('packages', function ($t) { $t->id(); $t->string('name')->nullable(); $t->softDeletes(); $t->timestamps(); });
         Schema::create('subscription_orders', function ($t) { $t->id(); $t->unsignedBigInteger('package_id')->nullable(); $t->softDeletes(); $t->timestamps(); });
-        Schema::create('academy_modules', function ($t) { $t->id(); $t->boolean('is_active')->default(true); $t->timestamps(); });
-        Schema::create('affiliate_academy_progress', function ($t) { $t->id(); $t->unsignedBigInteger('affiliate_id'); $t->timestamp('completed_at')->nullable(); $t->timestamps(); });
+        Schema::create('academy_modules', function ($t) { $t->id(); $t->string('title')->nullable(); $t->integer('duration_minutes')->nullable(); $t->integer('module_order')->default(0); $t->boolean('is_active')->default(true); $t->timestamps(); });
+        Schema::create('affiliate_academy_progress', function ($t) { $t->id(); $t->unsignedBigInteger('affiliate_id'); $t->unsignedBigInteger('module_id')->nullable(); $t->timestamp('completed_at')->nullable(); $t->timestamps(); });
 
         DB::table('users')->insert(['id' => 10, 'first_name' => 'Amina', 'last_name' => 'Affiliate']);
         DB::table('affiliates')->insert(['id' => 1, 'user_id' => 10, 'referral_code' => 'AMINA10', 'academy_status' => 'completed']);
@@ -79,6 +79,33 @@ class DashboardRefreshTest extends TestCase
         $this->assertStringContainsString('class="afd-journey mb-4"', $html);
         $this->assertStringContainsString('Add your first landlord', $html);
         $this->assertStringContainsString('Add my first lead', $html);
+    }
+
+    public function test_at_the_lead_limit_the_buttons_lead_to_the_academy_not_a_closed_form(): void
+    {
+        $form = 'href="' . route('affiliate.leads.create') . '"';
+        $leadsPage = fn () => view('affiliate.leads.index', [
+            'leads' => new \Illuminate\Pagination\LengthAwarePaginator([], 0, 10), 'leadSummary' => (object) [],
+            'suggestionCounts' => collect(), 'totalSuggestions' => 0, 'urgentSuggestions' => 0, 'leadsWithSuggestions' => 0,
+            'leadsLeft' => app(\App\Services\AcademyAccess::class)->leadsLeft(Auth::user()->affiliate),
+        ])->render();
+        DB::table('affiliates')->update(['academy_status' => 'in_progress']);
+        DB::table('academy_modules')->insert(['id' => 1, 'title' => 'Welcome']);
+
+        foreach ([1, 2] as $i) {
+            DB::table('leads')->insert(['affiliate_id' => 10, 'status' => 'active', 'created_at' => now()]);
+        }
+        $this->assertStringContainsString($form, $this->dashboard()->render());
+        $this->assertStringContainsString($form, $leadsPage());
+
+        DB::table('leads')->insert(['affiliate_id' => 10, 'status' => 'active', 'created_at' => now()]);
+        foreach ([$this->dashboard()->render(), $leadsPage()] as $html) {
+            $this->assertStringNotContainsString($form, $html);
+            $this->assertStringContainsString('Finish the academy</a>', $html);
+        }
+
+        DB::table('affiliates')->update(['academy_status' => 'completed']);
+        $this->assertStringContainsString($form, $this->dashboard()->render()); // certified: no limit
     }
 
     public function test_the_journey_strip_hides_once_the_affiliate_has_a_real_win(): void

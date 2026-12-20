@@ -95,7 +95,7 @@ class LoginController extends Controller
             // Stamp the sign-in (used to target credential re-sends at tenants who never logged in).
             $user->forceFill(['last_login_at' => now()])->saveQuietly();
             if (isset($user) && $user->role == USER_ROLE_OWNER) {
-                return redirect()->route('owner.dashboard');
+                return $this->landing($user, 'owner.dashboard');
             } elseif (isset($user) && ($user->role == USER_ROLE_TENANT)) {
                 if (!is_null($user->tenant->property_id) && !is_null($user->tenant->property_id)) {
                     return redirect()->route('tenant.dashboard');
@@ -108,7 +108,7 @@ class LoginController extends Controller
             } elseif (isset($user) && ($user->role == USER_ROLE_ADMIN)) {
                 return redirect()->route('admin.dashboard');
             } elseif (isset($user) && ($user->role == USER_ROLE_AFFILIATE)) {
-                return redirect()->route('affiliate.dashboard');
+                return $this->landing($user, 'affiliate.dashboard');
             } elseif (isset($user) && ($user->role == USER_ROLE_FINANCE_PARTNER)) {
                 return redirect()->route('finance-partner.dashboard');
             } else {
@@ -119,5 +119,22 @@ class LoginController extends Controller
             Auth::logout();
             return redirect("login")->with('error', __(SOMETHING_WENT_WRONG));
         }
+    }
+
+    /**
+     * Where a sign-in lands: the dashboard, unless they were on their way to one of OUR email links: the
+     * next-step link, or a support thread of their own. Deliberately an allow-list, not redirect()->intended():
+     * any other page they were bounced from keeps today's behaviour.
+     */
+    private function landing(User $user, string $dashboard)
+    {
+        $intended = (string) session()->pull('url.intended');
+
+        $ownThread = preg_match('#^' . preg_quote(url('/support'), '#') . '/(\d+)$#', $intended, $m)
+            && \App\Models\SupportTicket::whereKey($m[1])->where('requester_user_id', $user->id)->exists();
+
+        return $ownThread || $intended === route('next-step')
+            ? redirect()->to($intended)
+            : redirect()->route($dashboard);
     }
 }

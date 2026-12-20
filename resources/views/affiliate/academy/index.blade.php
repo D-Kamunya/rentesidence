@@ -43,12 +43,21 @@
                                     <p class="mb-0" style="color:#6b7280;font-size:14px;max-width:560px;">
                                         Complete all modules to become a certified Centresidence partner and unlock lucrative recurring income generating opportunities.
                                     </p>
-                                    @if($percentage < 100)
+                                    @unless($certified)
                                         <div class="acad-gate-note">
                                             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" style="flex-shrink:0;margin-top:1px;"><rect x="4" y="7" width="8" height="6" rx="1.5" stroke="currentColor" stroke-width="1.5"/><path d="M5.5 7V5.5a2.5 2.5 0 0 1 5 0V7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
-                                            <span>Your affiliate dashboard unlocks once your certification is complete. Finish the modules below to gain full access to your tools and start earning.</span>
+                                            <span>
+                                                @if($started)
+                                                    {{ __('Your dashboard and leads are open. Finish the remaining modules to withdraw what you earn, add more landlords and open your marketing tools.') }}
+                                                @elseif($starters->isNotEmpty())
+                                                    {{ trans_choice('{1} Pass the first module:time to open your dashboard|[2,*] Pass the first :count modules:time to open your dashboard', $starters->count(), ['time' => $starters->sum('duration_minutes') > 0 ? ' ' . __('(about :m minutes)', ['m' => $starters->sum('duration_minutes')]) : '']) }}{{ $leadLimit > 0 ? ' ' . trans_choice('{1} and add your first landlord.|[2,*] and add up to :count landlords.', $leadLimit) : '.' }}
+                                                    {{ __('Finishing the whole course lets you withdraw what you earn and opens everything else.') }}
+                                                @else
+                                                    {{ __('Your affiliate dashboard opens once you\'re certified. Finish the modules below to use your tools and start earning.') }}
+                                                @endif
+                                            </span>
                                         </div>
-                                    @endif
+                                    @endunless
                                 </div>
                                 {{-- Circular-ish progress chip --}}
                                 <div style="text-align:center;min-width:64px;">
@@ -76,6 +85,9 @@
                                 <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
                             </div>
                         @endif
+                        @if(session('info'))
+                            <div class="alert alert-info" role="alert">{{ session('info') }}</div>
+                        @endif
                         @if(session('error'))
                             <div class="alert alert-danger alert-dismissible fade show" role="alert">
                                 {{ session('error') }}
@@ -89,8 +101,7 @@
                                 $moduleProgress = $progress[$module->id] ?? null;
                                 $completed      = $moduleProgress && $moduleProgress->completed_at;
                                 $needsReview    = $moduleProgress && $moduleProgress->needs_review;
-                                $locked         = !$completed && !$loop->first &&
-                                                  empty($progress[$modules[$loop->index - 1]->id]?->completed_at);
+                                $locked         = !$completed && $module->id !== $openModule?->id;
                             @endphp
 
                             <div class="module-card mb-3 {{ $locked ? 'module-card--locked' : '' }}">

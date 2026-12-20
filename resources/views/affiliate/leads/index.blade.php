@@ -132,14 +132,26 @@
                             </div>
                         </div>
                     </div>
+                    @if (($leadsLeft ?? null) !== null)
+                        <div class="mb-3" style="background:#FEF9EE;border:1px solid #F5E4C3;color:#854F0B;border-radius:10px;padding:11px 14px;font-size:13px;line-height:1.5;">
+                            {{ $leadsLeft > 0
+                                ? trans_choice('{1} You can add :count more lead before you\'re certified.|[2,*] You can add :count more leads before you\'re certified.', $leadsLeft)
+                                : __('You\'ve added all the leads you can before you\'re certified. You can keep working on them.') }}
+                            <a href="{{ route('affiliate.academy.index') }}" style="color:#185FA5;font-weight:600;">{{ __('Finish the academy to remove the limit') }}</a>
+                        </div>
+                    @endif
                     {{-- Header --}}
                     <div class="d-flex align-items-center justify-content-between flex-wrap gap-3 mb-4">
+                        @if (($leadsLeft ?? null) === 0)
+                            <a href="{{ route('affiliate.academy.index') }}" class="leads-btn-primary">{{ __('Finish the academy') }}</a>
+                        @else
                         <a href="{{ route('affiliate.leads.create') }}" class="leads-btn-primary">
                             <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
                                 <path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
                             </svg>
                             Submit Lead
                         </a>
+                        @endif
                         {{-- Filters & Actions --}}
                         <div class="filters-bar flex-grow-1 ms-3"> 
                             <form method="GET" action="{{ route('affiliate.leads') }}" class="d-flex align-items-center gap-3 flex-wrap">

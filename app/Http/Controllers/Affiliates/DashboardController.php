@@ -166,6 +166,7 @@ class DashboardController extends Controller
             // optional "new modules available" nudge (recommended, never a decertification).
             $isCertified = ($user->affiliate->academy_status === 'completed');
             $newModules  = $isCertified && $completedModules < $totalModules;
+            $leadsFull   = app(\App\Services\AcademyAccess::class)->leadsLeft($user->affiliate) === 0; // certify to add more
             // Leads and Suggestions display
             $totalLeads = Lead::where('affiliate_id', $leadsaffiliateId)->count();
             $leadIds = Lead::where('affiliate_id', $leadsaffiliateId)->pluck('id');
@@ -278,7 +279,7 @@ class DashboardController extends Controller
 
         // Pass the data to the view
         return view('affiliate.dashboard', compact(
-            'summary', 'totalLeads', 'newModules', 'commissionTrends', 'recentCommissions', 'isCertified',
+            'summary', 'totalLeads', 'newModules', 'leadsFull', 'commissionTrends', 'recentCommissions', 'isCertified',
             'suggestionCounts', 'pendingWithdrawalsCount', 'totalSuggestions', 'urgentSuggestions', 'leadsWithSuggestions',
             'earningsBySource', 'ownersGeneratedThisMonth', 'journeyStage', 'referralUrl', 'wonLeadsCount',
             'livePipelineCount', 'activeOwnersCount', 'runway', 'earningsSpark', 'pipelineSpark', 'withdrawSpark',

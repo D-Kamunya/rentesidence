@@ -62,9 +62,9 @@ class AffiliateKnowledgeBaseSeeder extends Seeder
             ],
             [
                 'slug' => 'af-the-academy', 'category' => 'af-getting-started',
-                'title' => 'The Academy — why it’s required',
-                'excerpt' => 'Pass the training (80% per module) to unlock your affiliate tools. It teaches you the whole product.',
-                'body' => '<h3>Complete it first</h3><p>Your tools — Leads, Referrals, Marketing materials, Commissions and Withdrawals — unlock only after you finish the <strong>Academy</strong>. Each module ends with a short quiz; you need <strong>80%</strong> to pass, with up to 3 attempts before a module is flagged for review.</p><h3>Why it matters</h3><p>To sell Centresidence well you have to understand it. The Academy walks you through the entire product and the craft of selling it, so you can talk to any landlord with confidence. Treat it as your playbook — and come back to this Knowledge Base whenever you need a quick refresher.</p>',
+                'title' => 'The Academy — what each part opens',
+                'excerpt' => 'The first modules open your dashboard and your first leads. Certification opens everything else, including withdrawals.',
+                'body' => '<h3>Start with the opening modules</h3><p>The first few <strong>Academy</strong> modules cover how you earn, what it costs an owner, and how to find and register a lead. Pass them and your <strong>dashboard</strong> and <strong>My Leads</strong> open, so you can add your first landlords and start earning. The Academy page shows how many modules and how many landlords that is.</p><h3>Then get certified</h3><p>Finish the rest of the course to <strong>withdraw what you earn</strong>, add as many landlords as you like, and open the Lead Marketplace, Referrals, Marketing Tools and Materials. Each module ends with a short quiz; you need <strong>80%</strong> to pass, with up to 3 attempts before a module is flagged for review.</p><h3>Why it matters</h3><p>To sell Centresidence well you have to understand it. The Academy walks you through the entire product and the craft of selling it, so you can talk to any landlord with confidence. Treat it as your playbook — and come back to this Knowledge Base whenever you need a quick refresher.</p>',
             ],
 
             // ── What you’re selling ────────────────────────────────────────

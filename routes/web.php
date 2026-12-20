@@ -75,6 +75,9 @@ Route::group(['middleware' => ['auth']], function () {
         Route::get('notification-status/{id}/{role}', [NotificationController::class, 'status'])->name('notification.status');
         Route::post('notification/read-all', [NotificationController::class, 'readAll'])->name('notification.readAll');
 
+        // The button in every nudge email: opens whatever the person's next step is NOW, not when we wrote.
+        Route::get('next-step', \App\Http\Controllers\NextStepController::class)->name('next-step');
+
         // Support (reusable rail) — the requester side, shared by every account type.
         Route::group(['prefix' => 'support', 'as' => 'support.'], function () {
             Route::get('/', [\App\Http\Controllers\SupportController::class, 'index'])->name('index');
