@@ -29,6 +29,7 @@ use Illuminate\Support\Facades\Schema;
  * affiliate advances a stage the cadence RESETS for a fresh sequence. Delivered as a reply INTO the welcome
  * support thread (so it reads as us checking in, and they can reply + it's emailed), falling back to a fresh
  * thread. State on affiliates: engagement_followup_count/_step/_at. $force sends now regardless of gating.
+ * Never sends while one of their threads is waiting on our reply, $force included.
  */
 class AffiliateEngagementService
 {
@@ -47,6 +48,12 @@ class AffiliateEngagementService
         }
 
         try {
+            // They wrote to us and haven't had an answer: a person replies first, the nudge waits for a
+            // later run (nothing is counted). Applies to $force too, since it would bury the question.
+            if (app(SupportTicketService::class)->isAwaitingAdminReply((int) $user->id)) {
+                return false;
+            }
+
             $stage = self::currentStage($affiliate);
             if ($stage === null) {
                 return false; // active (has an attributed owner) → nothing to nudge

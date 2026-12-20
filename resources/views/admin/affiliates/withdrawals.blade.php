@@ -23,6 +23,8 @@
                         </div>
                     </div>
 
+                    @include('admin.partials.withdrawal-tabs', ['active' => 'affiliates'])
+
                     {{-- ── KPI Strip ── --}}
                     <div class="aw-kpi-grid">
                         <div class="aw-kpi aw-kpi--amber">

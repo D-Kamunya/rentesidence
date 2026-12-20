@@ -28,19 +28,38 @@
         @if (session('success'))<div class="sup-flash sup-flash--ok">{{ session('success') }}</div>@endif
         @if (session('error'))<div class="sup-flash sup-flash--err">{{ session('error') }}</div>@endif
 
-        {{-- Filter tabs --}}
-        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:18px;">
+        {{-- Who wrote: one tab per account type. Red = threads waiting on us. --}}
+        @include('admin.partials.page-tabs', [
+            'ariaLabel' => __('Support by account type'),
+            'tabs' => collect($roleTabs)->map(fn ($tab, $slug) => [
+                'label'  => $tab['label'],
+                'url'    => route('admin.support.index', array_filter(['role' => $slug, 'status' => $status, 'search' => $search])),
+                'active' => (string) $roleTab === (string) $slug,
+                'total'  => $tab['total'],
+                'alert'  => $tab['waiting'],
+            ])->values()->all(),
+        ])
+
+        {{-- Status filter (counts follow the tab above) + search --}}
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:18px;">
           @foreach ($tabs as $val => $label)
-            @php $active = (string) $status === (string) $val; $badge = $val === 'open' ? ($counts['awaiting'] ?? 0) : ($counts[$val] ?? null); @endphp
-            <a href="{{ route('admin.support.index', array_filter(['status' => $val])) }}"
+            @php $active = (string) $status === (string) $val; @endphp
+            <a href="{{ route('admin.support.index', array_filter(['role' => $roleTab, 'status' => $val, 'search' => $search])) }}"
                class="sup-btn {{ $active ? 'sup-btn--primary' : 'sup-btn--ghost' }}" style="padding:7px 14px;font-size:12.5px;">
               {{ $label }}@if ($val && ($counts[$val] ?? 0) > 0) <span style="opacity:.8;">({{ $counts[$val] }})</span>@endif
             </a>
           @endforeach
+          <form method="GET" action="{{ route('admin.support.index') }}" style="margin-left:auto;display:flex;gap:8px;">
+            @if ($roleTab)<input type="hidden" name="role" value="{{ $roleTab }}">@endif
+            @if ($status)<input type="hidden" name="status" value="{{ $status }}">@endif
+            <input type="search" name="search" value="{{ $search }}" placeholder="{{ __('Name, email or subject') }}" aria-label="{{ __('Search support threads') }}"
+                   style="border:1px solid #e6e1d8;border-radius:10px;padding:7px 12px;font-size:12.5px;min-width:0;width:200px;">
+            <button type="submit" class="sup-btn sup-btn--ghost" style="padding:7px 14px;font-size:12.5px;">{{ __('Search') }}</button>
+          </form>
         </div>
 
         @if ($tickets->isEmpty())
-          <div class="sup-empty">{{ __('No support tickets') }}{{ $status ? ' ' . __('in this state') : '' }}.</div>
+          <div class="sup-empty">{{ $status || $roleTab || $search ? __('No support threads match this view.') : __('No support tickets.') }}</div>
         @else
           <div class="sup-list">
             @foreach ($tickets as $t)
