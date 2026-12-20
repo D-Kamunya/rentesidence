@@ -19,7 +19,19 @@ class ResetPasswordController extends Controller
     |
     */
 
-    use ResetsPasswords;
+    use ResetsPasswords {
+        resetPassword as private setNewPassword;
+    }
+
+    /**
+     * The reset link reached their inbox, so it also confirms the email. Otherwise a person who never confirmed
+     * is signed in by the reset once, then locked out the next time.
+     */
+    protected function resetPassword($user, $password)
+    {
+        $this->setNewPassword($user, $password);
+        app(\App\Services\UserEmailVerifyService::class)->confirm($user);
+    }
 
     /**
      * Where to redirect users after resetting their password.

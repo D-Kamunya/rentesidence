@@ -73,7 +73,7 @@ class OwnerSetupFollowupService
             // Nudge number for THIS step (resets when the owner advances to a new step).
             $stepCount = $sameStep ? ((int) $owner->setup_followup_count + 1) : 1;
 
-            self::deliver($user, $admin, self::variant(self::copy($next), $stepCount));
+            self::deliver($user, $admin, self::variant(self::copy($next), $stepCount), $currentStep === 'confirm' ? $next['url'] : null);
 
             $owner->forceFill([
                 'setup_followup_step'  => $currentStep,
@@ -115,10 +115,18 @@ class OwnerSetupFollowupService
      * The deposit rule is only chased before the first tenant: after that the owner is already placing
      * tenants without it, and it would hide the steps that stop rent reaching them.
      *
+     * An owner who hasn't confirmed their email can't sign in, so that comes before anything else.
+     *
      * @return array{key:string, url:string, partial:bool}|null
      */
     public static function nextStep(int $userId): ?array
     {
+        $user    = User::find($userId);
+        $confirm = app(UserEmailVerifyService::class);
+        if ($confirm->isWaiting($user)) {
+            return ['key' => 'confirm', 'url' => $confirm->link($user), 'partial' => false];
+        }
+
         $checklist = app(OwnerSetupService::class)->checklist($userId);
         if (($checklist['total'] ?? 0) === 0) {
             return null; // bare install → nothing to nudge
@@ -156,6 +164,11 @@ class OwnerSetupFollowupService
         $key  = $next['key'] === 'getpaid' && ! empty($next['partial']) ? 'getpaid_partial' : $next['key'];
 
         return match ($key) {
+            'confirm' => [
+                $n(__('Confirm your email to open your account'), __("You opened a :app account, but this email address hasn't been confirmed yet, so you can't sign in.\n\nPress the button and your account opens. There's nothing to fill in.", ['app' => $app]), __('Confirm and open my account')),
+                $n(__('Your account is still waiting for you'), __("The only thing left is to confirm this email address. The button does that and takes you straight to your dashboard, where you can add your first property."), __('Confirm and open my account')),
+                $n(__('Do you still want your :app account?', ['app' => $app]), __("Your account is still locked because this email address was never confirmed.\n\nIf you want it, the button opens it. If you've changed your mind, you don't need to do anything, and we won't remind you again."), __('Confirm and open my account')),
+            ],
             'property' => [
                 $n(__('Next step: add your first property'), __("Your :app account is open, but there's no property in it yet, so there's nothing to collect rent on.\n\nStart with one building. You need its name, the number of units and a short description.", ['app' => $app]), __('Add a property')),
                 $n(__('You can start with just one building'), __("You don't have to load everything you manage at once.\n\nAdd one property, its units and one tenant. That's enough to see how rent collection works before you bring in the rest."), __('Start with one property')),
