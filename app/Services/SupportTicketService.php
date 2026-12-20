@@ -197,6 +197,19 @@ class SupportTicketService
         $ticket->update(['status' => $status]);
     }
 
+    /**
+     * Is this person still waiting on an answer from us in ANY of their threads? Automated messages
+     * must hold back while this is true: an automated reply flips the thread to "answered" and drops
+     * it off the waiting list, burying the real question. Goes by status, not admin_unread, because
+     * merely opening a thread clears the unread flag without answering it.
+     */
+    public function isAwaitingAdminReply(int $userId): bool
+    {
+        return SupportTicket::where('requester_user_id', $userId)
+            ->where('status', SupportTicket::STATUS_OPEN)
+            ->exists();
+    }
+
     /** Admin badge: tickets with new requester activity awaiting a reply (not closed). */
     public function adminOpenCount(): int
     {
