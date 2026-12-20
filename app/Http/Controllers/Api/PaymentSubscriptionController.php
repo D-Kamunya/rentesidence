@@ -36,6 +36,10 @@ class PaymentSubscriptionController extends Controller
             if (! Package::isPurchasable($package)) {
                 throw new Exception(__('This plan can’t be bought here. Choose a plan from the plans page.'));
             }
+            // A plan smaller than the owner's unit count is never bought (PlanChangeService::unitCapRefusal).
+            if ($msg = app(\App\Services\Subscription\PlanChangeService::class)->unitCapRefusal((int) auth()->id(), $package)) {
+                throw new Exception($msg);
+            }
             $quote = app(\App\Services\Subscription\PlanChangeService::class)->quote((int) auth()->id(), $package, (int) $request->duration_type);
             if (! $quote->isPayableNow()) {
                 throw new Exception(\App\Http\Controllers\PaymentSubscriptionController::atRenewalMessage($quote));

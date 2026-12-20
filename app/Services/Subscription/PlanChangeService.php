@@ -48,6 +48,31 @@ class PlanChangeService
         return $plan;
     }
 
+    /**
+     * Does $target cover the owner's units? null = it fits; otherwise the message to show them.
+     *
+     * Reads the plan's OWN max_unit (admin-editable; -1 = unlimited), so the Free cap, or any tier's,
+     * moves without a code change. Every way onto a plan asks this: the Free/Transaction switch (now
+     * or scheduled), the paid order screen + checkout, and a scheduled switch when it falls due.
+     * Without it an owner over the Free cap could pick Free and leave grace/pause for good, because
+     * a live plan row counts as ACTIVE standing.
+     */
+    public function unitCapRefusal(int $ownerUserId, Package $target): ?string
+    {
+        if ($target->max_unit === null || (int) $target->max_unit < 0) {
+            return null;
+        }
+        $cap   = (int) $target->max_unit;
+        $units = ownerUnitCount($ownerUserId);
+        if ($units <= $cap) {
+            return null;
+        }
+
+        return __('You have :units units, and the :plan plan covers up to :cap. Choose a plan that covers all your units, or remove units first.', [
+            'units' => $units, 'plan' => $target->name, 'cap' => $cap,
+        ]);
+    }
+
     public function quote(int $ownerUserId, Package $target, int $durationType): PlanChangeQuote
     {
         $durationType = (int) $durationType === (int) PACKAGE_DURATION_TYPE_YEARLY ? (int) PACKAGE_DURATION_TYPE_YEARLY : (int) PACKAGE_DURATION_TYPE_MONTHLY;
@@ -223,7 +248,22 @@ class PlanChangeService
                 continue;
             }
 
-            DB::transaction(function () use ($row, $target, &$out) {
+            // Units added since choosing: the plan no longer covers them. Don't apply it; the paid
+            // period simply ends and the usual lapse rules (grace, renewal reminders) take over.
+            if ($refusal = $this->unitCapRefusal((int) $row->owner_user_id, $target)) {
+                $dropped = DB::table('scheduled_plan_changes')->where('id', $row->id)->where('status', 'pending')
+                    ->update(['status' => 'cancelled', 'cancel_reason' => 'over_unit_cap', 'cancelled_at' => now(), 'updated_at' => now()]);
+                $out['dropped'] += $dropped;
+                if ($dropped === 1) {
+                    $this->notifyOwner((int) $row->owner_user_id, __('Your plan change did not go ahead'),
+                        __('You chose to move to the :plan plan when your paid period ended, but :reason', ['plan' => $target->name, 'reason' => $refusal]),
+                        $row->id);
+                }
+                continue;
+            }
+
+            $applied = false;
+            DB::transaction(function () use ($row, $target, &$out, &$applied) {
                 $claimed = DB::table('scheduled_plan_changes')->where('id', $row->id)->where('status', 'pending')
                     ->update(['status' => 'applied', 'applied_at' => now(), 'updated_at' => now()]);
                 if ($claimed !== 1) {
@@ -231,26 +271,30 @@ class PlanChangeService
                 }
                 setUserPackage((int) $row->owner_user_id, $target, 365 * 50, 1, null);
                 $out['applied']++;
+                $applied = true;
             });
 
-            try {
-                $admin = \App\Models\User::where('role', USER_ROLE_ADMIN)->first();
-                addNotification(
-                    __('Your plan has changed'),
+            // Only the run that applied it tells the owner (an overlapping run must not repeat it).
+            if ($applied) {
+                $this->notifyOwner((int) $row->owner_user_id, __('Your plan has changed'),
                     $target->pricing_model === 'transaction'
                         ? __('Your paid period has ended and you are now on the Transaction plan, as you chose. Rent is now collected through Centresidence.')
                         : __('Your paid period has ended and you are now on the :plan plan, as you chose.', ['plan' => $target->name]),
-                    route('owner.subscription.index'),
-                    null,
-                    (int) $row->owner_user_id,
-                    $admin?->id
-                );
-            } catch (\Throwable $e) {
-                \Illuminate\Support\Facades\Log::warning('Scheduled plan change notice failed', ['id' => $row->id, 'error' => $e->getMessage()]);
+                    $row->id);
             }
         }
 
         return $out;
+    }
+
+    private function notifyOwner(int $ownerUserId, string $title, string $body, int $rowId): void
+    {
+        try {
+            $admin = \App\Models\User::where('role', USER_ROLE_ADMIN)->first();
+            addNotification($title, $body, route('owner.subscription.index'), null, $ownerUserId, $admin?->id);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Scheduled plan change notice failed', ['id' => $rowId, 'error' => $e->getMessage()]);
+        }
     }
 
     // ── helpers ───────────────────────────────────────────────────────────────────────────────

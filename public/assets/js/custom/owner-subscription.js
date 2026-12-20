@@ -1,16 +1,40 @@
-$(document).on("click", "#chooseAPlan", function () {
-    commonAjax(
-        "GET",
-        $("#chooseAPanRoute").val(),
-        setPlanModalData,
-        setPlanModalData
-    );
-});
+// Open the plans modal AT ONCE with a loading state, then fill it in. It used to open only after
+// the server answered, so on a slow connection a tap looked like it did nothing (2026-12-20).
+var _planListLoading = false;
+function planListLoadingHtml() {
+    return '<div class="cpm-loading" role="status" aria-live="polite">'
+        + '<svg width="22" height="22" viewBox="0 0 22 22" fill="none" class="cpm-spin">'
+        + '<path d="M11 3a8 8 0 1 1-8 8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>'
+        + '<span>Loading plans…</span></div>';
+}
+function loadPlanList() {
+    if (_planListLoading) return; // a second tap while loading does nothing
+    _planListLoading = true;
+    var selector = $("#choosePlanModal");
+    selector.find("#planListBlock").html(planListLoadingHtml());
+    selector.modal("show");
+    $.ajax({
+        type: "GET",
+        url: $("#chooseAPanRoute").val(),
+        dataType: "html",
+        cache: false,
+        success: function (html) { selector.find("#planListBlock").html(html); },
+        error: function () {
+            selector.find("#planListBlock").html(
+                '<div class="cpm-loading"><span>Could not load the plans. Check your connection and try again.</span></div>');
+        },
+        complete: function () { _planListLoading = false; }
+    });
+}
 
+$(document).on("click", "#chooseAPlan", loadPlanList);
+
+// Still used by the confirm screen's Back button (commonAjax hands back the jqXHR or a string).
 function setPlanModalData(response) {
     var selector = $("#choosePlanModal");
     selector.modal("show");
-    selector.find("#planListBlock").html(response.responseText);
+    selector.find("#planListBlock").html(
+        (response && response.responseText != null) ? response.responseText : response);
 }
 
 $(document).on("input", ".quantity", function () {
@@ -274,6 +298,12 @@ $(document).on("click", "#subscribeBtn", function (e) {
         window._cfmPlanName     = planName;
         window._cfmPricingModel = pricingModel;
 
+        // Busy state while the confirmation loads (a tap must visibly do something).
+        var $btn = $(this);
+        if ($btn.data("busy")) return;
+        $btn.data("busy", true).prop("disabled", true).data("label", $btn.html()).html("Loading…");
+        var release = function () { $btn.data("busy", false).prop("disabled", false).html($btn.data("label")); };
+
         // Fetch and render the confirmation screen inside the same modal.
         // cache:false — otherwise the browser serves a stale confirmation partial.
         $.ajax({
@@ -285,12 +315,14 @@ $(document).on("click", "#subscribeBtn", function (e) {
                 // A blocked change (active facility) comes back as {status:false,message};
                 // show the styled cs-alert instead of rendering the confirm screen.
                 if (resp && typeof resp === "object" && resp.status === false) {
+                    release();
                     if (window.csAlert) csAlert({ title: "Can’t change plan", message: resp.message || "", tone: "primary" });
                     return;
                 }
                 $("#choosePlanModal").find("#planListBlock").html(resp);
             },
             error: function (xhr) {
+                release();
                 var msg = null;
                 try { var p = JSON.parse(xhr.responseText); if (p && p.status === false) msg = p.message; } catch (e) {}
                 if (msg) { if (window.csAlert) csAlert({ title: "Can’t change plan", message: msg, tone: "primary" }); return; }

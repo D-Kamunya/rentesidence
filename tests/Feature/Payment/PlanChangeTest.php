@@ -34,11 +34,12 @@ class PlanChangeTest extends RentPaymentTestCase
         (require base_path('database/migrations/2026_10_24_000001_create_transaction_mode_consents_table.php'))->up();
 
         DB::table('packages')->insert([
-            ['id' => self::STARTER, 'name' => 'Starter', 'pricing_model' => 'subscription', 'monthly_price' => 2000, 'yearly_price' => 20000, 'status' => ACTIVE, 'is_trail' => 0],
-            ['id' => self::GROWTH, 'name' => 'Growth', 'pricing_model' => 'subscription', 'monthly_price' => 3000, 'yearly_price' => 30000, 'status' => ACTIVE, 'is_trail' => 0],
-            ['id' => self::TX, 'name' => 'Transaction', 'pricing_model' => 'transaction', 'monthly_price' => 0, 'yearly_price' => 0, 'status' => ACTIVE, 'is_trail' => 0],
-            ['id' => self::FREE, 'name' => 'Free', 'pricing_model' => 'free', 'monthly_price' => 0, 'yearly_price' => 0, 'status' => ACTIVE, 'is_trail' => 0],
+            ['id' => self::STARTER, 'name' => 'Starter', 'pricing_model' => 'subscription', 'monthly_price' => 2000, 'yearly_price' => 20000, 'status' => ACTIVE, 'is_trail' => 0, 'max_unit' => 60],
+            ['id' => self::GROWTH, 'name' => 'Growth', 'pricing_model' => 'subscription', 'monthly_price' => 3000, 'yearly_price' => 30000, 'status' => ACTIVE, 'is_trail' => 0, 'max_unit' => 100],
+            ['id' => self::TX, 'name' => 'Transaction', 'pricing_model' => 'transaction', 'monthly_price' => 0, 'yearly_price' => 0, 'status' => ACTIVE, 'is_trail' => 0, 'max_unit' => 1000000],
+            ['id' => self::FREE, 'name' => 'Free', 'pricing_model' => 'free', 'monthly_price' => 0, 'yearly_price' => 0, 'status' => ACTIVE, 'is_trail' => 0, 'max_unit' => 30],
         ]);
+        \Illuminate\Support\Facades\Schema::create('property_units', fn ($t) => [$t->id(), $t->unsignedBigInteger('property_id'), $t->string('unit_name')->nullable(), $t->softDeletes(), $t->timestamps()]);
         Carbon::setTestNow(Carbon::parse('2026-12-15 12:00:00'));
     }
 
@@ -59,6 +60,13 @@ class PlanChangeTest extends RentPaymentTestCase
             'monthly_price' => $p->monthly_price, 'yearly_price' => $p->yearly_price, 'status' => ACTIVE,
             'start_date' => now()->addSeconds((int) (($daysLeft - $span) * 86400)), 'end_date' => now()->addSeconds((int) ($daysLeft * 86400)),
         ]);
+    }
+
+    /** The owner has $n units (in one property). */
+    private function withUnits(int $n): void
+    {
+        $pid = DB::table('properties')->insertGetId(['owner_user_id' => self::OWNER, 'name' => 'Block A', 'created_at' => now()]);
+        DB::table('property_units')->insert(array_map(fn ($i) => ['property_id' => $pid, 'unit_name' => "A$i", 'created_at' => now()], range(1, $n)));
     }
 
     private function quote(int $packageId, int $duration = PACKAGE_DURATION_TYPE_MONTHLY): PlanChangeQuote
@@ -277,5 +285,132 @@ class PlanChangeTest extends RentPaymentTestCase
         Carbon::setTestNow(now()->addDays(3));
         app(PlanChangeService::class)->applyDue();
         $this->assertSame(self::GROWTH, (int) $this->live()->package_id); // the renewal stands
+    }
+
+    // ── a plan must cover the owner's units (found live 2026-12-20: 57 units, switched to Free) ──
+
+    public function test_an_owner_over_the_free_cap_cannot_switch_to_free(): void
+    {
+        $this->withUnits(57);
+        $this->actingAs(User::find(self::OWNER))
+            ->post(route('owner.subscription.activate.free'), ['package_id' => self::FREE, 'confirmed' => 1])
+            ->assertSessionHas('error', fn ($m) => str_contains($m, 'You have 57 units, and the Free plan covers up to 30'));
+
+        $this->assertSame(0, DB::table('owner_packages')->where('user_id', self::OWNER)->where('package_id', self::FREE)->count());
+    }
+
+    public function test_the_confirm_screen_refuses_free_before_the_owner_clicks_through(): void
+    {
+        $this->withUnits(57);
+        $res = $this->actingAs(User::find(self::OWNER))
+            ->get(route('owner.subscription.confirm.free.view', ['package_id' => self::FREE]));
+
+        $this->assertFalse($res->json('status'));
+        $this->assertStringContainsString('You have 57 units', $res->json('message'));
+    }
+
+    public function test_an_owner_within_the_free_cap_still_switches_to_free(): void
+    {
+        $this->withUnits(30);
+        $this->actingAs(User::find(self::OWNER))
+            ->post(route('owner.subscription.activate.free'), ['package_id' => self::FREE, 'confirmed' => 1]);
+
+        $this->assertSame(self::FREE, (int) $this->live()->package_id);
+    }
+
+    public function test_the_cap_comes_from_the_free_plan_itself_so_raising_it_lets_them_in(): void
+    {
+        $this->withUnits(57);
+        DB::table('packages')->where('id', self::FREE)->update(['max_unit' => 60]); // admin raises the Free cap
+
+        $this->actingAs(User::find(self::OWNER))
+            ->post(route('owner.subscription.activate.free'), ['package_id' => self::FREE, 'confirmed' => 1]);
+
+        $this->assertSame(self::FREE, (int) $this->live()->package_id);
+    }
+
+    public function test_an_over_cap_owner_can_still_move_to_transaction(): void
+    {
+        $this->withUnits(57);
+        $this->actingAs(User::find(self::OWNER))
+            ->post(route('owner.subscription.activate.free'), ['package_id' => self::TX, 'confirmed' => 1]);
+
+        $this->assertSame(self::TX, (int) $this->live()->package_id);
+    }
+
+    public function test_an_over_cap_owner_in_grace_cannot_leave_it_by_picking_free(): void
+    {
+        // The real harm: any live plan row counts as ACTIVE standing, so Free was a way out of grace/pause.
+        $this->withUnits(57);
+        $this->onPlan(self::GROWTH, -2); // paid plan ended 2 days ago
+        $standing = app(\App\Services\OwnerStandingService::class);
+        $this->assertSame(\App\Services\OwnerStandingService::GRACE, $standing->state(self::OWNER));
+
+        $this->actingAs(User::find(self::OWNER))
+            ->post(route('owner.subscription.activate.free'), ['package_id' => self::FREE, 'confirmed' => 1]);
+
+        $this->assertSame(\App\Services\OwnerStandingService::GRACE, $standing->state(self::OWNER));
+    }
+
+    public function test_an_over_cap_owner_cannot_schedule_free_for_renewal_either(): void
+    {
+        $this->withUnits(57);
+        $this->onPlan(self::GROWTH, 12);
+        $this->actingAs(User::find(self::OWNER))
+            ->post(route('owner.subscription.activate.free'), ['package_id' => self::FREE, 'confirmed' => 1, 'when' => 'renewal'])
+            ->assertSessionHas('error');
+
+        $this->assertSame(0, DB::table('scheduled_plan_changes')->count());
+    }
+
+    public function test_a_scheduled_switch_to_free_does_not_apply_if_units_grew_past_the_cap(): void
+    {
+        $this->withUnits(20);
+        $this->onPlan(self::GROWTH, 2);
+        app(PlanChangeService::class)->scheduleNoFeeSwitch(self::OWNER, Package::find(self::FREE)); // fine when chosen
+        $this->withUnits(15);                                                                         // 35 now
+
+        Carbon::setTestNow(now()->addDays(3));
+        $out = app(PlanChangeService::class)->applyDue();
+
+        $this->assertSame(0, $out['applied']);
+        $this->assertSame('over_unit_cap', DB::table('scheduled_plan_changes')->value('cancel_reason'));
+        $this->assertSame(0, DB::table('owner_packages')->where('user_id', self::OWNER)->where('package_id', self::FREE)->count());
+        $this->assertStringContainsString('You have 35 units', (string) DB::table('notifications')->where('user_id', self::OWNER)->value('body'));
+        app(PlanChangeService::class)->applyDue();
+        $this->assertSame(1, DB::table('notifications')->where('user_id', self::OWNER)->count()); // told once
+    }
+
+    public function test_a_paid_plan_smaller_than_the_owners_units_cannot_be_ordered(): void
+    {
+        $this->withUnits(70); // Starter covers 60
+        $res = $this->actingAs(User::find(self::OWNER))
+            ->post(route('owner.subscription.order'), ['id' => self::STARTER, 'duration_type' => PACKAGE_DURATION_TYPE_MONTHLY]);
+
+        $this->assertFalse($res->json('status'));
+        $this->assertStringContainsString('the Starter plan covers up to 60', $res->json('message'));
+    }
+
+    public function test_checkout_refuses_a_paid_plan_smaller_than_the_owners_units(): void
+    {
+        $this->withUnits(70);
+        $this->actingAs(User::find(self::OWNER))->post(route('payment.subscription.checkout'), [
+            'package_id' => self::STARTER, 'duration_type' => PACKAGE_DURATION_TYPE_MONTHLY, 'gateway' => 'mpesa', 'currency' => 'KES',
+        ])->assertJson(['success' => false])->assertJsonFragment(['error' => 'Payment failed: You have 70 units, and the Starter plan covers up to 60. Choose a plan that covers all your units, or remove units first.']);
+
+        $this->assertSame(0, DB::table('subscription_orders')->count());
+    }
+
+    public function test_the_plan_picker_marks_plans_too_small_for_the_owner_as_unavailable(): void
+    {
+        \Illuminate\Support\Facades\Schema::table('packages', fn ($t) => [$t->string('commission_markup')->nullable(), $t->string('commission_discount')->nullable(),
+            $t->string('max_marketplace_listings')->nullable(), $t->string('description')->nullable(), $t->string('per_unit')->nullable()]);
+        $this->withUnits(70);
+        $html = $this->actingAs(User::find(self::OWNER))->get(route('owner.subscription.get_plan'))->getContent();
+
+        $this->assertSame(2, substr_count($html, 'Too small for your units'));   // Free (30) + Starter (60)
+        $this->assertStringContainsString('this plan covers up to 60', $html);
+        $this->assertStringNotContainsString('data-pricing-model="free"', $html); // no Free button to press
+        $this->assertStringContainsString('data-pricing-model="transaction"', $html);
     }
 }
