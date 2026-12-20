@@ -55,8 +55,9 @@ class SupportTicketService
      * light exactly like a normal admin reply. The target is ALSO emailed (a support message is an
      * event — the client is likely outside the app, so in-app alone wouldn't reach them), unless
      * $notifyByEmail is false (e.g. the welcome, which already has its own welcome email).
+     * $nudge: see emailRequester().
      */
-    public function adminStartConversation(User $target, User $admin, string $subject, string $body, bool $notifyByEmail = true): SupportTicket
+    public function adminStartConversation(User $target, User $admin, string $subject, string $body, bool $notifyByEmail = true, array $nudge = []): SupportTicket
     {
         $ticket = DB::transaction(function () use ($target, $admin, $subject, $body) {
             $ticket = SupportTicket::create([
@@ -90,7 +91,7 @@ class SupportTicketService
         });
 
         if ($notifyByEmail) {
-            $this->emailRequester($ticket, $target, $subject, $body);
+            $this->emailRequester($ticket, $target, $subject, $body, $nudge);
         }
 
         return $ticket;
@@ -99,10 +100,12 @@ class SupportTicketService
     /**
      * Append a reply. If the author is admin → the ticket is "answered" and the requester gets an
      * unread flag + notification; if the requester replies → it flips back to "open" for admin.
+     * $nudge marks an AUTOMATIC message: the bell and email then say what it's about, because the person
+     * never wrote to us and "Support has replied to your ticket" would be untrue. See emailRequester().
      */
-    public function reply(SupportTicket $ticket, User $author, string $body, bool $isAdmin): SupportTicketReply
+    public function reply(SupportTicket $ticket, User $author, string $body, bool $isAdmin, array $nudge = []): SupportTicketReply
     {
-        $reply = DB::transaction(function () use ($ticket, $author, $body, $isAdmin) {
+        $reply = DB::transaction(function () use ($ticket, $author, $body, $isAdmin, $nudge) {
             $reply = SupportTicketReply::create([
                 'support_ticket_id' => $ticket->id,
                 'user_id'           => $author->id,
@@ -118,8 +121,8 @@ class SupportTicketService
                     'last_reply_at'    => now(),
                 ]);
                 addNotification(
-                    __('Support reply'),
-                    __('Support has replied to your ticket: ') . $ticket->subject,
+                    $nudge ? __('Message from the team') : __('Support reply'),
+                    $nudge['subject'] ?? (__('Support has replied to your ticket: ') . $ticket->subject),
                     route('support.show', $ticket->id),
                     null,
                     $ticket->requester_user_id,
@@ -145,7 +148,7 @@ class SupportTicketService
         // A support message is an event — email the client too, since they're likely outside the app
         // and an in-app bell alone wouldn't reach them. Only admin→client replies (not the client's own).
         if ($isAdmin) {
-            $this->emailRequester($ticket, $ticket->requester, __('New reply: ') . $ticket->subject, $body);
+            $this->emailRequester($ticket, $ticket->requester, __('New reply: ') . $ticket->subject, $body, $nudge);
         }
 
         return $reply;
@@ -155,8 +158,12 @@ class SupportTicketService
      * Email the thread's requester a CS-branded copy of an admin message (reusing LifecycleMail, so it's
      * on-brand by construction) with a link to view & reply. Fail-safe: a mail hiccup never breaks the
      * support flow (the in-app notification already landed).
+     *
+     * $nudge = ['subject' => ..., 'text' => ..., 'button' => ['url' => ..., 'label' => ...]] for automatic
+     * messages: the email carries its own subject and text and its button opens the step itself; the
+     * thread becomes a secondary link.
      */
-    private function emailRequester(?SupportTicket $ticket, ?User $requester, string $subject, string $body): void
+    private function emailRequester(?SupportTicket $ticket, ?User $requester, string $subject, string $body, array $nudge = []): void
     {
         try {
             if (! $ticket || ! $requester || ! $requester->email) {
@@ -165,6 +172,24 @@ class SupportTicketService
 
             $appName = getOption('app_name') ?: 'Centresidence';
             $url     = \Illuminate\Support\Facades\Route::has('support.show') ? route('support.show', $ticket->id) : url('/');
+
+            if ($nudge) {
+                $link = fn (string $href, string $label) => '<a href="' . e($href) . '" style="color:#185FA5;font-weight:600;">' . e($label) . '</a>';
+
+                \Illuminate\Support\Facades\Mail::to($requester->email)->queue(new \App\Mail\LifecycleMail($nudge['subject'], [
+                    'preheader' => \Illuminate\Support\Str::limit(trim(preg_replace('/\s+/', ' ', $nudge['text'])), 120),
+                    'eyebrow'   => __('Message from the :app team', ['app' => $appName]),
+                    'title'     => $nudge['subject'],
+                    'blocks'    => [
+                        ['type' => 'text', 'html' => nl2br(e($nudge['text']))],
+                        ['type' => 'button', 'url' => $nudge['button']['url'], 'label' => $nudge['button']['label']],
+                        ['type' => 'text', 'html' => e(__('Stuck or have a question?')) . ' ' . $link($url, __('Message our team'))
+                            . ' ' . e(__('and a person will answer.')) . '<br>'
+                            . e(__('Can\'t remember your password?')) . ' ' . $link(route('password.request'), __('Set a new one'))],
+                    ],
+                ]));
+                return;
+            }
 
             \Illuminate\Support\Facades\Mail::to($requester->email)->queue(new \App\Mail\LifecycleMail($subject, [
                 'preheader' => \Illuminate\Support\Str::limit(trim(preg_replace('/\s+/', ' ', $body)), 120),

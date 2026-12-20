@@ -58,6 +58,7 @@ class OwnerSetupService
                 // Rendered as an inline Till/Paybill form right on the checklist (not a jump to the
                 // full settings screen) — this is the onboarding wall most owners stall at.
                 $payoutStep['inline'] = 'mpesa';
+                $payoutStep['partial'] = $hasAccount && ! $hasPayout; // has M-Pesa, but not for every property
             }
 
             // Deposit rule — part of every move-in (deposit + first rent), so it's a core step. Choosing
