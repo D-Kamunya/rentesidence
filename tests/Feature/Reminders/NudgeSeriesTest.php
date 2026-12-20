@@ -242,6 +242,22 @@ class NudgeSeriesTest extends TestCase
         $this->assertSame($mail->subject, $bell->body);
     }
 
+    public function test_the_email_offers_whatsapp_only_when_a_usable_number_is_set(): void
+    {
+        $this->assertStringContainsString('name="support_whatsapp"', file_get_contents(resource_path('views/admin/setting/general-setting.blade.php')));
+
+        foreach (['' => false, 'ask us' => false, '0712 345 678' => true] as $number => $shown) {
+            DB::table('settings')->updateOrInsert(['option_key' => 'support_whatsapp'], ['option_value' => $number]);
+            config(['settings.support_whatsapp' => $number]);
+            OwnerSetupFollowupService::send($this->user(self::OWNER), true);
+            $html = $this->html(collect($this->mails())->last());
+
+            $this->assertSame($shown, str_contains($html, 'https://wa.me/254712345678?text='), "'$number'");
+            $this->assertSame($shown, str_contains($html, 'wa.me'), "'$number'");
+            $this->assertStringContainsString('/support/', $html, 'the in-account route is always offered');
+        }
+    }
+
     public function test_every_step_has_three_distinct_messages(): void
     {
         $owner = new \ReflectionMethod(OwnerSetupFollowupService::class, 'copy');

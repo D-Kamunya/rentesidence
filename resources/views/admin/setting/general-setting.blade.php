@@ -79,6 +79,15 @@
                                                             </div>
                                                             <div class="col-md-12 mb-25">
                                                                 <label
+                                                                    class="label-text-title color-heading font-medium mb-2">{{ __('Support WhatsApp Number') }}</label>
+                                                                <input type="text" name="support_whatsapp"
+                                                                    value="{{ getOption('support_whatsapp') }}"
+                                                                    class="form-control"
+                                                                    placeholder="{{ __('e.g. 0712 345 678') }}">
+                                                                <small class="text-muted">{{ __('Owners and affiliates see this in reminder emails as "WhatsApp us". Leave empty to hide it.') }}</small>
+                                                            </div>
+                                                            <div class="col-md-12 mb-25">
+                                                                <label
                                                                     class="label-text-title color-heading font-medium mb-2">{{ __('App Location') }}</label>
                                                                 <input type="text" name="app_location"
                                                                     value="{{ getOption('app_location') }}"

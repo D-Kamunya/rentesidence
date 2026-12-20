@@ -174,6 +174,9 @@ class SupportTicketService
             $url     = \Illuminate\Support\Facades\Route::has('support.show') ? route('support.show', $ticket->id) : url('/');
 
             if ($nudge) {
+                // Optional: Settings > General > Support WhatsApp Number. Empty or unusable → no WhatsApp link.
+                $number   = app(PropertyPageService::class)->whatsappNumber(getOption('support_whatsapp'));
+                $whatsapp = $number ? 'https://wa.me/' . $number . '?text=' . rawurlencode(__('Hello, I need help with my :app account.', ['app' => $appName]) . ' (' . $nudge['subject'] . ')') : null;
                 $link = fn (string $href, string $label) => '<a href="' . e($href) . '" style="color:#185FA5;font-weight:600;">' . e($label) . '</a>';
 
                 \Illuminate\Support\Facades\Mail::to($requester->email)->queue(new \App\Mail\LifecycleMail($nudge['subject'], [
@@ -183,7 +186,8 @@ class SupportTicketService
                     'blocks'    => [
                         ['type' => 'text', 'html' => nl2br(e($nudge['text']))],
                         ['type' => 'button', 'url' => $nudge['button']['url'], 'label' => $nudge['button']['label']],
-                        ['type' => 'text', 'html' => e(__('Stuck or have a question?')) . ' ' . $link($url, __('Message our team'))
+                        ['type' => 'text', 'html' => e(__('Stuck or have a question?')) . ' '
+                            . ($whatsapp ? $link($whatsapp, __('WhatsApp us')) . ' ' . e(__('or')) . ' ' . $link($url, __('message us in your account')) : $link($url, __('Message our team')))
                             . ' ' . e(__('and a person will answer.')) . '<br>'
                             . e(__('Can\'t remember your password?')) . ' ' . $link(route('password.request'), __('Set a new one'))],
                     ],
