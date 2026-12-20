@@ -77,6 +77,8 @@
 /* ── Source badges ── */
 .cm-source-badge{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:99px;font-size:10px;font-weight:600;white-space:nowrap}
 .cm-source-badge--rent{background:#EDE9FE;color:#5B21B6;border:0.5px solid #C4B5FD}
+.cm-source-badge--withdrawal{background:#FCEBEB;color:#A32D2D;border:0.5px solid #F0B4B4}
+.cm-source-badge--token{background:#E1F5EE;color:#0F6E56;border:0.5px solid #9FDCC6}
 .cm-source-badge--marketplace{background:var(--blue-light);color:var(--blue);border:0.5px solid var(--blue-border)}
 
 .cm-action-group{display:flex;gap:6px}

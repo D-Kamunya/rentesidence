@@ -321,6 +321,24 @@ class AdminTabsTest extends TestCase
         $this->assertLessThan(strpos($script, "\n    closeApprove();"), strpos($script, "getElementById('apvConfirmLabel')"), 'label is looked up before the first reset');
     }
 
+    public function test_a_withdrawal_is_labelled_as_one_not_as_a_marketplace_sale(): void
+    {
+        $this->seedWithdrawals();
+        foreach ([['debit', null, 'marketplace'], ['credit', null, 'marketplace'], ['credit', 200, 'rent'], ['credit', 300, 'token'], ['credit', 400, 'marketplace'], ['refund', -400, 'marketplace']] as $i => [$type, $gross, $source]) {
+            DB::table('wallet_transactions')->insert(['owner_wallet_id' => 1, 'gross_amount' => $gross, 'net_amount' => 100, 'type' => $type, 'transaction_source' => $source, 'created_at' => now()->subMinutes($i)]);
+        }
+        $expected = ['Withdrawal', 'Withdrawal', 'Rent', 'Utility tokens', 'Marketplace', 'Marketplace'];
+
+        foreach ([$this->walletPage('owners')->render(), app(OwnerWalletController::class)->adminOwnerWallet(\App\Models\OwnerWallet::find(1))->render()] as $html) {
+            preg_match_all('/source-badge--(\w+)">.*?<\/svg>\s*([^<]+?)\s*<\/span>/s', $html, $m);
+            $this->assertSame($expected, $m[2]);
+            $this->assertStringContainsString('data-source="withdrawal"', $html);
+            $this->assertStringContainsString('<option value="withdrawal">', $html);
+        }
+        $drawer = app(OwnerWalletController::class)->adminOwnerSummary(\App\Models\OwnerWallet::find(1))->getData(true)['data'];
+        $this->assertSame($expected, array_column($drawer['sections'][0]['rows'], 1));
+    }
+
     public function test_the_owner_summary_is_admin_only(): void
     {
         $route = app('router')->getRoutes()->getByName('admin.wallet.owner.summary');

@@ -55,6 +55,28 @@ class WalletTransaction extends Model
         return $query->whereIn('type', ['credit', 'refund'])->whereNotNull('gross_amount');
     }
 
+    /** Withdrawals and their returns. They are stored under 'marketplace' (the column's default), which they aren't. */
+    public function scopeWithdrawals($query)
+    {
+        return $query->where(fn ($q) => $q->where('type', 'debit')
+            ->orWhere(fn ($r) => $r->where('type', 'credit')->whereNull('gross_amount')));
+    }
+
+    /** What the row is about, for display: withdrawal | rent | token | marketplace. */
+    public function sourceKey(): string
+    {
+        if ($this->type === 'debit' || ($this->type === 'credit' && $this->gross_amount === null)) {
+            return 'withdrawal';
+        }
+
+        return in_array($this->transaction_source, ['rent', 'token'], true) ? $this->transaction_source : 'marketplace';
+    }
+
+    public function sourceLabel(): string
+    {
+        return ['withdrawal' => __('Withdrawal'), 'rent' => __('Rent'), 'token' => __('Utility tokens'), 'marketplace' => __('Marketplace')][$this->sourceKey()];
+    }
+
     public function scopeMarketplace($query)
     {
         return $query->where('transaction_source', 'marketplace');
