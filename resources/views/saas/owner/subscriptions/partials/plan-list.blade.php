@@ -250,6 +250,17 @@
     border: 0.5px solid #A7DFC9;
     cursor: default;
 }
+.cpm-btn--unavailable {
+    background: var(--gray-100, #f3f4f6);
+    color: var(--gray-500, #6b7280);
+    border: 0.5px solid var(--gray-200, #e5e7eb);
+    cursor: not-allowed;
+}
+.cpm-fit-note {
+    margin: 6px 0 0;
+    font-size: 12px;
+    color: #92400E;
+}
 .cpm-btn--ghost {
     background: var(--gray-100, #f3f4f6);
     color: var(--gray-700, #374151);
@@ -540,6 +551,10 @@
         $hasSubscriptionPlans = $plans->contains(fn($p) => ($p->pricing_model ?? 'subscription') === 'subscription' || !in_array($p->pricing_model ?? '', ['free','transaction']));
         $freePlans = $plans->filter(fn($p) => ($p->pricing_model ?? '') === 'free');
         $transactionPlans = $plans->filter(fn($p) => ($p->pricing_model ?? '') === 'transaction');
+        // Too small for the owner's units (max_unit below their count; -1 = unlimited). Shown as
+        // unavailable; PlanChangeService::unitCapRefusal refuses them on the server as well.
+        $ownerUnits = (int) ($ownerUnits ?? 0);
+        $tooSmall = fn($p) => $p->max_unit !== null && (int) $p->max_unit >= 0 && $ownerUnits > (int) $p->max_unit;
         $subscriptionPlans = $plans->filter(fn($p) => !in_array($p->pricing_model ?? '', ['free','transaction']));
         
         // Determine recommended plan - transaction if available and not current, otherwise first subscription
@@ -598,6 +613,9 @@
 
                    <b> - No payment required </b>
                 </p>
+                @if($tooSmall($plan) && $plan->id != $currentPlan?->package_id)
+                    <p class="cpm-fit-note">You have {{ $ownerUnits }} units, more than this plan covers.</p>
+                @endif
             </div>
             <div class="cpm-simple-action">
                 <form class="ajax" action="{{ route('owner.subscription.order') }}" method="post"
@@ -613,6 +631,10 @@
                                 <path d="M2 5.5L4.5 8L9 3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
                             </svg>
                             Current Plan
+                        </button>
+                    @elseif($tooSmall($plan))
+                        <button type="button" class="cpm-btn cpm-btn--unavailable" disabled>
+                            Too small for your units
                         </button>
                     @else
                         <button type="button" id="subscribeBtn" class="cpm-btn cpm-btn--primary"
@@ -834,6 +856,11 @@
                                     Subscribe Yearly
                                 @endif
                             </button>
+                        @elseif($tooSmall($plan))
+                            <button type="button" class="cpm-btn cpm-btn--unavailable" disabled>
+                                Too small for your units
+                            </button>
+                            <p class="cpm-fit-note">You have {{ $ownerUnits }} units; this plan covers up to {{ $plan->max_unit }}.</p>
                         @else
                             <button type="submit" id="subscribeBtn" class="cpm-btn cpm-btn--primary">
                                 Subscribe

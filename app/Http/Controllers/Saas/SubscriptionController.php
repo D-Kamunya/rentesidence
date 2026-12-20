@@ -187,6 +187,8 @@ class SubscriptionController extends Controller
     {
         $data['plans'] = $this->subscriptionService->getAllPackages();
         $data['currentPlan'] = $this->subscriptionService->getCurrentPlan();
+        // Plans smaller than the owner's unit count show as unavailable (the server refuses them too).
+        $data['ownerUnits'] = ownerUnitCount((int) auth()->id());
         return view('saas.owner.subscriptions.partials.plan-list', $data)->render();
     }
 
@@ -209,6 +211,10 @@ class SubscriptionController extends Controller
             }
             if (! Package::isPurchasable($targetPlan)) {
                 return $this->error([], __('This plan can’t be bought here. Choose a plan from the plans page.'));
+            }
+            // A plan smaller than the owner's unit count is never bought (PlanChangeService::unitCapRefusal).
+            if ($msg = app(\App\Services\Subscription\PlanChangeService::class)->unitCapRefusal((int) auth()->id(), $targetPlan)) {
+                return $this->error([], $msg);
             }
 
             // What this change costs now and which dates it covers (PlanChangeService): an upgrade pays
@@ -303,6 +309,11 @@ class SubscriptionController extends Controller
             return $this->error([], $msg);
         }
 
+        // Free (or any capped plan) must cover the owner's units: refuse at selection, not at the end.
+        if ($msg = app(\App\Services\Subscription\PlanChangeService::class)->unitCapRefusal((int) auth()->id(), $package)) {
+            return $this->error([], $msg);
+        }
+
         // Paid days left on a subscription → the owner chooses: switch now (those days are given up)
         // or when the paid period ends. Nothing is pre-chosen.
         $paid = app(\App\Services\Subscription\PlanChangeService::class)->livePaidPlan((int) auth()->id());
@@ -351,6 +362,12 @@ class SubscriptionController extends Controller
 
         // Block leaving transaction mode while a financing facility is active.
         if ($msg = $this->facilityLockMessage($package->pricing_model)) {
+            return back()->with('error', $msg);
+        }
+
+        // The authoritative check (the confirm screen refuses first): the plan must cover their units,
+        // whether they switch now or schedule it for renewal.
+        if ($msg = $planChanges->unitCapRefusal((int) auth()->id(), $package)) {
             return back()->with('error', $msg);
         }
 
