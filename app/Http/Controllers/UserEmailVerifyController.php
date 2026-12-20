@@ -5,7 +5,9 @@ namespace App\Http\Controllers;
 use App\Models\EmailTemplate;
 use App\Services\SmsMail\MailService;
 use App\Services\UserEmailVerifyService;
+use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 
 class UserEmailVerifyController extends Controller
 {
@@ -16,14 +18,42 @@ class UserEmailVerifyController extends Controller
         $this->userEmailVerifyService = new UserEmailVerifyService;
     }
 
-    public function emailVerified($token)
+    /**
+     * The link in the confirmation email. The click that confirms the account also signs the person in: they've
+     * just proved the inbox is theirs, and sending them to a login form lost people. It only works once; after
+     * that the same link leads to the login page.
+     */
+    public function emailVerified(Request $request, $token)
     {
-        $verified =  $this->userEmailVerifyService->emailVerified($token);
-        if ($verified == true) {
-            return redirect()->route('login')->with('success', __('Congratulations! Successfully verified your email.'));
-        } else {
-            return redirect(route('login'));
+        $user = $this->userEmailVerifyService->emailVerified($token);
+
+        if (! $user) {
+            $known = $this->userEmailVerifyService->getUserByToken($token);
+            if (! $known || (int) $known->status !== USER_STATUS_ACTIVE) {
+                return redirect()->route('login')->with('error', __('This confirmation link doesn\'t work. Sign in and we\'ll help you get a new one.'));
+            }
+
+            return Auth::id() === $known->id && $this->home($known)
+                ? redirect()->route($this->home($known))
+                : redirect()->route('login')->with('success', __('Your email is already confirmed. Sign in to continue.'));
         }
+
+        // Someone else is signed in on this browser: confirm the account, but don't switch them.
+        if (! $this->home($user) || (Auth::check() && Auth::id() !== $user->id)) {
+            return redirect()->route('login')->with('success', __('Your email is confirmed. Sign in to continue.'));
+        }
+
+        Auth::login($user);
+        $request->session()->regenerate();
+        $user->forceFill(['last_login_at' => now()])->saveQuietly();
+
+        return redirect()->route($this->home($user))->with('success', __('Your email is confirmed. Welcome in!'));
+    }
+
+    /** Dashboard for the accounts that open by confirming an email; anyone else signs in as usual. */
+    private function home(User $user): ?string
+    {
+        return [USER_ROLE_OWNER => 'owner.dashboard', USER_ROLE_AFFILIATE => 'affiliate.dashboard'][(int) $user->role] ?? null;
     }
 
     public function emailVerify($token)

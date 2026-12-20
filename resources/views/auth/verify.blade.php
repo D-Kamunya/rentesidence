@@ -21,7 +21,7 @@
                 <p class="cs-auth__hint">
                     {{ __('You\'re almost in. We\'ve sent a verification link to') }}
                     <strong style="color:#dbeafe;">{{ $maskedEmail ?? __('your email') }}</strong>.
-                    {{ __('Open it to activate your account, then sign in and start setting up. It usually arrives within a minute.') }}
+                    {{ __('Open it and your account opens, ready to set up. It usually arrives within a minute.') }}
                 </p>
 
                 @if (session('resent'))

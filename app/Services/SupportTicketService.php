@@ -154,6 +154,12 @@ class SupportTicketService
         return $reply;
     }
 
+    /** An automatic message to someone who can't sign in yet: email only, no thread. $nudge: see emailRequester(). */
+    public function emailSignedOut(User $user, array $nudge): void
+    {
+        $this->emailRequester(null, $user, $nudge['subject'], $nudge['text'], $nudge);
+    }
+
     /**
      * Email the thread's requester a CS-branded copy of an admin message (reusing LifecycleMail, so it's
      * on-brand by construction) with a link to view & reply. Fail-safe: a mail hiccup never breaks the
@@ -161,23 +167,32 @@ class SupportTicketService
      *
      * $nudge = ['subject' => ..., 'text' => ..., 'button' => ['url' => ..., 'label' => ...]] for automatic
      * messages: the email carries its own subject and text and its button opens the step itself; the
-     * thread becomes a secondary link.
+     * thread becomes a secondary link. Without a thread (someone who can't sign in) the links that need an
+     * account are left out.
      */
     private function emailRequester(?SupportTicket $ticket, ?User $requester, string $subject, string $body, array $nudge = []): void
     {
         try {
-            if (! $ticket || ! $requester || ! $requester->email) {
+            if ((! $ticket && ! $nudge) || ! $requester || ! $requester->email) {
                 return;
             }
 
             $appName = getOption('app_name') ?: 'Centresidence';
-            $url     = \Illuminate\Support\Facades\Route::has('support.show') ? route('support.show', $ticket->id) : url('/');
+            $url     = $ticket && \Illuminate\Support\Facades\Route::has('support.show') ? route('support.show', $ticket->id) : url('/');
 
             if ($nudge) {
                 // Optional: Settings > General > Support WhatsApp Number. Empty or unusable → no WhatsApp link.
                 $number   = app(PropertyPageService::class)->whatsappNumber(getOption('support_whatsapp'));
                 $whatsapp = $number ? 'https://wa.me/' . $number . '?text=' . rawurlencode(__('Hello, I need help with my :app account.', ['app' => $appName]) . ' (' . $nudge['subject'] . ')') : null;
                 $link = fn (string $href, string $label) => '<a href="' . e($href) . '" style="color:#185FA5;font-weight:600;">' . e($label) . '</a>';
+
+                $help = $ticket
+                    ? e(__('Stuck or have a question?')) . ' '
+                        . ($whatsapp ? $link($whatsapp, __('WhatsApp us')) . ' ' . e(__('or')) . ' ' . $link($url, __('message us in your account')) : $link($url, __('Message our team')))
+                        . ' ' . e(__('and a person will answer.')) . '<br>'
+                        . e(__('Can\'t remember your password?')) . ' ' . $link(route('password.request'), __('Set a new one'))
+                    : ($whatsapp ? e(__('Link not working?')) . ' ' . $link($whatsapp, __('WhatsApp us')) . ' ' . e(__('and a person will help.')) . '<br>' : '')
+                        . e(__('If you didn\'t open this account, ignore this email.'));
 
                 \Illuminate\Support\Facades\Mail::to($requester->email)->queue(new \App\Mail\LifecycleMail($nudge['subject'], [
                     'preheader' => \Illuminate\Support\Str::limit(trim(preg_replace('/\s+/', ' ', $nudge['text'])), 120),
@@ -186,10 +201,7 @@ class SupportTicketService
                     'blocks'    => [
                         ['type' => 'text', 'html' => nl2br(e($nudge['text']))],
                         ['type' => 'button', 'url' => $nudge['button']['url'], 'label' => $nudge['button']['label']],
-                        ['type' => 'text', 'html' => e(__('Stuck or have a question?')) . ' '
-                            . ($whatsapp ? $link($whatsapp, __('WhatsApp us')) . ' ' . e(__('or')) . ' ' . $link($url, __('message us in your account')) : $link($url, __('Message our team')))
-                            . ' ' . e(__('and a person will answer.')) . '<br>'
-                            . e(__('Can\'t remember your password?')) . ' ' . $link(route('password.request'), __('Set a new one'))],
+                        ['type' => 'text', 'html' => $help],
                     ],
                 ]));
                 return;
