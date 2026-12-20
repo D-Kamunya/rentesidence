@@ -138,7 +138,7 @@ class AdminWalletAccountsService
                     'empty' => __('No transactions yet'),
                     'rows'  => $wallet->transactions()->latest()->latest('id')->take(10)->get()->map(fn ($t) => [
                         $this->date($t->created_at),
-                        $t->transaction_source === 'rent' ? __('Rent') : __('Marketplace'),
+                        $t->sourceLabel(),
                         ['text' => ucfirst((string) $t->type), 'tone' => $t->type === 'credit' ? 'green' : 'red'],
                         $this->money($t->net_amount),
                         (string) $t->description,

@@ -92,18 +92,35 @@ class CommissionService
      */
     public function releaseSettlement(ProductOrder $order): ?WalletTransaction
     {
-        if (in_array($order->settlement_status, [SETTLEMENT_STATUS_RELEASED, SETTLEMENT_STATUS_REFUNDED], true)) {
-            return null;
-        }
+        return DB::transaction(function () use ($order) {
+            // Decide on the row as it is NOW, locked: the caller may have loaded it before a refund
+            // finished, and releasing then would pay the owner for a sale the buyer got back.
+            $now = ProductOrder::whereKey($order->id)->lockForUpdate()->first();
+            if (! $now
+                || in_array($now->settlement_status, [SETTLEMENT_STATUS_RELEASED, SETTLEMENT_STATUS_REFUNDED], true)
+                || in_array($now->refund_status, [REFUND_STATUS_REQUESTED, REFUND_STATUS_PROCESSING, REFUND_STATUS_REFUNDED], true)) {
+                return null;
+            }
 
-        $wt = $this->processOrderCommission($order);
+            $wt = $this->processOrderCommission($order);
 
-        $order->forceFill([
-            'settlement_status'      => SETTLEMENT_STATUS_RELEASED,
-            'settlement_released_at' => now(),
-        ])->save();
+            $order->forceFill([
+                'settlement_status'      => SETTLEMENT_STATUS_RELEASED,
+                'settlement_released_at' => now(),
+            ])->save();
 
-        return $wt;
+            return $wt;
+        });
+    }
+
+    /**
+     * Did this order's money actually reach us? payment_status can't answer that: an owner marking an
+     * order delivered sets it to paid. Money is only ever HELD by a confirmed payment.
+     */
+    public function moneyReceived(ProductOrder $order): bool
+    {
+        return in_array($order->settlement_status, [SETTLEMENT_STATUS_HELD, SETTLEMENT_STATUS_RELEASED], true)
+            || $this->alreadyCredited($order);
     }
 
     /** Has this order already been credited to the owner's wallet? */
@@ -265,13 +282,16 @@ class CommissionService
      */
     public function requestRefund(ProductOrder $order): void
     {
-        if (in_array($order->refund_status, [REFUND_STATUS_PROCESSING, REFUND_STATUS_REFUNDED], true)) {
-            return; // already in-flight or done
-        }
-        $order->forceFill([
-            'payment_status' => PRODUCT_ORDER_STATUS_REFUND_PENDING,
-            'refund_status'  => REFUND_STATUS_REQUESTED,
-        ])->save();
+        // One conditional write: a stale page must not put a refund that is already being sent (or done)
+        // back in the queue, where it could be approved and paid a second time.
+        ProductOrder::whereKey($order->id)
+            ->where(fn ($q) => $q->whereNull('refund_status')
+                ->orWhereNotIn('refund_status', [REFUND_STATUS_PROCESSING, REFUND_STATUS_REFUNDED]))
+            ->update([
+                'payment_status' => PRODUCT_ORDER_STATUS_REFUND_PENDING,
+                'refund_status'  => REFUND_STATUS_REQUESTED,
+            ]);
+        $order->refresh();
     }
 
     /**
@@ -290,6 +310,10 @@ class CommissionService
         $phone = $buyer?->contact_number;
         if (empty($phone)) {
             return ['ok' => false, 'message' => __('The buyer has no M-Pesa phone number on file to refund to.')];
+        }
+
+        if (! $this->moneyReceived($order)) {
+            return ['ok' => false, 'message' => __('We have no record of receiving money for this order, so there is nothing to refund. Decline the request, or check the M-Pesa statement first.')];
         }
 
         $amount = (float) $order->transaction_amount; // full gross the buyer paid

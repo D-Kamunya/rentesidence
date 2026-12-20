@@ -125,7 +125,6 @@
                                         <option value="">{{ __('All Types') }}</option>
                                         <option value="credit">{{ __('Credit') }}</option>
                                         <option value="debit">{{ __('Debit') }}</option>
-                                        <option value="withdrawal">{{ __('Withdrawal') }}</option>
                                         <option value="refund">{{ __('Refund') }}</option>
                                     </select>
                                 </div>
@@ -144,7 +143,7 @@
                                 <span class="wl-tab__count">{{ $marketplaceTransactions->total() }}</span>
                             </button>
 
-                            @if($isTransactionModel)
+                            @if($isTransactionModel || $rentTransactions->total())
                                 <button class="wl-tab" data-tab="rent">
                                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
                                         <path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"
@@ -155,6 +154,18 @@
                                     <span class="wl-tab__count">{{ $rentTransactions->total() }}</span>
                                 </button>
                             @endif
+
+                            @if($tokenTransactions->total())
+                                <button class="wl-tab" data-tab="token">
+                                    {{ __('Utility Tokens') }}
+                                    <span class="wl-tab__count">{{ $tokenTransactions->total() }}</span>
+                                </button>
+                            @endif
+
+                            <button class="wl-tab" data-tab="withdrawals">
+                                {{ __('Withdrawals') }}
+                                <span class="wl-tab__count">{{ $withdrawalTransactions->total() }}</span>
+                            </button>
                         </div>
 
                         {{-- ── Marketplace Tab ── --}}
@@ -207,12 +218,12 @@
                                 </table>
                             </div>
                             @if($marketplaceTransactions->hasPages())
-                            <div class="wl-pagination">{{ $marketplaceTransactions->appends(['rent_page' => $rentTransactions->currentPage()])->links() }}</div>
+                            <div class="wl-pagination">{{ $marketplaceTransactions->withQueryString()->fragment('tab-marketplace')->links() }}</div>
                             @endif
                         </div>
 
                         {{-- ── Rent Tab ── --}}
-                        @if($isTransactionModel)
+                        @if($isTransactionModel || $rentTransactions->total())
                             <div id="tab-rent" class="wl-tab-panel" style="display:none;">
                                 <div class="table-responsive">
                                     <table class="wl-table" id="rentTable">
@@ -277,10 +288,50 @@
                                     </table>
                                 </div>
                                 @if($rentTransactions->hasPages())
-                                <div class="wl-pagination">{{ $rentTransactions->appends(['mp_page' => $marketplaceTransactions->currentPage()])->links() }}</div>
+                                <div class="wl-pagination">{{ $rentTransactions->withQueryString()->fragment('tab-rent')->links() }}</div>
                                 @endif
                             </div>
                         @endif
+
+                        {{-- ── Utility tokens and withdrawals: what moved, how much, which way ── --}}
+                        @foreach(['token' => $tokenTransactions, 'withdrawals' => $withdrawalTransactions] as $tab => $rows)
+                            @continue($tab === 'token' && ! $rows->total())
+                            <div id="tab-{{ $tab }}" class="wl-tab-panel" style="display:none;">
+                                <div class="table-responsive">
+                                    <table class="wl-table" id="{{ $tab }}Table">
+                                        <thead>
+                                            <tr>
+                                                <th>{{ __('Date') }}</th>
+                                                <th>{{ __('Description') }}</th>
+                                                <th>{{ $tab === 'token' ? __('Net') : __('Amount') }}</th>
+                                                <th>{{ __('Type') }}</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            @forelse($rows as $txn)
+                                            <tr data-type="{{ $txn->type }}">
+                                                <td class="wl-td-date">{{ $txn->created_at->format('d M Y, H:i') }}</td>
+                                                <td class="wl-td-desc">{{ $txn->description }}</td>
+                                                <td class="wl-td-amount wl-td-amount--net">KSh {{ number_format($txn->net_amount, 2) }}</td>
+                                                <td>
+                                                    <span class="wl-badge wl-badge--{{ $txn->type }}">
+                                                        <span class="wl-badge__dot"></span>{{ ucfirst($txn->type) }}
+                                                    </span>
+                                                </td>
+                                            </tr>
+                                            @empty
+                                            <tr>
+                                                <td colspan="4" class="wl-empty"><p>{{ __('No withdrawals yet.') }}</p></td>
+                                            </tr>
+                                            @endforelse
+                                        </tbody>
+                                    </table>
+                                </div>
+                                @if($rows->hasPages())
+                                <div class="wl-pagination">{{ $rows->withQueryString()->fragment('tab-' . $tab)->links() }}</div>
+                                @endif
+                            </div>
+                        @endforeach
 
                     </div>{{-- /.wl-panel --}}
 
@@ -671,7 +722,7 @@ document.addEventListener('DOMContentLoaded', function () {
     // ── Type filter ───────────────────────────────────────────
     function applyTypeFilter() {
         var val = document.getElementById('typeFilter').value;
-        ['mpTable', 'rentTable'].forEach(function (tableId) {
+        ['mpTable', 'rentTable', 'tokenTable', 'withdrawalsTable'].forEach(function (tableId) {
             var table = document.getElementById(tableId);
             if (!table) return;
             table.querySelectorAll('tbody tr[data-type]').forEach(function (row) {
@@ -680,6 +731,10 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
     document.getElementById('typeFilter').addEventListener('change', applyTypeFilter);
+
+    // A page link inside a tab comes back to that tab (#tab-…), not to the first one.
+    var landed = document.querySelector('.wl-tab[data-tab="' + location.hash.replace(/^#tab-/, '').replace(/[^a-z]/g, '') + '"]');
+    if (landed) landed.click();
 
     // ── Withdraw modal ────────────────────────────────────────
     var wdModal     = document.getElementById('withdrawModal');

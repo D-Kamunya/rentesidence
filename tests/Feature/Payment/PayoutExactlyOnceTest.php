@@ -54,6 +54,8 @@ class PayoutExactlyOnceTest extends TestCase
         Schema::create('product_orders', function ($t) { $t->id(); $t->string('order_id')->nullable(); $t->unsignedBigInteger('user_id')->nullable(); $t->decimal('transaction_amount', 14, 2)->default(0); foreach (['refund_status', 'refund_reference', 'settlement_status', 'payment_status', 'order_status'] as $c) { $t->string($c)->nullable(); } $t->decimal('refund_amount', 14, 2)->nullable(); $t->timestamp('refunded_at')->nullable(); $t->softDeletes(); $t->timestamps(); });
         Schema::create('referral_payouts', function ($t) { $t->id(); $t->unsignedBigInteger('referrer_user_id'); $t->decimal('amount', 12, 2); foreach (['currency', 'phone', 'settlement_method', 'mpesa_reference', 'transaction_id'] as $c) { $t->string($c)->nullable(); } $t->string('status')->default('pending'); $t->timestamp('processed_at')->nullable(); $t->text('notes')->nullable(); $t->timestamps(); });
         Schema::create('landlord_referrals', function ($t) { $t->id(); $t->unsignedBigInteger('referrer_user_id'); $t->string('status')->default('confirmed'); $t->unsignedBigInteger('payout_id')->nullable(); $t->decimal('reward_amount', 12, 2)->default(0); $t->timestamp('paid_at')->nullable(); $t->timestamps(); });
+        Schema::create('currencies', function ($t) { $t->id(); $t->string('currency_code'); $t->string('symbol'); $t->string('currency_placement')->default('before'); $t->string('current_currency')->nullable(); $t->softDeletes(); $t->timestamps(); });
+        DB::table('currencies')->insert(['currency_code' => 'KES', 'symbol' => 'KSh', 'current_currency' => 'on']);
         Schema::create('settings', function ($t) { $t->id(); $t->string('option_key')->unique(); $t->text('option_value')->nullable(); $t->timestamps(); });
 
         $this->b2c = new class extends MpesaB2CService {
@@ -219,6 +221,30 @@ class PayoutExactlyOnceTest extends TestCase
         $this->assertStringContainsString('200.00', $values);
     }
 
+    public function test_the_owner_page_lists_each_movement_under_its_own_tab(): void
+    {
+        $wallet = $this->wallet();
+        \Illuminate\Support\Facades\View::getFinder()->prependLocation(dirname(__DIR__) . '/Affiliate/dashboard-views');
+        Schema::create('owners', function ($t) { $t->id(); $t->unsignedBigInteger('user_id'); $t->softDeletes(); $t->timestamps(); });
+        $this->mock(\App\Services\DepositService::class)->shouldReceive('totalHeldForOwner')->andReturn(0.0);
+        WalletTransaction::create(['owner_wallet_id' => $wallet->id, 'transaction_source' => 'token', 'gross_amount' => 60, 'net_amount' => 55, 'type' => 'credit', 'description' => 'Token sale']);
+        WalletTransaction::create(['owner_wallet_id' => $wallet->id, 'transaction_source' => 'marketplace', 'gross_amount' => 100, 'net_amount' => 97, 'type' => 'credit', 'description' => 'Shop sale']);
+        [$a] = $this->ask(300);
+        (new OwnerWalletController)->rejectWithdrawal($a);
+
+        $html = (new OwnerWalletController)->index()->render();
+        $dom  = new \DOMDocument;
+        @$dom->loadHTML('<?xml encoding="utf-8">' . $html);
+        $rows = fn (string $tab) => array_map(
+            fn ($td) => trim($td->textContent),
+            iterator_to_array((new \DOMXPath($dom))->query("//div[@id='tab-{$tab}']//td[contains(@class,'wl-td-desc')]"))
+        );
+        $this->assertSame(['Shop sale'], $rows('marketplace'));
+        $this->assertSame(['payment'], $rows('rent'));
+        $this->assertSame(['Token sale'], $rows('token'));
+        $this->assertSame(["Refund — rejected withdrawal #{$a->id}", "Withdrawal #{$a->id} — rejected (refunded)"], $rows('withdrawals'));
+    }
+
     public function test_a_request_is_whole_cents(): void
     {
         $wallet = $this->wallet();
@@ -277,12 +303,36 @@ class PayoutExactlyOnceTest extends TestCase
         $this->assertSame(AFFILIATE_WITHDRAWAL_APPROVED, (int) $a->fresh()->status);
     }
 
+    /** A repeated callback must not tell anyone twice that they were paid, or that a payout failed. */
+    public function test_repeated_callbacks_notify_once(): void
+    {
+        $user = $this->wallet()->user;
+        \App\Models\Affiliate::create(['id' => 1, 'user_id' => $user->id]);
+
+        foreach ([[true, 'TX', null, 0], [false, null, 'failed', 1]] as $result) {
+            Queue::fake();
+            [$a, $b] = $this->affiliateAsk(AFFILIATE_WITHDRAWAL_PROCESSING);
+            $a->load('affiliate.user');
+            $this->settle('reconcileAffiliateB2C', $a, ...$result);
+            $this->settle('reconcileAffiliateB2C', $b, ...$result);
+            Queue::assertPushed(SendWalletNotificationJob::class, 1);
+        }
+
+        [$a] = $this->ask(100);
+        $a->update(['status' => 'processing']);
+        $b = WithdrawalRequest::find($a->id);
+        Queue::fake();
+        $this->settle('reconcileOwnerB2C', $a, true, null, 0);
+        $this->settle('reconcileOwnerB2C', $b, true, null, 0);
+        Queue::assertPushed(SendWalletNotificationJob::class, 1);
+    }
+
     // ── the two other payouts on the same M-Pesa rail ──
 
     public function test_a_marketplace_refund_is_sent_once(): void
     {
         $buyer = User::create(['first_name' => 'B', 'contact_number' => '0712000222']);
-        $id = ProductOrder::create(['order_id' => 'O1', 'user_id' => $buyer->id, 'transaction_amount' => 500, 'refund_status' => REFUND_STATUS_REQUESTED])->id;
+        $id = ProductOrder::create(['order_id' => 'O1', 'user_id' => $buyer->id, 'transaction_amount' => 500, 'refund_status' => REFUND_STATUS_REQUESTED, 'settlement_status' => SETTLEMENT_STATUS_HELD])->id;
         [$a, $b] = [ProductOrder::find($id), ProductOrder::find($id)];
         $svc = app(CommissionService::class);
         $this->b2c->during = fn () => $this->assertFalse($svc->approveAndSendRefund($b)['ok']);
@@ -294,9 +344,39 @@ class PayoutExactlyOnceTest extends TestCase
         $this->assertSame(REFUND_STATUS_PROCESSING, ProductOrder::find($id)->refund_status);
 
         [$a, $b] = [ProductOrder::find($id), ProductOrder::find($id)];
+        [$a, $b, $c] = [ProductOrder::find($id), ProductOrder::find($id), ProductOrder::find($id)];
+        Queue::fake();
         $svc->handleRefundResult($a, true, 'TX');
+        $svc->handleRefundResult($c, true, 'TX'); // repeated callback
+        Queue::assertPushed(\App\Jobs\SendOrderStatusNotificationJob::class, 1);
         $svc->handleRefundResult($b, false); // late timeout
         $this->assertSame(REFUND_STATUS_REFUNDED, ProductOrder::find($id)->refund_status);
+    }
+
+    public function test_no_refund_is_paid_for_money_that_never_arrived(): void
+    {
+        $buyer = User::create(['first_name' => 'B', 'contact_number' => '0712000222']);
+        // Never paid for: the owner marked it delivered, which alone sets it to "paid".
+        $order = ProductOrder::create(['order_id' => 'O2', 'user_id' => $buyer->id, 'transaction_amount' => 500, 'payment_status' => ORDER_PAYMENT_STATUS_PAID, 'refund_status' => REFUND_STATUS_REQUESTED]);
+
+        $this->assertFalse(app(CommissionService::class)->approveAndSendRefund($order)['ok']);
+        $this->assertSame(0, $this->b2c->sent);
+        $this->assertSame(REFUND_STATUS_REQUESTED, $order->fresh()->refund_status, 'still there for the admin to decline');
+    }
+
+    public function test_a_stale_page_cannot_requeue_a_refund_being_sent_or_release_a_refunded_sale(): void
+    {
+        $id = ProductOrder::create(['order_id' => 'O3', 'user_id' => 1, 'transaction_amount' => 500, 'settlement_status' => SETTLEMENT_STATUS_HELD])->id;
+        $stale = [ProductOrder::find($id), ProductOrder::find($id)];
+        ProductOrder::whereKey($id)->update(['refund_status' => REFUND_STATUS_PROCESSING]);
+
+        app(CommissionService::class)->requestRefund($stale[0]);
+        $this->assertSame(REFUND_STATUS_PROCESSING, ProductOrder::find($id)->refund_status);
+
+        ProductOrder::whereKey($id)->update(['refund_status' => REFUND_STATUS_REFUNDED, 'settlement_status' => SETTLEMENT_STATUS_REFUNDED]);
+        $this->assertNull(app(CommissionService::class)->releaseSettlement($stale[1]));
+        $this->assertSame(SETTLEMENT_STATUS_REFUNDED, ProductOrder::find($id)->settlement_status);
+        $this->assertSame(0, WalletTransaction::count());
     }
 
     public function test_a_referral_reward_is_settled_once(): void
@@ -306,10 +386,56 @@ class PayoutExactlyOnceTest extends TestCase
         [$a, $b] = [ReferralPayout::find($id), ReferralPayout::find($id)];
         $svc = new LandlordReferralService;
 
-        $svc->settlePayoutManually($a, 'cash');
-        $svc->cancelPayout($b, 'declined');
+        $this->assertTrue($svc->settlePayoutManually($a, 'cash'));
+        $this->assertFalse($svc->cancelPayout($b, 'declined'));
 
         $this->assertSame(ReferralPayout::STATUS_PAID, ReferralPayout::find($id)->status);
         $this->assertSame($id, (int) LandlordReferral::first()->payout_id);
+    }
+
+    public function test_a_declined_referral_reward_cannot_also_be_settled(): void
+    {
+        [$id, $a, $b] = $this->referralPayout('pending');
+        $svc = new LandlordReferralService;
+
+        $this->assertTrue($svc->cancelPayout($a, 'declined'));
+        $this->assertFalse($svc->settlePayoutManually($b, 'cash'));
+        $this->assertSame(ReferralPayout::STATUS_CANCELLED, ReferralPayout::find($id)->status);
+    }
+
+    public function test_referral_reward_callbacks_settle_once(): void
+    {
+        $svc = new LandlordReferralService;
+        [$id, $a, $b] = $this->referralPayout('processing');
+        $c = ReferralPayout::find($id);
+
+        $svc->reconcilePayout($a, true, 'TX');
+        $paidAt = (string) LandlordReferral::first()->paid_at;
+        $this->travel(1)->hours();
+        $svc->reconcilePayout($b, true, 'TX');          // repeated callback
+        $svc->reconcilePayout($c, false, null, 'late'); // late timeout: must not make the reward payable again
+
+        $this->assertSame(ReferralPayout::STATUS_PAID, ReferralPayout::find($id)->status);
+        $this->assertSame([$id, $paidAt], [(int) LandlordReferral::first()->payout_id, (string) LandlordReferral::first()->paid_at]);
+    }
+
+    public function test_a_referral_reward_is_sent_once(): void
+    {
+        [, $a, $b] = $this->referralPayout('pending');
+        $c = app(\App\Http\Controllers\Admin\ReferralPayoutController::class);
+        $this->b2c->during = fn () => $c->approvePayout($this->request(['method' => 'b2c']), $b);
+
+        $c->approvePayout($this->request(['method' => 'b2c']), $a);
+
+        $this->assertSame(1, $this->b2c->sent);
+        $this->assertSame(ReferralPayout::STATUS_PROCESSING, $a->fresh()->status);
+    }
+
+    private function referralPayout(string $status): array
+    {
+        $id = ReferralPayout::create(['referrer_user_id' => 1, 'amount' => 600, 'phone' => '+254712000333', 'status' => $status])->id;
+        LandlordReferral::create(['referrer_user_id' => 1, 'payout_id' => $id, 'reward_amount' => 600, 'status' => 'confirmed']);
+
+        return [$id, ReferralPayout::find($id), ReferralPayout::find($id)];
     }
 }
