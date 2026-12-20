@@ -34,10 +34,10 @@ class AffiliateService
             $user->contact_number =  $data['contact_number'];
             $user->email =  $data['email'];
             $user->password = Hash::make($plainPassword);
-            $user->status = USER_STATUS_UNVERIFIED;
+            $user->forceFill(UserEmailVerifyService::newAccount());
             $user->role = USER_ROLE_AFFILIATE;
             $user->must_change_password = 1;
-            $user->verify_token = str_replace('-', '', Str::uuid()->toString());
+            $user->verify_token = UserEmailVerifyService::newToken();
             $user->save();
 
             $affiliate = new Affiliate();
@@ -101,27 +101,7 @@ class AffiliateService
             // Welcome email
             $mailService->sendWelcomeMail($emails, getOption('app_name') . ' ' . __('welcomes you'), __('You have successfully been registered'), $user->id, $teamLead ? ['team_lead' => $teamLead] : []);
 
-            // Email verification
-            if (getOption('email_verification_status', 0) == ACTIVE) {
-                $subject = __('Account Verification') . ' ' . getOption('app_name');
-                $message = __('Thank you for creating a new account. Please verify your account');
-
-                // BUGFIX: Replaced undefined variable $affiliateUserId with $user->id.
-                // The previous variable caused a Fatal Error (Undefined Variable) in environments 
-                // with strict error reporting or PHP 8+, preventing the registration flow 
-                // from completing when email verification is enabled.
-                $mailService->sendUserEmailVerificationMail($emails, $subject, $message, $user, $user->id);
-                return redirect()->route('user.email.verify', $user->verify_token);
-            
-            } else {
-                $user->status = USER_STATUS_ACTIVE;
-                $user->email_verified_at = Carbon::now()->format("Y-m-d H:i:s");
-                $user->save();
-            }
-        } else {
-            $user->status = USER_STATUS_ACTIVE;
-            $user->email_verified_at = Carbon::now()->format("Y-m-d H:i:s");
-            $user->save();
+            app(UserEmailVerifyService::class)->send($user); // only when confirmation is on
         }
     }
 

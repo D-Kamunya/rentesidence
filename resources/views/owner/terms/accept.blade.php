@@ -6,6 +6,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="csrf-token" content="{{ csrf_token() }}">
 <title>{{ __('Terms & Conditions') }} — {{ $app }}</title>
+@if(session('fb_complete_registration')) {{-- a new owner's first page: count the sign-up for the ads --}}
+    @include('common.partials.meta-pixel')
+@endif
 <style>
   *{box-sizing:border-box; margin:0; padding:0}
   body{background:#0B1526; color:#1F2A37;

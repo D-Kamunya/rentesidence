@@ -7,6 +7,7 @@
             <div class="page-content-wrapper bg-white p-30 radius-20">
                 <div class="container">
 
+                    @include('common.partials.confirm-email')
                     {{-- Lapsed plan over the Free cap: grace countdown or the paused screen (login nudge). --}}
                     @unless(session('demo_mode'))
                         @include('owner.partials.standing-card')

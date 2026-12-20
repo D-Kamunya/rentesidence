@@ -239,6 +239,11 @@ class OwnerWalletController extends Controller
             'phone'  => ['required', 'string', 'regex:/^[71]\d{8}$/'],
         ]);
  
+        $confirm = app(\App\Services\UserEmailVerifyService::class);
+        if ($confirm->needsConfirming(auth()->user())) {
+            return response()->json(['success' => false, 'error' => $confirm->withdrawalMessage(auth()->user())]);
+        }
+
         $wallet = OwnerWallet::forUser(auth()->id());
         $amount = round((float) $request->amount, 2); // wallet money is whole cents
  

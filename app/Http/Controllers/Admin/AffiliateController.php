@@ -144,6 +144,9 @@ class AffiliateController extends Controller
             $user->contact_number = $validated['contact_number'];
             $user->email          = $validated['email'];
             $user->save();
+            if ($user->wasChanged('email')) {
+                app(\App\Services\UserEmailVerifyService::class)->send($user->refresh());
+            }
 
             $affiliate->country = $validated['country'] ?? null;
             $affiliate->county  = $validated['county'] ?? null;

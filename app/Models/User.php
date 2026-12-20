@@ -3,6 +3,7 @@
 namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
+use App\Services\UserEmailVerifyService;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -15,6 +16,24 @@ class User extends Authenticatable
     use HasApiTokens, HasFactory, Notifiable, SoftDeletes;
 
     protected $guarded = [];
+
+    /**
+     * A changed email is a new inbox nobody has proved yet: links sent to the old address stop working, and an
+     * owner or affiliate confirms the new one (while confirmation is on). Here, so every edit form is covered.
+     */
+    protected static function booted(): void
+    {
+        static::updating(function (User $user) {
+            if (! $user->isDirty('email') || strcasecmp((string) $user->getOriginal('email'), (string) $user->email) === 0
+                || ! in_array((int) $user->role, [USER_ROLE_OWNER, USER_ROLE_AFFILIATE], true)) {
+                return;
+            }
+            $user->verify_token = UserEmailVerifyService::newToken();
+            if (UserEmailVerifyService::isOn()) {
+                $user->email_verified_at = null;
+            }
+        });
+    }
 
     public function owner()
     {

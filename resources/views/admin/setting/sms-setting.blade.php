@@ -219,6 +219,8 @@
                                                                         {{ getOption('email_verification_status', 0) != EMAIL_VERIFICATION_STATUS_ACTIVE ? 'selected' : '' }}>
                                                                         {{ __('Inactive') }}</option>
                                                                 </select>
+                                                                <small
+                                                                    class="small">{{ __('Active: new owners and affiliates get in straight away, but confirm their email before they can withdraw. Inactive: nobody is asked. Needs Send Email Status to be Active.') }}</small>
                                                             </div>
                                                         </div>
                                                     </div>

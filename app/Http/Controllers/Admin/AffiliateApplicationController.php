@@ -149,7 +149,7 @@ class AffiliateApplicationController extends Controller
 
                 $existing->password = Hash::make($plainPassword);
                 $existing->must_change_password = 1;
-                $existing->status = USER_STATUS_UNVERIFIED;
+                $existing->status = USER_STATUS_ACTIVE;
                 $existing->save();
 
                 if (! Affiliate::where('user_id', $existing->id)->exists()) {
@@ -175,6 +175,7 @@ class AffiliateApplicationController extends Controller
 
             try {
                 sendLoginDetails($existing, $plainPassword);
+                app(\App\Services\UserEmailVerifyService::class)->send($existing);
             } catch (\Throwable $e) {
                 Log::warning('Affiliate recovery credential delivery failed: ' . $e->getMessage(), ['user_id' => $existing->id]);
             }
