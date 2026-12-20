@@ -12,8 +12,8 @@ use App\Models\Owner;
 use App\Models\Package;
 use App\Models\User;
 use App\Services\SmsMail\MailService;
+use App\Services\UserEmailVerifyService;
 use App\Traits\ResponseTrait;
-use Carbon\Carbon;
 use Exception;
 use Illuminate\Foundation\Auth\SendsPasswordResetEmails;
 use Illuminate\Http\Request;
@@ -39,7 +39,7 @@ class AuthController extends Controller
             $user->contact_number = $request->contact_number;
             $user->email = $request->email;
             $user->password = Hash::make($request->password);
-            $user->status = USER_STATUS_UNVERIFIED;
+            $user->forceFill(UserEmailVerifyService::newAccount());
             $user->role = USER_ROLE_OWNER;
             $user->verify_token = str_replace('-', '', Str::uuid()->toString());
             $user->otp = rand(100000, 999999);
@@ -89,15 +89,7 @@ class AuthController extends Controller
                     }
                     $response['email_verification_status'] = true;
                     $response['email'] = $user->email;
-                } else {
-                    $user->status = USER_STATUS_ACTIVE;
-                    $user->email_verified_at = Carbon::now()->format("Y-m-d H:i:s");
-                    $user->save();
                 }
-            } else {
-                $user->status = USER_STATUS_ACTIVE;
-                $user->email_verified_at = Carbon::now()->format("Y-m-d H:i:s");
-                $user->save();
             }
 
             $message = __(CREATED_SUCCESSFULLY);
@@ -115,9 +107,7 @@ class AuthController extends Controller
             $user = User::where('email', $request->email)->where('otp', $request->otp)->first();
             if ($user) {
                 if ($user->otp_expire >= now()) {
-                    $user->status = USER_STATUS_ACTIVE;
-                    $user->email_verified_at = Carbon::now()->format("Y-m-d H:i:s");
-                    $user->save();
+                    app(UserEmailVerifyService::class)->confirm($user); // never reopens a closed account
                     return $this->success([], __(EMAIL_VERIFIED_SUCCESSFULLY));
                 } else {
                     throw new Exception(__('The Otp has expired. Please re-send'));
@@ -164,9 +154,7 @@ class AuthController extends Controller
                     return $this->success($response, __(SENT_SUCCESSFULLY));
                 }
             }
-            $user->status = USER_STATUS_ACTIVE;
-            $user->email_verified_at = Carbon::now()->format("Y-m-d H:i:s");
-            $user->save();
+            // Confirmation is off: nothing to send, and nothing changes on the account (this is open to anyone).
             return $this->success($response, __(EMAIL_VERIFIED_SUCCESSFULLY));
         } catch (Exception $e) {
             return $this->error([], $e->getMessage());
@@ -185,20 +173,10 @@ class AuthController extends Controller
 
             if (auth()->attempt([$field => $request->email, 'password' => $request->password])) {
                 $user = auth()->user();
-                if (isset($user) && ($user->status == USER_STATUS_UNVERIFIED && $user->role != USER_ROLE_ADMIN)) {
-                    if (getOption('email_verification_status', 0) == 1) {
-                        if (is_null($user->verify_token)) {
-                            $user->verify_token = str_replace('-', '', Str::uuid()->toString());
-                            $user->save();
-                        }
-                        throw new Exception(__(VERIFY_YOUR_EMAIL));
-                    } else {
-                        $user->status = USER_STATUS_ACTIVE;
-                        $user->email_verified_at = Carbon::now()->format("Y-m-d H:i:s");
-                        $user->save();
-                        throw new Exception(__('Please Try Again'));
-                    }
-                } elseif (isset($user) && ($user->status == USER_STATUS_INACTIVE)) {
+                if (app(UserEmailVerifyService::class)->neverOpened($user)) {
+                    app(UserEmailVerifyService::class)->open($user);
+                }
+                if (isset($user) && ($user->status == USER_STATUS_INACTIVE)) {
                     throw new Exception(__('Your account is inactive. Please contact with admin'));
                 } elseif (isset($user) && ($user->status == USER_STATUS_DELETED)) {
                     throw new Exception(__('Your account has been deleted.'));

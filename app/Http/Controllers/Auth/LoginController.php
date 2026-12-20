@@ -6,10 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\LoginRequest;
 use App\Models\User;
 use App\Providers\RouteServiceProvider;
+use App\Services\UserEmailVerifyService;
 use Illuminate\Foundation\Auth\AuthenticatesUsers;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Str;
 
 class LoginController extends Controller
 {
@@ -71,21 +70,10 @@ class LoginController extends Controller
         }
 
         $user = User::where('email', $request->email)->first();
-        if (isset($user) && ($user->status == USER_STATUS_UNVERIFIED && $user->role != USER_ROLE_ADMIN)) {
-            if (getOption('email_verification_status', 0) == 1) {
-                if (is_null($user->verify_token)) {
-                    $user->verify_token = str_replace('-', '', Str::uuid()->toString());
-                    $user->save();
-                }
-                $token = $user->verify_token;
-                Auth::logout();
-                return redirect()->route('user.email.verify', $token)->with('error', __('Verify Your Account'));
-            } else {
-                $user->status = USER_STATUS_ACTIVE;
-                $user->email_verified_at = Carbon::now()->format("Y-m-d H:i:s");
-                $user->save();
-            }
-        } elseif (isset($user) && ($user->status == USER_STATUS_INACTIVE)) {
+        if (app(UserEmailVerifyService::class)->neverOpened($user)) {
+            app(UserEmailVerifyService::class)->open($user); // confirming the email no longer comes before signing in
+        }
+        if (isset($user) && ($user->status == USER_STATUS_INACTIVE)) {
             Auth::logout();
             return redirect("login")->with('error', __('Your account is inactive. Please contact with admin'));
         } elseif (isset($user) && ($user->status == USER_STATUS_DELETED)) {

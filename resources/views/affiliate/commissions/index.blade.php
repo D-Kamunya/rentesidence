@@ -10,6 +10,7 @@
                     @php
                         $pageTitle = 'Earnings';
                     @endphp
+                    @include('common.partials.confirm-email')
                     {{-- ── Page Header ── --}}
                     <div class="cmx-header">
                         <div>

@@ -72,6 +72,7 @@ class ProfileController extends Controller
             $user->email = $request->email;
 
             $user->save();
+            $emailChanged = $user->wasChanged('email');
             if (auth()->user()->role == USER_ROLE_OWNER) {
                 $owner = Owner::where('user_id', auth()->id())->first();
                 $owner->print_name = $request->print_name;
@@ -142,6 +143,9 @@ class ProfileController extends Controller
                 }
             }
             DB::commit();
+            if ($emailChanged) {
+                app(\App\Services\UserEmailVerifyService::class)->send($user->refresh());
+            }
         } catch (\Throwable $e) {
             DB::rollback();
             // Was flashing errors as 'success' (green) — surface them as errors instead.

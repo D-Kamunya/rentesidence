@@ -9,6 +9,7 @@
                     @php
                         $pageTitle = 'Wallet';
                     @endphp
+                    @include('common.partials.confirm-email')
                     {{-- ── Page Header ── --}}
                     <div class="wl-header">
                         <div>

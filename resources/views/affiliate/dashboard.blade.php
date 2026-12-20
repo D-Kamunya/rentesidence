@@ -38,6 +38,7 @@
                         };
                     @endphp
 
+                    @include('common.partials.confirm-email')
                     {{-- ══ Personal hero — same brand photo (storefront-cover.jpg) the twin pages fall back to
                          when there's no user photo, so every "no photo available" surface reads as one system ══ --}}
                     <div class="afd-hero mb-4">

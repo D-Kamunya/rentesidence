@@ -3,13 +3,13 @@
 namespace App\Http\Controllers\Saas;
 
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\EnsureTermsAccepted;
 use App\Http\Requests\OwnerSelfRegisterRequest;
-use App\Models\EmailTemplate;
 use App\Models\Owner;
 use App\Models\Package;
 use App\Models\User;
 use App\Services\SmsMail\MailService;
-use Carbon\Carbon;
+use App\Services\UserEmailVerifyService;
 use Exception;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -52,9 +52,9 @@ class OwnerAuthController extends Controller
             $user->contact_number = $request->contact_number;
             $user->email = $request->email;
             $user->password = Hash::make($request->password);
-            $user->status = USER_STATUS_UNVERIFIED;
+            $user->forceFill(UserEmailVerifyService::newAccount());
             $user->role = USER_ROLE_OWNER;
-            $user->verify_token = str_replace('-', '', Str::uuid()->toString());
+            $user->verify_token = UserEmailVerifyService::newToken();
             $user->save();
 
             $owner = new Owner();
@@ -81,8 +81,7 @@ class OwnerAuthController extends Controller
 
             DB::commit();
 
-            // Meta Pixel: flag this request's next page (email-verify, or the dashboard on
-            // instant activation) to fire a CompleteRegistration conversion event — so Facebook
+            // Meta Pixel: flag this request's next page (the terms page) to fire a CompleteRegistration conversion event — so Facebook
             // can optimise ads toward real landlord signups, not just page views. Fail-safe.
             session()->flash('fb_complete_registration', true);
 
@@ -110,49 +109,22 @@ class OwnerAuthController extends Controller
             \App\Services\OwnerWelcomeService::send($user);
 
             if (getOption('send_email_status', 0) == ACTIVE) {
-                $emails = [$user->email];
-                $subject = getOption('app_name') . ' ' . __('welcome you');
-                $message = __('You have successfully been registered');
-                $ownerUserId = $user->id;
-
-                $mailService = new MailService;
-
-                if (getOption('email_verification_status', 0) == ACTIVE) {
-                    // Only the confirmation email for now: the welcome email says "your account is ready, sign in",
-                    // which isn't true until they confirm. Their welcome is waiting in the app.
-                    $subject = __('Account Verification') . ' ' . getOption('app_name');
-                    $message = __('Thank you for creating a new account. Please verify your account');
-                    $template = EmailTemplate::where('owner_user_id', $ownerUserId)->where('category', EMAIL_TEMPLATE_EMAIL_VERIFY)->where('status', ACTIVE)->first();
-                    if ($template) {
-                        $customizedFieldsArray = [
-                            '{{user_name}}' => $user->name,
-                            '{{verify_link}}' => route('user.email.verified', $user->verify_token),
-                            '{{otp}}' => $user->otp,
-                            '{{app_name}}' => getOption('app_name'),
-                        ];
-                        $content = getEmailTemplate($template->body, $customizedFieldsArray);
-                        $mailService->sendCustomizeMail($emails, $template->subject, $content);
-                    } else {
-                        $mailService->sendUserEmailVerificationMail($emails, $subject, $message, $user, $ownerUserId);
-                    }
-                    return redirect()->route('user.email.verify', $user->verify_token);
+                // One email, not two: the confirmation email also tells them the account is open.
+                if (UserEmailVerifyService::isOn()) {
+                    app(UserEmailVerifyService::class)->send($user);
                 } else {
-                    $mailService->sendWelcomeMail($emails, $subject, $message, $ownerUserId);
-                    $user->status = USER_STATUS_ACTIVE;
-                    $user->email_verified_at = Carbon::now()->format("Y-m-d H:i:s");
-                    $user->save();
+                    (new MailService)->sendWelcomeMail([$user->email], getOption('app_name') . ' ' . __('welcome you'), __('You have successfully been registered'), $user->id);
                 }
-            } else {
-                $user->status = USER_STATUS_ACTIVE;
-                $user->email_verified_at = Carbon::now()->format("Y-m-d H:i:s");
-                $user->save();
             }
-            $credentials = ['email' => $request->email, 'password' => $request->password];
-            if (Auth::attempt($credentials)) {
-                return redirect()->back()->with('success', __(CREATED_SUCCESSFULLY));
-            } else {
-                return redirect()->back()->with('error', __(SOMETHING_WENT_WRONG));
-            }
+
+            Auth::login($user);
+            $request->session()->regenerate();
+            $user->forceFill(['last_login_at' => now()])->saveQuietly();
+
+            // Straight to the terms page (the dashboard would bounce there): the ad conversion flag above only
+            // survives one page load.
+            return redirect()->route(EnsureTermsAccepted::columnsReady() ? 'owner.terms.show' : 'owner.dashboard')
+                ->with('success', __('Your account is open. Welcome!'));
         } catch (Exception $e) {
             DB::rollBack();
             return back()->with('error', $e->getMessage());
