@@ -2,7 +2,7 @@
 @php
     // A small lock on pages the affiliate's training hasn't opened yet (AcademyAccess); the link explains why.
     $afAccess = app(\App\Services\AcademyAccess::class);
-    $afLock   = '<i class="ri-lock-2-line" style="font-size:12px;opacity:.65;margin-left:6px;" aria-label="' . e(__('Locked')) . '"></i>';
+    $afLock   = '<i class="ri-lock-2-line" style="display:inline;width:auto;min-width:0;padding:0;font-size:11px;opacity:.65;margin-left:4px;letter-spacing:0;" aria-label="' . e(__('Locked')) . '"></i>';
     $afCertLock  = $afAccess->isCertified(auth()->user()?->affiliate) ? '' : $afLock;
     $afStartLock = $afAccess->hasStarted(auth()->user()?->affiliate) ? '' : $afLock;
 @endphp

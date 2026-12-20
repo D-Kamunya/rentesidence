@@ -142,12 +142,16 @@
                     @endif
                     {{-- Header --}}
                     <div class="d-flex align-items-center justify-content-between flex-wrap gap-3 mb-4">
+                        @if (($leadsLeft ?? null) === 0)
+                            <a href="{{ route('affiliate.academy.index') }}" class="leads-btn-primary">{{ __('Finish the academy') }}</a>
+                        @else
                         <a href="{{ route('affiliate.leads.create') }}" class="leads-btn-primary">
                             <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
                                 <path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
                             </svg>
                             Submit Lead
                         </a>
+                        @endif
                         {{-- Filters & Actions --}}
                         <div class="filters-bar flex-grow-1 ms-3"> 
                             <form method="GET" action="{{ route('affiliate.leads') }}" class="d-flex align-items-center gap-3 flex-wrap">

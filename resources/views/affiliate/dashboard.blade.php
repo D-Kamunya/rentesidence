@@ -78,9 +78,13 @@
                                         <a href="{{ route('affiliate.academy.index') }}" class="afd-hero__fine afd-hero__link">{{ __('Get certified to withdraw') }} ›</a>
                                     @endif
                                 </div>
-                                <a href="{{ route('affiliate.leads.create') }}" class="afd-hero__cta">
-                                    <i class="ri-add-line"></i> {{ __('Register a lead') }}
-                                </a>
+                                @if($leadsFull)
+                                    <a href="{{ route('affiliate.academy.index') }}" class="afd-hero__cta">{{ __('Finish the academy') }}</a>
+                                @else
+                                    <a href="{{ route('affiliate.leads.create') }}" class="afd-hero__cta">
+                                        <i class="ri-add-line"></i> {{ __('Register a lead') }}
+                                    </a>
+                                @endif
                             </div>
                         </div>
                     </div>
@@ -327,6 +331,7 @@
 
                 </div>
                 {{-- Floating Register Lead Button — mobile only; the hero's own button covers desktop. --}}
+                @unless($leadsFull)
                 <a href="{{ route('affiliate.leads.create') }}" class="fab-register-lead" id="fabBtn">
                     <span class="fab-register-lead__icon">
                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
@@ -335,6 +340,7 @@
                     </span>
                     <span class="fab-register-lead__label">{{ __('Register Lead') }}</span>
                 </a>
+                @endunless
             </div>
         </div>
     </div>
