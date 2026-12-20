@@ -93,6 +93,27 @@
                                                     </div>
                                                 </div>
 
+                                                {{-- What an affiliate can use before certification (App\Services\AcademyAccess). --}}
+                                                <div class="settings-inner-box bg-white theme-border radius-4 mb-25">
+                                                    <div class="settings-inner-box-fields p-20 pb-0">
+                                                        <h5 class="mb-2">{{ __('Before certification') }}</h5>
+                                                        <p class="text-muted mb-20" style="font-size:13px;line-height:1.6;">
+                                                            {{ __('Passing the opening modules opens the dashboard and lets an affiliate add a few leads. Withdrawals, marketing tools and everything else wait for certification. Set the modules to 0 to keep everything closed until certification.') }}
+                                                        </p>
+                                                        <div class="row">
+                                                            <div class="col-md-6 mb-25">
+                                                                <label class="label-text-title color-heading font-medium mb-2">{{ __('Opening modules (the first ones in the course)') }}</label>
+                                                                <input type="number" name="affiliate_starter_modules" class="form-control"
+                                                                    value="{{ getOption('affiliate_starter_modules', 3) }}" min="0" step="1">
+                                                            </div>
+                                                            <div class="col-md-6 mb-25">
+                                                                <label class="label-text-title color-heading font-medium mb-2">{{ __('Leads allowed before certification') }}</label>
+                                                                <input type="number" name="affiliate_starter_leads" class="form-control"
+                                                                    value="{{ getOption('affiliate_starter_leads', 3) }}" min="0" step="1">
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                </div>
                                                 {{-- Team program — one level; the lead's share is paid by us ON TOP of the recruit's commission. --}}
                                                 <div class="settings-inner-box bg-white theme-border radius-4 mb-25">
                                                     <div class="settings-inner-box-fields p-20 pb-0">

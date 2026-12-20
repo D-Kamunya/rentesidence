@@ -49,6 +49,7 @@ class AffiliateAcademySeeder extends Seeder
         $this->patchFinancingHeadline();
         $this->patchTransactionSmsCopy();
         $this->patchTransactionSmsMonthly();
+        (new AcademyOpeningOrderSeeder())->run();
 
         if (getOption(self::VERSION_SENTINEL)) {
             return;
@@ -101,6 +102,7 @@ class AffiliateAcademySeeder extends Seeder
         }
 
         setOption(self::VERSION_SENTINEL, '1');
+        (new AcademyOpeningOrderSeeder())->reorder(); // the rebuild above just numbered them in file order
     }
 
     /**

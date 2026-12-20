@@ -127,6 +127,16 @@
 
                                     </div>
                                 @endif
+                                {{-- The opening modules are done: the dashboard and leads just opened --}}
+                                @if ($passed && ($justOpened ?? false))
+                                    <hr class="my-4">
+                                    <div class="certification-box">
+                                        <h4 class="fw-bold text-success mb-2">{{ __('Your dashboard is open') }}</h4>
+                                        <p class="text-muted mb-3">{{ trans_choice('{0} You can look around now.|{1} You can now add :count landlord and start earning.|[2,*] You can now add up to :count landlords and start earning.', $leadLimit) }}
+                                            {{ __('Finish the academy to withdraw what you earn and open the rest of your tools.') }}</p>
+                                        <a href="{{ route($leadLimit > 0 ? 'affiliate.leads.create' : 'affiliate.dashboard') }}" class="academy-btn academy-btn-success">{{ $leadLimit > 0 ? __('Add your first landlord') : __('Open my dashboard') }}</a>
+                                    </div>
+                                @endif
                                 {{-- Certification Unlock --}}
                                 @if ($passed && !$nextModule)
                                     <hr class="my-4">

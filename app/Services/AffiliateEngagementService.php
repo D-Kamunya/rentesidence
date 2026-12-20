@@ -4,11 +4,9 @@ namespace App\Services;
 
 use App\Models\Affiliate;
 use App\Models\AcademyModule;
-use App\Models\Lead;
 use App\Models\Owner;
 use App\Models\User;
 use App\Services\Concerns\SendsNudges;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -17,12 +15,12 @@ use Illuminate\Support\Facades\Log;
  * a bounded, stage-aware CADENCE that nudges the affiliate's CURRENT sticking point and advances with
  * them, so it anticipates the next place they stall and re-engages the two "notorious" idle groups.
  *
- * Stages (first that applies):
- *   - academy:    not certified yet → finish training (names progress, e.g. "9 of 15 modules done").
- *   - first_lead: certified but ZERO leads → add your first landlord (the quiet, certified-and-silent group).
- *   - convert:    certified, has leads, but NO converted/attributed owner → turn a lead into a signed owner
- *                 (the dead-lead group).
- * It STOPS once the affiliate has a real win — an attributed owner (owners.affiliate_id = this affiliate).
+ * Stages (first that applies; what each level opens is AcademyAccess):
+ *   - academy:    the opening modules aren't done → do them, the dashboard and first leads open.
+ *   - first_lead: dashboard open but ZERO leads → add your first landlord (certified or not).
+ *   - certify:    has leads (or even an owner) but isn't certified → finish, or they can't withdraw.
+ *   - convert:    certified, has leads, but NO converted/attributed owner → turn a lead into a signed owner.
+ * It STOPS once the affiliate is certified AND has a real win, an attributed owner.
  *
  * Bounded like the owner cadence: a post-welcome grace, a spacing interval, and a per-stage cap; when the
  * affiliate advances a stage the cadence RESETS for a fresh sequence. Delivered as a reply INTO the welcome
@@ -88,24 +86,26 @@ class AffiliateEngagementService
         }
     }
 
-    /** The affiliate's current sticking point, or null if they've reached a real win (attributed owner). */
+    /** The affiliate's current sticking point, or null once they're certified with a real win (attributed owner). */
     public static function currentStage(Affiliate $affiliate): ?string
     {
-        // A converted owner attributed to this affiliate = a real win → active, stop nudging.
+        $access    = app(AcademyAccess::class);
+        $certified = $access->isCertified($affiliate);
+
         if (Owner::where('affiliate_id', $affiliate->id)->exists()) {
-            return null;
+            // They're earning. Uncertified, that money can't be withdrawn yet, so that's what's worth saying.
+            return $certified ? null : 'certify';
         }
 
-        if ($affiliate->academy_status !== 'completed') {
+        if (! $certified && ! $access->hasStarted($affiliate)) {
             return 'academy';
         }
 
-        // Certified. Leads key on the affiliate's USER id (not the affiliate row id).
-        if (! Lead::where('affiliate_id', $affiliate->user_id)->exists()) {
+        if ($access->leadsUsed($affiliate) === 0 && ($certified || $access->leadLimit() > 0)) {
             return 'first_lead';
         }
 
-        return 'convert'; // has leads but none converted to an owner yet
+        return $certified ? 'convert' : 'certify';
     }
 
     /** Cadence gate: respect the post-welcome grace, the spacing interval, and the per-stage cap. */
@@ -131,7 +131,7 @@ class AffiliateEngagementService
         $affiliate = Affiliate::where('user_id', $user->id)->first();
 
         return route(match ($affiliate ? self::currentStage($affiliate) : null) {
-            'academy'    => 'affiliate.academy.index',
+            'academy', 'certify' => 'affiliate.academy.index',
             'first_lead' => 'affiliate.leads.create',
             'convert'    => 'affiliate.leads',
             default      => 'affiliate.dashboard',
@@ -146,10 +146,11 @@ class AffiliateEngagementService
 
         return match ($stage) {
             'academy' => self::academyCopy($affiliate, $app),
+            'certify' => self::certifyCopy($affiliate, $app),
             'first_lead' => [
-                $n(__('You\'re certified. Add your first landlord'), __("You've finished the academy, so you can start adding landlords now.\n\nBegin with one you already know. All you're doing at this point is adding them as a lead, so you can follow up."), __('Add a landlord')),
+                $n(__('Next step: add your first landlord'), __("Your dashboard is open, so you can start adding landlords now.\n\nBegin with one you already know. All you're doing at this point is adding them as a lead, so you can follow up."), __('Add a landlord')),
                 $n(__('Who do you know that collects rent?'), __("Think of your own landlord, a relative with a few rooms to let, or a caretaker who can introduce you to the owner.\n\nOne name is enough to start. Add them and you'll see suggestions for what to do next."), __('Add a landlord')),
-                $n(__('Want help with your first landlord?'), __("You're certified but haven't added a landlord yet. If you're not sure who to approach or what to say, tell us what's holding you back and we'll help you plan the first conversation."), __('Add a landlord')),
+                $n(__('Want help with your first landlord?'), __("You can add landlords but haven't added one yet. If you're not sure who to approach or what to say, tell us what's holding you back and we'll help you plan the first conversation."), __('Add a landlord')),
             ],
             default => [ // convert
                 $n(__('Next step: help one of your leads sign up'), __("You've added leads, but none of them has an account yet. Pick the one who's most interested and help them open an account and add a property. That's where your commission starts."), __('See my leads')),
@@ -159,42 +160,66 @@ class AffiliateEngagementService
         };
     }
 
-    /** Academy nudges say how much is really left (from the live modules), never "short" or "nearly there". */
+    /** Getting started: what the opening modules take and open. With none configured, it's the whole course. */
     private static function academyCopy(Affiliate $affiliate, string $app): array
     {
         $n       = fn (string $subject, string $text, string $button) => compact('subject', 'text', 'button');
-        $modules = AcademyModule::where('is_active', true)->orderBy('module_order')->get(['id', 'title', 'duration_minutes']);
-        $doneIds = DB::table('affiliate_academy_progress')->where('affiliate_id', $affiliate->id)->whereNotNull('completed_at')->pluck('module_id');
-        $left    = $modules->whereNotIn('id', $doneIds)->values();
-        $next    = $left->first();
-        $done    = $modules->count() - $left->count();
+        $access  = app(AcademyAccess::class);
+        $partial = $access->starterCount() > 0;
+        $goal    = $partial ? $access->modules()->take($access->starterCount()) : $access->modules();
+        $left    = $access->remaining($affiliate, $goal);
+        $started = $left->count() < $goal->count();
 
-        $minutes  = (int) ($next->duration_minutes ?? 0);
-        $nextLine = $next
-            ? ($minutes > 0
-                ? __('Next is ":title", about :min minutes.', ['title' => $next->title, 'min' => $minutes])
-                : __('Next is ":title".', ['title' => $next->title]))
-            : __('Open it to pick up where you left off.');
-        $progress = $modules->isEmpty() ? '' : ($done > 0
-            ? __('You\'ve finished :done of :total academy modules.', ['done' => $done, 'total' => $modules->count()])
-            : __('The academy has :total modules:time. You can do them one at a time, whenever suits you.', [
-                'total' => $modules->count(), 'time' => self::totalTime((int) $left->sum('duration_minutes')),
-            ]));
-        $button = $done > 0 ? __('Continue the academy') : __('Start the academy');
+        $opens = match (true) {
+            ! $partial                 => __('Finishing the academy opens your dashboard, adding landlords and everything else.'),
+            $access->leadLimit() > 0   => trans_choice('{1} After that your dashboard opens and you can add your first landlord.|[2,*] After that your dashboard opens and you can add up to :count landlords.', $access->leadLimit()),
+            default                    => __('After that your dashboard opens.'),
+        };
+        $size   = trans_choice('{1} There\'s :count module to do:time.|[2,*] There are :count modules to do:time.', $left->count(), ['time' => self::totalTime($left)]);
+        $next   = self::nextLine($left->first());
+        $button = $started ? __('Continue the academy') : __('Start the academy');
 
         return [
-            $n($done > 0 ? __('Pick up the academy where you left off') : __('Next step: your first academy module'),
-                $progress . "\n\n" . $nextLine, $button),
-            $n(__('What you get when you\'re certified'),
-                __("Certification opens the rest of your :app account: adding landlords, your referral link and sharing tools, and earning commission on the landlords you bring in.", ['app' => $app]) . "\n\n" . $progress . ' ' . $nextLine, $button),
+            $n($started ? __('Pick up the academy where you left off') : __('Next step: your first academy module'),
+                $size . ' ' . $opens . "\n\n" . $next, $button),
+            $n(__('What the academy opens for you'),
+                $opens . ($partial ? ' ' . __('You earn commission on the landlords you bring in, and finishing the whole course lets you withdraw it.') : '') . "\n\n" . $size . ' ' . $next, $button),
             $n(__('Is something holding up your training?'),
-                __("You joined to earn with :app, but you can't add landlords until you're certified. If the academy is taking too long, a page isn't working or you've changed your mind, tell us. It helps us either way.", ['app' => $app]) . "\n\n" . $nextLine, $button),
+                __("You joined to earn with :app, but your dashboard is still closed. If the academy is taking too long, a page isn't working or you've changed your mind, tell us. It helps us either way.", ['app' => $app]) . "\n\n" . $next, $button),
         ];
     }
 
-    /** ", about 2 hours 15 minutes in all" (to the nearest 5 minutes), or nothing when the length isn't known. */
-    private static function totalTime(int $minutes): string
+    /** Working already, not certified: what's left, and what it's costing them. */
+    private static function certifyCopy(Affiliate $affiliate, string $app): array
     {
+        $n      = fn (string $subject, string $text, string $button) => compact('subject', 'text', 'button');
+        $access = app(AcademyAccess::class);
+        $left   = $access->remaining($affiliate, $access->modules());
+        $size   = trans_choice('{1} There\'s :count module left:time.|[2,*] There are :count modules left:time.', $left->count(), ['time' => self::totalTime($left)]);
+        $next   = self::nextLine($left->first());
+
+        return [
+            $n(__('Finish the academy so you can withdraw'), __("You've started working with landlords. Commission you earn is recorded for you, but you can only withdraw it once you're certified.") . "\n\n" . $size . ' ' . $next, __('Continue the academy')),
+            $n(__('Add as many landlords as you like'), __("Until you're certified there's a limit on how many landlords you can add. Certification removes it, and opens the lead marketplace, your referral link and your marketing tools.") . "\n\n" . $size . ' ' . $next, __('Continue the academy')),
+            $n(__('Need a hand finishing the academy?'), __("If a module is unclear, or you've used up your attempts on one, tell us which and we'll help you through it.") . "\n\n" . $size . ' ' . $next, __('Continue the academy')),
+        ];
+    }
+
+    private static function nextLine(?AcademyModule $module): string
+    {
+        if (! $module) {
+            return __('Open it to pick up where you left off.');
+        }
+
+        return (int) $module->duration_minutes > 0
+            ? __('Next is ":title", about :min minutes.', ['title' => $module->title, 'min' => $module->duration_minutes])
+            : __('Next is ":title".', ['title' => $module->title]);
+    }
+
+    /** ", about 2 hours 15 minutes in all" (to the nearest 5 minutes), or nothing when the length isn't known. */
+    private static function totalTime(\Illuminate\Support\Collection $modules): string
+    {
+        $minutes = (int) $modules->sum('duration_minutes');
         if ($minutes <= 0) {
             return '';
         }

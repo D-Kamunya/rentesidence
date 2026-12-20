@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Affiliates;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use App\Models\AcademyModule;
+use App\Services\AcademyAccess;
 use App\Models\AffiliateAcademyProgress;
 
 class AcademyController extends Controller
@@ -31,7 +32,16 @@ class AcademyController extends Controller
 
         $progress = $affiliate->academyProgress->keyBy('module_id');
 
-        return view('affiliate.academy.index', compact('modules', 'progress', 'affiliate'));
+        $access     = app(AcademyAccess::class);
+        $certified  = $access->isCertified($affiliate);
+        $started    = $access->hasStarted($affiliate);
+        $starters   = $modules->take($access->starterCount());
+        $leadLimit  = $access->leadLimit();
+        // The one module open to them now. Passed modules needn't be the first ones in the list: the
+        // course can be reordered while someone is part-way through.
+        $openModule = $access->remaining($affiliate, $modules)->first();
+
+        return view('affiliate.academy.index', compact('modules', 'progress', 'affiliate', 'certified', 'started', 'starters', 'leadLimit', 'openModule'));
     }
 
     /**
@@ -95,7 +105,9 @@ class AcademyController extends Controller
      */
     public function submit(Request $request, AcademyModule $module)
     {
-        $affiliate = $this->affiliateOrRedirect();
+        $affiliate  = $this->affiliateOrRedirect();
+        $access     = app(AcademyAccess::class);
+        $wasStarted = $access->hasStarted($affiliate);
 
         $progress = AffiliateAcademyProgress::firstOrCreate([
             'affiliate_id' => $affiliate->id,
@@ -158,20 +170,18 @@ class AcademyController extends Controller
         }
         $affiliate->save();
 
-        // Determine the NEXT module after the current one
-        $modules = AcademyModule::where('is_active', true)
-            ->orderBy('module_order')
-            ->get();
-        $nextModule = $modules
-            ->where('module_order', '>', $module->module_order)
-            ->sortBy('module_order')
-            ->first();
+        // The next module they haven't passed (not simply the one after this: the order can change mid-course).
+        $nextModule = $access->remaining($affiliate, $access->modules())->first();
+
         return view('affiliate.academy.result', [
                 'module' => $module,
                 'percentage' => $percentage,
                 'passed' => $percentage >= 80,
                 'attempts' => $progress->attempts,
                 'nextModule' => $nextModule,
+                // This pass just opened the dashboard (certification has its own box).
+                'justOpened' => ! $wasStarted && ! $access->isCertified($affiliate) && $access->hasStarted($affiliate),
+                'leadLimit' => $access->leadLimit(),
             ]);
     }
 

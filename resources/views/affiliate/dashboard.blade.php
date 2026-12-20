@@ -19,6 +19,7 @@
                         $afHeadlines = [
                             'academy'    => __('Finish the academy to start earning.'),
                             'first_lead' => __('Add your first landlord to get started.'),
+                            'certify'    => __('Finish the academy to withdraw what you earn and add more landlords.'),
                             'convert'    => __('Turn a lead into your first signed owner.'),
                         ];
                         $afLine = $afHeadlines[$journeyStage] ?? __('You\'re earning from your owners\' real estate business.');
@@ -54,7 +55,7 @@
                                     @if($showRank)
                                         <span class="afd-chip afd-chip--good"><i class="ri-trophy-fill"></i> {{ __('#:n on the leaderboard', ['n' => $leaderboardRank]) }}</span>
                                     @endif
-                                    @if($referralUrl)
+                                    @if($referralUrl && $isCertified)
                                         <button type="button" id="afdCopyLink" class="afd-chip afd-chip--action" data-link="{{ $referralUrl }}">
                                             <i class="ri-link"></i> <span id="afdCopyLinkLabel">{{ __('Copy my referral link') }}</span>
                                         </button>
@@ -71,7 +72,11 @@
                                             <i class="ri-eye-line" style="font-size:18px;"></i>
                                         </button>
                                     </div>
-                                    <a href="{{ route('affiliate.commissions.index') }}" class="afd-hero__fine afd-hero__link">{{ __('Withdraw') }} ›</a>
+                                    @if($isCertified)
+                                        <a href="{{ route('affiliate.commissions.index') }}" class="afd-hero__fine afd-hero__link">{{ __('Withdraw') }} ›</a>
+                                    @else
+                                        <a href="{{ route('affiliate.academy.index') }}" class="afd-hero__fine afd-hero__link">{{ __('Get certified to withdraw') }} ›</a>
+                                    @endif
                                 </div>
                                 <a href="{{ route('affiliate.leads.create') }}" class="afd-hero__cta">
                                     <i class="ri-add-line"></i> {{ __('Register a lead') }}
@@ -83,16 +88,22 @@
                     {{-- ══ Journey strip — hides once the affiliate has a real win (an attributed owner) ══ --}}
                     @if($journeyStage)
                         @php
-                            $afSteps = [
+                            $afSteps = $isCertified ? [
                                 ['key' => 'academy',    'label' => __('Certify')],
                                 ['key' => 'first_lead', 'label' => __('First lead')],
                                 ['key' => 'convert',    'label' => __('Convert')],
                                 ['key' => 'earning',    'label' => __('Earning')],
+                            ] : [ // started, not certified: leads come first, certification after
+                                ['key' => 'academy',    'label' => __('First modules')],
+                                ['key' => 'first_lead', 'label' => __('First lead')],
+                                ['key' => 'certify',    'label' => __('Certify')],
+                                ['key' => 'earning',    'label' => __('Withdraw')],
                             ];
                             $afStepOrder = array_search($journeyStage, array_column($afSteps, 'key'));
                             $afCtas = [
                                 'academy'    => ['label' => __('Finish academy'), 'route' => route('affiliate.academy.index')],
                                 'first_lead' => ['label' => __('Add my first lead'), 'route' => route('affiliate.leads.create')],
+                                'certify'    => ['label' => __('Finish academy'), 'route' => route('affiliate.academy.index')],
                                 'convert'    => ['label' => __('View my leads'), 'route' => route('affiliate.leads')],
                             ];
                             $afCta = $afCtas[$journeyStage] ?? null;
@@ -218,10 +229,12 @@
                                     <p style="margin:0 0 2px;font-weight:800;font-size:28px;color:#0F2A4A;line-height:1.1;">{{ $cp($ownersGeneratedThisMonth) }}</p>
                                     <p style="margin:0;font-size:12px;color:#6b8bab;">{{ __('for you this month — you earn from what your owners do, not just their plan. Keep them active and this grows.') }}</p>
                                 </div>
+                                @if($isCertified)
                                 <a href="{{ route('affiliate.commissions.index') }}" class="btn"
                                    style="flex-shrink:0;display:inline-flex;align-items:center;gap:5px;background:#185FA5;color:#fff !important;font-size:12.5px;font-weight:600;padding:8px 14px;border-radius:8px;text-decoration:none;white-space:nowrap;">
                                     {{ __('View breakdown') }} <i class="ri-arrow-right-line"></i>
                                 </a>
+                                @endif
                             </div>
                             <div style="display:flex;flex-direction:column;gap:8px;">
                                 @foreach($earningsBySource as $line)
@@ -247,7 +260,7 @@
                     </div>
 
                     {{-- ══ Team program — a doorway to the Team page (explainer + calculator for everyone) ══ --}}
-                    @if(!empty($teamCard))
+                    @if(!empty($teamCard) && $isCertified)
                         <div class="dash-card mb-4">
                             <div class="afd-team">
                                 <div>

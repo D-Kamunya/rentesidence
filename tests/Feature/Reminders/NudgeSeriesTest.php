@@ -270,7 +270,7 @@ class NudgeSeriesTest extends TestCase
             $series[$key] = $owner->invoke(null, ['key' => $key, 'partial' => false]);
         }
         $series['getpaid_partial'] = $owner->invoke(null, ['key' => 'getpaid', 'partial' => true]);
-        foreach (['academy', 'first_lead', 'convert'] as $stage) {
+        foreach (['academy', 'first_lead', 'certify', 'convert'] as $stage) {
             $series[$stage] = $aff->invoke(null, $stage, \App\Models\Affiliate::first());
         }
 
@@ -280,7 +280,7 @@ class NudgeSeriesTest extends TestCase
             array_push($subjects, ...array_column($three, 'subject'));
             $this->assertStringNotContainsString('Settings', implode(' ', array_column($three, 'text')), $key);
         }
-        $this->assertCount(33, array_unique($subjects), 'no two nudges share a subject');
+        $this->assertCount(36, array_unique($subjects), 'no two nudges share a subject');
     }
 
     public function test_an_admins_own_reply_still_emails_as_a_reply_to_the_thread(): void
@@ -296,13 +296,13 @@ class NudgeSeriesTest extends TestCase
     {
         AffiliateEngagementService::send($this->user(self::AFFILIATE));
         $text = $this->mails()[0]->m['blocks'][0]['html'];
-        $this->assertStringContainsString('3 modules, about 2 hours 15 minutes in all', $text);
+        $this->assertStringContainsString('There are 3 modules to do, about 2 hours 15 minutes in all', $text);
         $this->assertStringContainsString('Meet the product', $text);
 
         DB::table('affiliate_academy_progress')->insert(['affiliate_id' => 9, 'module_id' => 1, 'completed_at' => now()]);
         AffiliateEngagementService::send($this->user(self::AFFILIATE), true);
         $text = $this->mails()[1]->m['blocks'][0]['html'];
-        $this->assertStringContainsString('finished 1 of 3', $text);
+        $this->assertStringContainsString('There are 2 modules to do, about 1 hour 30 minutes in all', $text);
         $this->assertStringContainsString('Finding landlords', $text);
     }
 

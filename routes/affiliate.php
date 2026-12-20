@@ -42,22 +42,13 @@ Route::group([
         ]))->name('suspended');
 
         // -------------------------------
-        // Locked Affiliate Routes (requires academy completion)
+        // Open once the first few academy modules are done: dashboard + the affiliate's own leads
+        // (adding is capped until certified, see AcademyAccess)
         // -------------------------------
-        Route::middleware('academy.completed')->group(function () {
-
+        Route::middleware('academy.completed:starter')->group(function () {
             // Dashboard
             Route::get('/', [DashboardController::class, 'dashboard'])->name('dashboard');
 
-            // Marketing tool
-            Route::get('marketing-tool', [MarketingToolController::class, 'index'])->name('marketing-tools');
-
-            // Withdrawals
-            Route::get('/commissions',        [CommissionsController::class, 'index'])->name('commissions.index');
-            Route::get('/commissions/detail', [CommissionsController::class, 'detail'])->name('commissions.detail');
-            Route::post('/withdraw',          [AffiliateWithdrawalController::class, 'withdraw'])->name('withdraw');
-            // Certificate
-            Route::get('affiliate/academy/certificate', [AcademyController::class, 'certificate'])->name('academy.certificate');
             // Affiliates Leads CRUD functions
             Route::get('/affiliate/leads', [LeadController::class,'index'])->name('leads');
             Route::get('/affiliate/leads/create', [LeadController::class,'create'])->name('leads.create');
@@ -85,6 +76,22 @@ Route::group([
             Route::get('/my-suggestions', [LeadSuggestionController::class, 'mySuggestions'])->name('suggestions.mine');
             Route::post('/suggestions/{id}/complete', [LeadSuggestionController::class, 'complete'])->name('suggestions.complete');
             Route::post('/suggestions/{id}/dismiss', [LeadSuggestionController::class, 'dismiss'])->name('suggestions.dismiss');
+        });
+
+        // -------------------------------
+        // Locked Affiliate Routes (requires academy completion)
+        // -------------------------------
+        Route::middleware('academy.completed')->group(function () {
+
+            // Marketing tool
+            Route::get('marketing-tool', [MarketingToolController::class, 'index'])->name('marketing-tools');
+
+            // Withdrawals
+            Route::get('/commissions',        [CommissionsController::class, 'index'])->name('commissions.index');
+            Route::get('/commissions/detail', [CommissionsController::class, 'detail'])->name('commissions.detail');
+            Route::post('/withdraw',          [AffiliateWithdrawalController::class, 'withdraw'])->name('withdraw');
+            // Certificate
+            Route::get('affiliate/academy/certificate', [AcademyController::class, 'certificate'])->name('academy.certificate');
             // Affiliate Leads Marketplace
             Route::get('/marketplace', [AffiliatesMarketplaceController::class, 'index'])->name('marketplace.index');
             Route::post('/marketplace/{lead}/claim', [AffiliatesMarketplaceController::class, 'claim'])->name('marketplace.claim');
