@@ -140,6 +140,11 @@
     cursor:not-allowed;transform:none;font-weight:600}
 
   .sf-propgroup{margin-top:10px}
+  /* Outlined, so each unit's solid "Apply" stays the main action and the two never look alike. */
+  .sf a.sf-propgroup__all{display:flex;width:100%;max-width:440px;margin:0 auto 34px;padding:12px 20px;text-align:center;
+    background:#fff;color:var(--cs-blue);border:1.5px solid var(--cs-blue)}
+  .sf a.sf-propgroup__all:hover{background:var(--cs-blue-tint);color:var(--cs-blue)}
+  .sf a.sf-propgroup__all svg{width:16px;height:16px;flex:none}
   .sf-propgroup > h3{font-size:18px;font-weight:800;color:var(--stone-900);margin:26px 0 2px;
     display:flex;align-items:center;gap:9px}
   .sf-propgroup > h3 svg{width:18px;height:18px;color:var(--cs-blue)}
@@ -409,8 +414,14 @@
             </div>
           @endif
 
+          @php
+              // All-properties page: a short preview per property, then ONE way into the property page,
+              // where every home is listed (user, 2026-12-23). The property page itself lists them all.
+              $isPreview = $scope === 'owner';
+              $shownUnits = $isPreview ? $group->units->take(3) : $group->units;
+          @endphp
           <div class="sf-units">
-            @foreach($group->units as $unit)
+            @foreach($shownUnits as $unit)
               @php
                   $unitImages = $unit->images;
                   $hasImages  = $unitImages->isNotEmpty();
@@ -520,6 +531,14 @@
               </div>
             @endforeach
           </div>
+          @if($isPreview)
+            @php $allCount = $group->units->count(); @endphp
+            <a class="tw-btn sf-propgroup__all" href="{{ route('storefront.property', $property->id) }}#available">
+              {{ $allCount > $shownUnits->count()
+                  ? __('See all :count available homes at :name', ['count' => $allCount, 'name' => $property->name])
+                  : __('More about :name', ['name' => $property->name]) }}
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+          @endif
         </div>
       @endforeach
 

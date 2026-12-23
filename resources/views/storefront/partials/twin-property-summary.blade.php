@@ -1,6 +1,7 @@
 {{-- All-properties page: the lower half of each property's card (the photo banner is the upper half).
      A facts strip first, so even a property whose owner wrote almost nothing has a full band; then the
-     story + features, and one clear way into the property page. PUBLIC-SAFE: facts come from the
+     story + features. No button here: the one way into the property page sits AFTER the unit preview
+     (storefront/show), so it never reads as "the homes are behind this" (user, 2026-12-23). PUBLIC-SAFE: facts come from the
      AVAILABLE units only (bedrooms, rent from) plus the total home count, never who lives where. --}}
 @if($info)
   @php
@@ -32,8 +33,6 @@
           </div>
         @endif
       </div>
-      <a class="tw-btn tw-btn--blue sf-propsum__cta" href="{{ $info['url'] }}">{{ __('View property') }}
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
     </div>
   </div>
 @endif
