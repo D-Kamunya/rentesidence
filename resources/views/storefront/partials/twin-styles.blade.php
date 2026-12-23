@@ -107,13 +107,11 @@
   .sf-propsum__text{flex:1 1 320px;min-width:0}
   .sf-propsum__text p{margin:0;color:var(--stone-700);font-size:14.5px;line-height:1.6;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
   .sf-propsum__text .tw-chips{margin-top:10px}
-  .sf .sf-propsum__cta{flex:none;padding:11px 18px}
   @media (max-width:575.98px){
     .sf-propsum__fact{padding:11px 14px}
     .sf-propsum__fact b{font-size:16px}
     .sf-propsum__fact span{font-size:9.5px;letter-spacing:.06em}
     .sf-propsum__body{padding:16px}
-    .sf .sf-propsum__cta{width:100%}
   }
   .tw-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
   .tw-chip{display:inline-flex;align-items:center;gap:6px;background:var(--cs-blue-tint);color:var(--cs-blue);border-radius:999px;padding:6px 12px;font-size:12.5px;font-weight:650}

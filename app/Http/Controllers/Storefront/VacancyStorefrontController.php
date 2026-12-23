@@ -62,7 +62,6 @@ class VacancyStorefrontController extends Controller
             'rentFrom' => $this->rentFrom($g->units),
             // Only when there's no shared card: this property's own choice.
             'contact'  => $shared ? null : $page->contact($g->property),
-            'url'      => route('storefront.property', $g->property->id),
         ]])->all();
 
         return view('storefront.show', [

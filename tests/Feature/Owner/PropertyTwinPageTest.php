@@ -310,7 +310,6 @@ class PropertyTwinPageTest extends TestCase
         $this->assertSame(3, $info['homes']);                // every home counts toward the total…
         $this->assertSame('1–2 bed', $info['beds']);          // …but the occupied 5-bed penthouse is never advertised
         $this->assertEquals(15000, $info['rentFrom']);
-        $this->assertSame(route('storefront.property', 1), $info['url']);
     }
 
     public function test_public_unit_labels_never_print_zero_or_na(): void
@@ -363,14 +362,69 @@ class PropertyTwinPageTest extends TestCase
         $this->assertStringNotContainsString('N/A', $html);
     }
 
+    private function storefrontHtml(string $route, $param): string
+    {
+        if (! Schema::hasColumn('users', 'storefront_token')) {
+            Schema::table('users', fn ($t) => $t->string('storefront_token')->nullable());
+        }
+        DB::table('users')->where('id', 10)->update(['storefront_token' => 'tok-ann']);
+        if (! Schema::hasTable('languages')) {
+            Schema::create('languages', function ($t) { $t->id(); $t->string('name'); $t->string('code'); $t->string('default')->nullable(); $t->softDeletes(); $t->timestamps(); });
+            DB::table('languages')->insert(['name' => 'English', 'code' => 'en', 'default' => (string) ACTIVE]);
+        }
+        \Illuminate\Support\Facades\View::getFinder()->prependLocation(base_path('tests/Feature/Tenant/pay-card-views'));
+
+        return $this->get(route($route, $param))->assertOk()->getContent();
+    }
+
+    private function addVacantUnits(int $n): void
+    {
+        foreach (range(1, $n) as $i) {
+            DB::table('property_units')->insert(['property_id' => 1, 'unit_name' => 'B' . $i, 'bedroom' => 2, 'general_rent' => 20000]);
+        }
+    }
+
+    // User, 2026-12-23: a "View property" button above a full unit list read as "the units are behind this".
+    public function test_the_all_properties_page_previews_three_homes_and_ends_in_one_way_in(): void
+    {
+        $this->addVacantUnits(3);                            // 5 vacant: A1, A2, B1..B3
+        $html = $this->storefrontHtml('storefront.owner', 'tok-ann');
+
+        $this->assertSame(3, substr_count($html, 'class="sf-card"'));
+        $this->assertStringContainsString('See all 5 available homes at Riverside', $html);
+        $this->assertStringContainsString('href="' . route('storefront.property', 1) . '#available"', $html);
+        $this->assertStringNotContainsString('View property', $html);   // no second button up top
+        $this->assertSame(1, substr_count($html, 'class="tw-btn sf-propgroup__all"'));
+    }
+
+    public function test_a_property_with_few_homes_shows_them_all_and_still_links_to_its_page(): void
+    {
+        $html = $this->storefrontHtml('storefront.owner', 'tok-ann'); // 2 vacant
+
+        $this->assertSame(2, substr_count($html, 'class="sf-card"'));
+        $this->assertStringContainsString('More about Riverside', $html);
+        $this->assertStringNotContainsString('See all', $html);
+        $this->assertStringContainsString('href="' . route('storefront.property', 1) . '#available"', $html);
+    }
+
+    public function test_the_property_page_itself_still_lists_every_home(): void
+    {
+        $this->addVacantUnits(3);
+        $html = $this->storefrontHtml('storefront.property', 1);
+
+        $this->assertSame(5, substr_count($html, 'class="sf-card"'));
+        $this->assertStringContainsString('id="available"', $html);
+        $this->assertStringNotContainsString('class="tw-btn sf-propgroup__all"', $html);
+    }
+
     private function band(array $info): string
     {
         return view('storefront.partials.twin-property-summary', ['name' => 'Riverside', 'info' => $info + [
-            'about' => null, 'features' => [], 'contact' => null, 'homes' => 3, 'beds' => null, 'rentFrom' => null, 'url' => '/p/1',
+            'about' => null, 'features' => [], 'contact' => null, 'homes' => 3, 'beds' => null, 'rentFrom' => null,
         ]])->render();
     }
 
-    public function test_the_band_shows_the_facts_and_one_clear_way_in(): void
+    public function test_the_band_shows_the_facts_and_leaves_the_way_in_to_after_the_homes(): void
     {
         $html = $this->band(['beds' => '1–2 bed', 'rentFrom' => 15000.0, 'about' => 'Quiet court near the river.']);
 
@@ -378,7 +432,7 @@ class PropertyTwinPageTest extends TestCase
         $this->assertStringContainsString('1–2 bed', $html);
         $this->assertStringContainsString('KES 15,000', $html);
         $this->assertStringContainsString('Quiet court near the river.', $html);
-        $this->assertStringContainsString('href="/p/1"', $html);
+        $this->assertStringNotContainsString('href=', $html);   // the one way in sits after the unit preview
         $this->assertStringNotContainsString('24/7', $html); // no stand-in needed with three real facts
     }
 
