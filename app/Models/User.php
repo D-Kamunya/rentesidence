@@ -23,6 +23,18 @@ class User extends Authenticatable
      */
     protected static function booted(): void
     {
+        // One phone line, one account, whichever path saves it (forms, imports, approvals, lead
+        // conversion). Only when the number is being set or changed: untouched old duplicates still save.
+        static::saving(function (User $user) {
+            if (! $user->isDirty('contact_number') || blank($user->contact_number)) {
+                return;
+            }
+            $original = $user->exists ? $user->getOriginal('contact_number') : null;
+            if (\App\Support\PhoneNumber::clashes((string) $user->contact_number, $user->exists ? (int) $user->id : null, $original === null ? '' : (string) $original)) {
+                throw new \App\Exceptions\PhoneTakenException(__('An account already exists with this phone number.'));
+            }
+        });
+
         static::updating(function (User $user) {
             if (! $user->isDirty('email') || strcasecmp((string) $user->getOriginal('email'), (string) $user->email) === 0
                 || ! in_array((int) $user->role, [USER_ROLE_OWNER, USER_ROLE_AFFILIATE], true)) {

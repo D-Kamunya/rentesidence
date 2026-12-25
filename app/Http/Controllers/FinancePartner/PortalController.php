@@ -143,7 +143,7 @@ class PortalController extends Controller
             'first_name'     => 'required|string|max:191',
             'last_name'      => 'required|string|max:191',
             'email'          => 'required|email|max:191|unique:users,email,' . $user->id,
-            'contact_number' => 'nullable|numeric|unique:users,contact_number,' . $user->id,
+            'contact_number' => ['nullable', 'numeric', new \App\Rules\PhoneNotTaken((int) $user->id)],
             'company_name'   => 'nullable|string|max:191',
             'trading_name'   => 'nullable|string|max:191',
         ]);

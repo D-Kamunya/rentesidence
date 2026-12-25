@@ -130,6 +130,24 @@ class PurgeTenantAccountTest extends TestCase
         $this->assertNull(DB::table('users')->find(20));
     }
 
+    public function test_the_rental_record_stays_when_another_account_has_the_same_line_spelled_differently(): void
+    {
+        Schema::create('tenant_credit_profiles', function ($t) { $t->id(); $t->string('identity_key'); $t->timestamps(); });
+        DB::table('users')->where('id', 20)->update(['contact_number' => '0712 000 444']);
+        DB::table('users')->insert(['id' => 30, 'first_name' => 'Other', 'email' => 'other.t@gmail.com', 'contact_number' => '+254712000444', 'role' => USER_ROLE_TENANT]);
+        DB::table('tenant_credit_profiles')->insert(['identity_key' => '254712000444']);
+
+        $this->artisan('tenant:purge', ['email' => 'real.tenant@gmail.com', '--force' => true])->assertExitCode(0);
+
+        $this->assertNull(DB::table('users')->find(20));
+        $this->assertSame(1, DB::table('tenant_credit_profiles')->count());          // still someone else's record
+
+        DB::table('users')->where('id', 30)->update(['contact_number' => '0799000999']);
+        DB::table('users')->insert(['id' => 31, 'email' => 'solo.t@gmail.com', 'contact_number' => '0712 000 444', 'role' => USER_ROLE_TENANT]);
+        $this->artisan('tenant:purge', ['email' => 'solo.t@gmail.com', '--force' => true])->assertExitCode(0);
+        $this->assertSame(0, DB::table('tenant_credit_profiles')->count());          // nobody else on the line → goes
+    }
+
     public function test_it_needs_exactly_one_of_email_or_tenant_id(): void
     {
         $this->artisan('tenant:purge')->expectsOutputToContain('either an email or --tenant-id')->assertExitCode(1);

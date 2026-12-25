@@ -136,7 +136,8 @@ class TenantTransferDepositTest extends TestCase
     private function makeTenant(float $deposit = 24000, int $depositType = TYPE_FIXED): Tenant
     {
         $owner = User::create(['first_name' => 'Owner', 'role' => USER_ROLE_OWNER, 'status' => 1]);
-        $user  = User::create(['first_name' => 'Kevin', 'contact_number' => '254700000001', 'owner_user_id' => $owner->id, 'role' => USER_ROLE_TENANT, 'status' => 1]);
+        static $n = 0;                                   // one phone line per account
+        $user  = User::create(['first_name' => 'Kevin', 'contact_number' => '25470000000' . (++$n), 'owner_user_id' => $owner->id, 'role' => USER_ROLE_TENANT, 'status' => 1]);
         $tenant = Tenant::create([
             'user_id' => $user->id, 'owner_user_id' => $owner->id, 'property_id' => 1, 'unit_id' => 5,
             'status' => TENANT_STATUS_ACTIVE, 'general_rent' => 12000, 'security_deposit' => $deposit,

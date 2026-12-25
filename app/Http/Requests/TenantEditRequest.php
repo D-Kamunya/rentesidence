@@ -32,7 +32,7 @@ class TenantEditRequest extends FormRequest
                 'first_name' => 'required',
                 'last_name' => 'required',
                 'email' => 'required|unique:users,email,' . $userId,
-                'contact_number' => 'required|unique:users,contact_number,' . $userId,
+                'contact_number' => ['required', new \App\Rules\PhoneNotTaken(is_numeric($userId) ? (int) $userId : null)],
                 'password' => (is_null($userId)) ? 'required' : 'nullable',
                 // Address optional — see TenantRequest: never block on data an owner can't reliably give.
                 'permanent_address' => 'nullable',

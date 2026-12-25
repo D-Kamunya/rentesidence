@@ -31,7 +31,7 @@ class OwnerRegisterRequest extends FormRequest
         return [
             'first_name' => ['required', 'string', 'max:255'],
             'last_name' => ['required', 'string', 'max:255'],
-            'contact_number' => ['required', 'string', 'unique:users,contact_number'],
+            'contact_number' => ['required', 'string', new \App\Rules\PhoneNotTaken()],
             'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
             // Password is no longer admin-typed — the account gets a system temp password and a
             // forced reset on first login (new onboarding lifecycle).
