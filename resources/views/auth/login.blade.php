@@ -25,10 +25,10 @@
                     @csrf
 
                     <div class="cs-fld">
-                        <label class="cs-fld__label">{{ __('Email') }}</label>
+                        <label class="cs-fld__label">{{ __('Email or phone') }}</label>
                         <div class="cs-fld__wrap">
                             <span class="cs-fld__ic">{!! '<svg width="17" height="17" viewBox="0 0 24 24" fill="none"><path d="M4 6h16v12H4zM4 7l8 6 8-6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>' !!}</span>
-                            <input type="text" name="email" value="{{ old('email') }}" class="cs-fld__input email @error('email') is-bad @enderror" placeholder="{{ __('you@company.com') }}" autofocus>
+                            <input type="text" name="email" value="{{ old('email') }}" class="cs-fld__input email @error('email') is-bad @enderror" placeholder="{{ __('you@company.com or 0712 345 678') }}" autofocus>
                         </div>
                         @error('email')<span class="cs-fld__err">{{ $message }}</span>@enderror
                     </div>

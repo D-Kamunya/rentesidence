@@ -15,7 +15,8 @@ use Illuminate\Support\Facades\Storage;
  *
  *   php artisan tenant:purge someone@example.com            # shows what would go, asks to confirm
  *   php artisan tenant:purge someone@example.com --dry-run  # report only
- *   php artisan tenant:purge someone@example.com --force    # no prompt (scripts)
+ *   php artisan tenant:purge someone@example.com --force    # no prompt (scripts, or a web terminal that can't answer)
+ *   php artisan tenant:purge --tenant-id=72 --dry-run       # by tenancy record — for one whose login row is already gone
  *
  * SAFETY:
  *  - Tenant accounts only (never an owner, admin, affiliate, caretaker or partner).
@@ -27,29 +28,57 @@ use Illuminate\Support\Facades\Storage;
  *    notices, notifications, tickets, uploads and logs ARE removed.
  *  - Never touches an owner's own records (e.g. the owner's screening log), only the tenant's.
  *  - Everything in one transaction: all of it goes, or none of it.
+ *  - --tenant-id finds the tenancy record directly. If its login still exists it's the same as purging by
+ *    email; if the login is gone (an orphan left by an old unit-wizard bug), the tenancy and everything tied
+ *    to it is removed under the same money check.
  */
 class PurgeTenantAccount extends Command
 {
-    protected $signature = 'tenant:purge {email : The tenant account email} {--dry-run : Report only, delete nothing} {--force : Skip the confirmation prompt}';
+    protected $signature = 'tenant:purge {email? : The tenant account email} {--tenant-id= : A tenancy record id instead of an email (works when the login is already gone)} {--dry-run : Report only, delete nothing} {--force : Skip the confirmation prompt}';
 
     protected $description = 'Permanently delete a tenant account (e.g. a test account) and its footprint — refuses if it holds real money records';
 
     public function handle(): int
     {
-        $email = trim((string) $this->argument('email'));
-        $user  = User::withTrashed()->where('email', $email)->first();
-        if (! $user) {
-            $this->error("No account found for {$email}.");
-            return self::FAILURE;
-        }
-        if ((int) $user->role !== USER_ROLE_TENANT) {
-            $this->error("{$email} is not a tenant account (role {$user->role}). This command only deletes tenants.");
+        $email    = trim((string) $this->argument('email'));
+        $tenantId = $this->option('tenant-id');
+        if (($email === '') === ($tenantId === null || $tenantId === '')) {
+            $this->error('Give either an email or --tenant-id=<id>, not both.');
             return self::FAILURE;
         }
 
-        $uid  = (int) $user->id;
-        $tids = DB::table('tenants')->where('user_id', $uid)->pluck('id')->all();
-        $this->info("Tenant account #{$uid} {$user->first_name} {$user->last_name} <{$email}> — " . count($tids) . ' tenancy record(s).');
+        if ($email !== '') {
+            $user = User::withTrashed()->where('email', $email)->first();
+            if (! $user) {
+                $this->error("No account found for {$email}. If its tenancy record is still there (the snapshot's \"no unit\" list), purge it with --tenant-id=<id>.");
+                return self::FAILURE;
+            }
+        } else {
+            $tenant = ctype_digit((string) $tenantId) ? DB::table('tenants')->where('id', (int) $tenantId)->first() : null;
+            if (! $tenant) {
+                $this->error("No tenancy record #{$tenantId}.");
+                return self::FAILURE;
+            }
+            $user = $tenant->user_id ? User::withTrashed()->find($tenant->user_id) : null;
+        }
+
+        if ($user && (int) $user->role !== USER_ROLE_TENANT) {
+            $this->error("{$user->email} is not a tenant account (role {$user->role}). This command only deletes tenants.");
+            return self::FAILURE;
+        }
+
+        if ($user) {
+            $uid   = (int) $user->id;
+            $label = $user->email;
+            $tids  = DB::table('tenants')->where('user_id', $uid)->pluck('id')->all();
+            $this->info("Tenant account #{$uid} {$user->first_name} {$user->last_name} <{$label}> — " . count($tids) . ' tenancy record(s).');
+        } else {
+            // Orphan: the login row is gone. Take the tenancy, plus any other tenancy of that same missing login.
+            $uid   = (int) ($tenant->user_id ?? 0);
+            $tids  = $uid ? DB::table('tenants')->where('user_id', $uid)->pluck('id')->all() : [(int) $tenant->id];
+            $label = "tenancy #{$tenant->id}";
+            $this->info("Tenancy #{$tenant->id} — its login (user #" . ($uid ?: 'none') . ') no longer exists. ' . count($tids) . ' tenancy record(s): #' . implode(', #', $tids) . '.');
+        }
 
         // ── Money check: refuse rather than break the owner's books ──────────────────────────────
         $blockers = $this->moneyRecords($uid, $tids);
@@ -62,15 +91,16 @@ class PurgeTenantAccount extends Command
             return self::FAILURE;
         }
 
-        $plan = $this->plan($user, $tids);
+        $plan = $this->plan($uid, $user, $tids);
         $this->table(['What', 'Rows'], collect($plan)->map(fn ($p) => [$p['label'], $p['count']])->filter(fn ($r) => $r[1] > 0)->values()->all());
 
         if ($this->option('dry-run')) {
             $this->comment('Dry run — nothing deleted.');
             return self::SUCCESS;
         }
-        if (! $this->option('force') && ! $this->confirm("Permanently delete {$email} and everything above? This cannot be undone.")) {
-            $this->comment('Cancelled.');
+        if (! $this->option('force') && ! $this->confirm("Permanently delete {$label} and everything above? This cannot be undone.")) {
+            // Some web terminals (cPanel's included) never pass the typed answer through, so "yes" reads as no.
+            $this->comment('Cancelled — nothing deleted. If you answered yes, this terminal didn\'t pass it on: run the same command with --force.');
             return self::SUCCESS;
         }
 
@@ -95,7 +125,7 @@ class PurgeTenantAccount extends Command
             }
         }
 
-        $this->info("Deleted {$email} permanently.");
+        $this->info("Deleted {$label} permanently.");
         $this->reportLeftovers($uid, $tids);
         return self::SUCCESS;
     }
@@ -148,9 +178,9 @@ class PurgeTenantAccount extends Command
      *
      * @return array<int, array{label:string, count:int, delete:\Closure, files?:array}>
      */
-    private function plan(User $user, array $tids): array
+    private function plan(int $uid, ?User $user, array $tids): array
     {
-        $uid = (int) $user->id;
+        $email = trim((string) ($user->email ?? ''));   // email-keyed rows only when there IS an email (never "email IS NULL")
         $plan = [];
         $q = function (string $table) {
             return Schema::hasTable($table) ? DB::table($table) : null;
@@ -166,7 +196,7 @@ class PurgeTenantAccount extends Command
         // Invoices (all unpaid — the money check guarantees it) + their lines + abandoned payment attempts.
         $invoiceIds = $tids ? DB::table('invoices')->whereIn('tenant_id', $tids)->pluck('id')->all() : [];
         $item('Unpaid invoice lines', $invoiceIds ? $q('invoice_items')?->whereIn('invoice_id', $invoiceIds) : null);
-        $orderIds = DB::table('orders')->where(fn ($w) => $w->where('user_id', $uid)->when($invoiceIds, fn ($x) => $x->orWhereIn('invoice_id', $invoiceIds)))->pluck('id')->all();
+        $orderIds = DB::table('orders')->where(fn ($w) => $w->where('user_id', $uid ?: -1)->when($invoiceIds, fn ($x) => $x->orWhereIn('invoice_id', $invoiceIds)))->pluck('id')->all();
         // STK status checks point at orders (FK) — remove them first.
         $item('Payment status checks', $orderIds && Schema::hasTable('payment_check') ? DB::table('payment_check')->whereIn('invoice_payment_id', $orderIds) : null);
         $item('Unpaid payment attempts', $orderIds ? $q('orders')->whereIn('id', $orderIds) : null);
@@ -178,8 +208,8 @@ class PurgeTenantAccount extends Command
         $item('Agreements', $agreementIds ? $q('agreements')->whereIn('id', $agreementIds) : null);
 
         // Applications + "notify me" captures under this email.
-        $item('Tenant applications', $q('house_hunt_applications')?->where(fn ($w) => $w->where('user_id', $uid)->orWhere('created_user_id', $uid)->orWhere('email', $user->email)->when($tids, fn ($x) => $x->orWhereIn('tenant_id', $tids))));
-        $item('Vacancy notify-me requests', $q('vacancy_notify_requests')?->where(fn ($w) => $w->where('converted_user_id', $uid)->orWhere('email', $user->email)));
+        $item('Tenant applications', $q('house_hunt_applications')?->where(fn ($w) => $w->where('user_id', $uid ?: -1)->orWhere('created_user_id', $uid ?: -1)->when($email !== '', fn ($x) => $x->orWhere('email', $email))->when($tids, fn ($x) => $x->orWhereIn('tenant_id', $tids))));
+        $item('Vacancy notify-me requests', $q('vacancy_notify_requests')?->where(fn ($w) => $w->where('converted_user_id', $uid ?: -1)->when($email !== '', fn ($x) => $x->orWhere('email', $email))));
 
         // Tenancy-side records.
         if ($tids) {
@@ -233,7 +263,7 @@ class PurgeTenantAccount extends Command
             $userFiles->map(fn ($f) => 'public/' . $f->folder_name . '/' . $f->file_name)->all());
 
         // Their rental-record profile (computed from their phone) — only if no one else uses that phone.
-        if (Schema::hasTable('tenant_credit_profiles') && $user->contact_number) {
+        if ($user && Schema::hasTable('tenant_credit_profiles') && $user->contact_number) {
             $phone = app(\App\Services\Screening\TenantCreditProfileService::class)->normalizePhone((string) $user->contact_number);
             $sharedPhone = User::withTrashed()->where('id', '!=', $uid)->where('contact_number', $user->contact_number)->exists();
             if ($phone !== '' && ! $sharedPhone) {
@@ -243,7 +273,7 @@ class PurgeTenantAccount extends Command
 
         // Finally the tenancies and the account itself.
         $item('Tenancy records', $tids ? $q('tenants')->whereIn('id', $tids) : null);
-        $item('User account', DB::table('users')->where('id', $uid));
+        $item('User account', $user ? DB::table('users')->where('id', $uid) : null);
 
         return $plan;
     }
