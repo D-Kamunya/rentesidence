@@ -515,7 +515,7 @@ class TenantImportService
 
             // 3. Tenant login (upsert by owner + phone).
             $existingUser = $phone !== ''
-                ? User::where('owner_user_id', $ownerUserId)->where('contact_number', $phone)->where('role', USER_ROLE_TENANT)->first()
+                ? \App\Support\PhoneNumber::whereLine(User::where('owner_user_id', $ownerUserId)->where('role', USER_ROLE_TENANT), $phone)->first()
                 : null;
             $isNew = ! $existingUser;
             $plainPassword = null;

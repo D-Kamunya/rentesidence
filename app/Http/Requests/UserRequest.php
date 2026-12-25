@@ -36,12 +36,12 @@ class UserRequest extends FormRequest
             'email' => 'required|email|unique:users,email',
             'password' => 'required|string|min:6',
             'role' => 'required',
-            'contact_number' => 'required|numeric|unique:users,contact_number',
+            'contact_number' => ['required', 'numeric', new \App\Rules\PhoneNotTaken()],
         ];
 
         if ($this->getMethod() == 'PUT') {
             $rules['email'] = 'required|email|unique:users,email,' . $this->id;
-            $rules['contact_number'] = 'bail|numeric|unique:users,contact_number,'.$this->id;
+            $rules['contact_number'] = ['bail', 'numeric', new \App\Rules\PhoneNotTaken(is_numeric($this->id) ? (int) $this->id : null)];
             $rules['password'] =  'nullable|min:6';
         }
 

@@ -130,7 +130,7 @@ class AffiliateController extends Controller
         $validated = $request->validate([
             'first_name'     => ['required', 'string', 'max:255'],
             'last_name'      => ['required', 'string', 'max:255'],
-            'contact_number' => ['required', 'string', 'unique:users,contact_number,' . $user->id],
+            'contact_number' => ['required', 'string', new \App\Rules\PhoneNotTaken((int) $user->id)],
             'email'          => ['required', 'string', 'email', 'max:255', 'unique:users,email,' . $user->id],
             // Location (optional) — feeds the coverage report; county must belong to the chosen country.
             'country'        => ['nullable', 'string', \Illuminate\Validation\Rule::in(csMarketCountries())],

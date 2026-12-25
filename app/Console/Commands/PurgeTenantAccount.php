@@ -265,7 +265,7 @@ class PurgeTenantAccount extends Command
         // Their rental-record profile (computed from their phone) — only if no one else uses that phone.
         if ($user && Schema::hasTable('tenant_credit_profiles') && $user->contact_number) {
             $phone = app(\App\Services\Screening\TenantCreditProfileService::class)->normalizePhone((string) $user->contact_number);
-            $sharedPhone = User::withTrashed()->where('id', '!=', $uid)->where('contact_number', $user->contact_number)->exists();
+            $sharedPhone = \App\Support\PhoneNumber::whereLine(DB::table('users')->where('id', '!=', $uid), (string) $user->contact_number)->exists();
             if ($phone !== '' && ! $sharedPhone) {
                 $item('Rental-record profile', DB::table('tenant_credit_profiles')->where('identity_key', $phone));
             }

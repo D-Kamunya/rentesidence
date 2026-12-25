@@ -498,7 +498,8 @@ class TenantService
                     $q->where('email', $email);
                 }
                 if ($contact) {
-                    $q->orWhere('contact_number', $contact);
+                    // The same line however it's spelled: "+254 712…" finds the person stored as "0712…".
+                    $q->orWhere(fn ($w) => \App\Support\PhoneNumber::whereLine($w, $contact));
                 }
             })
             ->first();

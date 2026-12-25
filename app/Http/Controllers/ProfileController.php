@@ -58,7 +58,7 @@ class ProfileController extends Controller
             'first_name' => 'required|max:191',
             'last_name' => 'required|max:191',
             'email' => 'required|email|max:191|unique:users,email,' . $authId,
-            'contact_number' => 'bail|numeric|unique:users,contact_number,' . $authId,
+            'contact_number' => ['bail', 'numeric', new \App\Rules\PhoneNotTaken(is_numeric($authId) ? (int) $authId : null)],
         ]);
 
         try {

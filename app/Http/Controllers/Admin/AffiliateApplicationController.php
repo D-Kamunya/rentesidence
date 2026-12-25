@@ -94,7 +94,7 @@ class AffiliateApplicationController extends Controller
             ->where(function ($q) use ($application) {
                 $q->where('email', $application->email);
                 if (filled($application->phone)) {
-                    $q->orWhere('contact_number', $application->phone);
+                    $q->orWhere(fn ($w) => \App\Support\PhoneNumber::whereLine($w, $application->phone));
                 }
             })
             ->first();
@@ -137,7 +137,7 @@ class AffiliateApplicationController extends Controller
                     $existing->email = $application->email;
                 }
                 if (filled($application->phone)
-                    && ! User::withTrashed()->where('contact_number', $application->phone)->where('id', '!=', $existing->id)->exists()) {
+                    && ! \App\Support\PhoneNumber::clashes($application->phone, (int) $existing->id)) {
                     $existing->contact_number = $application->phone;
                 }
                 if (filled($application->first_name)) {

@@ -32,7 +32,7 @@ class AffiliateRegisterRequest extends FormRequest
         return [
             'first_name' => ['required', 'string', 'max:255'],
             'last_name' => ['required', 'string', 'max:255'],
-            'contact_number' => ['required', 'string', 'unique:users,contact_number'],
+            'contact_number' => ['required', 'string', new \App\Rules\PhoneNotTaken()],
             'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
             // Location is optional on the admin side; a chosen county must belong to the chosen country.
             'country' => ['nullable', 'string', Rule::in(csMarketCountries())],

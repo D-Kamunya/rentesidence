@@ -56,19 +56,64 @@ class PhoneNumber
         return strlen($c) >= 9 && strlen($c) <= 15;
     }
 
+    /** SQL for a phone column with spaces, '+', '-' and brackets removed, so stored spellings compare as digits. */
+    public static function strippedSql(string $column = 'contact_number'): string
+    {
+        return "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE({$column}, ' ', ''), '+', ''), '-', ''), '(', ''), ')', '')";
+    }
+
+    /**
+     * Narrow a query to rows whose phone is this line, however either side is spelled. A blank or
+     * digit-less value matches nothing (never "every row with no phone").
+     *
+     * @template T of \Illuminate\Database\Query\Builder|\Illuminate\Database\Eloquent\Builder
+     * @param  T  $query
+     * @return T
+     */
+    public static function whereLine($query, ?string $raw, string $column = 'contact_number')
+    {
+        $variants = self::digitVariants($raw);
+
+        return $variants
+            ? $query->whereNotNull($column)->whereIn(DB::raw(self::strippedSql($column)), $variants)
+            : $query->whereRaw('1 = 0');
+    }
+
+    /** Are these two spellings the same line? */
+    public static function sameLine(?string $a, ?string $b): bool
+    {
+        $va = self::digitVariants($a);
+
+        return $va !== [] && array_intersect($va, self::digitVariants($b)) !== [];
+    }
+
     /**
      * Is this line already on an account (any role, deleted ones too, like the old unique rule)? Spaces,
      * '+', '-' and brackets in what's stored are ignored, so "0712 345 678" and "+254712345678" match.
      */
     public static function taken(?string $raw): bool
     {
-        $variants = self::digitVariants($raw);
-        if (! $variants) {
+        return self::clashes($raw);
+    }
+
+    /**
+     * Would giving this account (or a new one, when $userId is null) this line put it on two accounts?
+     * Keeping one's OWN line, in any spelling, never clashes, even where an old duplicate already shares
+     * it: an untouched number must not block the rest of an edit.
+     */
+    public static function clashes(?string $raw, ?int $userId = null, ?string $current = null): bool
+    {
+        if (! self::digitVariants($raw)) {
             return false;
         }
-        $stripped = "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(contact_number, ' ', ''), '+', ''), '-', ''), '(', ''), ')', '')";
+        if ($userId && $current === null) {
+            $current = DB::table('users')->where('id', $userId)->value('contact_number');
+        }
+        if ($current !== null && self::sameLine($raw, $current)) {
+            return false;
+        }
 
-        return DB::table('users')->whereNotNull('contact_number')->whereIn(DB::raw($stripped), $variants)->exists();
+        return self::whereLine(DB::table('users'), $raw)->when($userId, fn ($q) => $q->where('id', '!=', $userId))->exists();
     }
 
     /** Does this look like a phone number rather than an email (digits, spaces, + - ( ) only, 9–15 digits)? */
@@ -91,9 +136,7 @@ class PhoneNumber
         if (! $variants) {
             return [];
         }
-        $stripped = "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(contact_number, ' ', ''), '+', ''), '-', ''), '(', ''), ')', '')";
-
-        return DB::table('users')->whereNull('deleted_at')->whereNotNull('contact_number')
-            ->whereIn(DB::raw($stripped), $variants)->pluck('id')->map(fn ($id) => (int) $id)->all();
+        return self::whereLine(DB::table('users')->whereNull('deleted_at'), $raw)
+            ->pluck('id')->map(fn ($id) => (int) $id)->all();
     }
 }
