@@ -240,7 +240,7 @@ class TenantApplicationService
         } elseif ($result['stage'] === 'payment') {
             $this->notifyApplicantToPay($result['app'], $user, $result['unit'], $result['moveIn']);
         } else {
-            app(InvoiceRecurringService::class)->ensureUnitRecurringSetting($result['tenant']);
+            app(InvoiceRecurringService::class)->ensureUnitRecurringSetting($result['tenant'], true);
             $this->sendTenancyConfirmed($ownerId, $user, $result['unit'], $result['tenant']);
         }
 
@@ -552,7 +552,7 @@ class TenantApplicationService
         }
 
         if ($done['changed']) {
-            app(InvoiceRecurringService::class)->ensureUnitRecurringSetting($tenant);
+            app(InvoiceRecurringService::class)->ensureUnitRecurringSetting($tenant, true);
             $user = User::find($tenant->user_id);
             $unit = PropertyUnit::with('property')->find($tenant->unit_id);
             if ($user && $unit) {

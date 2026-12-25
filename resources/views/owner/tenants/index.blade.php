@@ -27,6 +27,7 @@
                     </div>
 
                     @include('owner.partials.held-logins-note', ['context' => 'tenants'])
+                    @include('owner.partials.unbilled-tenants-note', ['context' => 'tenants'])
 
                     {{-- Toolbar --}}
                     <div class="ow-toolbar mb-4">
