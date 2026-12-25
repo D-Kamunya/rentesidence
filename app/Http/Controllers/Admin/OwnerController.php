@@ -205,6 +205,54 @@ class OwnerController extends Controller
             return back()->with('error', $e->getMessage());
         }
     }
+    /**
+     * Website sign-ups waiting for their check (OwnerPublicCheck), oldest first, with what an admin needs
+     * to decide: who, when, contact, what they've set up. Plus the on/off switch for the check itself.
+     */
+    public function awaitingCheck()
+    {
+        $check = app(\App\Services\OwnerPublicCheck::class);
+        $pending = $check->pending();
+        $ids = $pending->pluck('user_id')->all() ?: [0];
+        $properties = \App\Models\Property::whereIn('owner_user_id', $ids)->selectRaw('owner_user_id, COUNT(*) n')->groupBy('owner_user_id')->pluck('n', 'owner_user_id');
+        $units = \App\Models\PropertyUnit::join('properties', 'properties.id', '=', 'property_units.property_id')
+            ->whereIn('properties.owner_user_id', $ids)->whereNull('property_units.deleted_at')
+            ->selectRaw('properties.owner_user_id, COUNT(*) n')->groupBy('properties.owner_user_id')->pluck('n', 'properties.owner_user_id');
+
+        return view('admin.owner.awaiting-check', [
+            'pageTitle'  => __('Owners awaiting a check'),
+            'pending'    => $pending,
+            'properties' => $properties,
+            'units'      => $units,
+            'enabled'    => $check->enabled(),
+            'warnHours'  => (int) getOption('owner_public_check_warn_hours', 4),
+            'alertHours' => (int) getOption('owner_public_check_alert_hours', 24),
+        ]);
+    }
+
+    /** The admin checked this owner: their homes go public now, and they're told. */
+    public function verifyPublic($owner)
+    {
+        $user = User::where('id', $owner)->where('role', USER_ROLE_OWNER)->firstOrFail();
+        $done = app(\App\Services\OwnerPublicCheck::class)->verify((int) $user->id, (int) auth()->id());
+
+        return back()->with($done ? 'success' : 'info', $done
+            ? __(':name is checked. Their homes are public now and they\'ve been told.', ['name' => trim($user->first_name . ' ' . $user->last_name)])
+            : __('This owner was already checked.'));
+    }
+
+    /** Switch the check on or off. Off releases everyone waiting, so nobody stays hidden by a switch that's off. */
+    public function publicCheckSetting(Request $request)
+    {
+        $request->validate(['enabled' => 'required|in:0,1']);
+        $on = $request->enabled === '1';
+        $released = app(\App\Services\OwnerPublicCheck::class)->setEnabled($on, (int) auth()->id());
+
+        return back()->with('success', $on
+            ? __('The check is on: new website sign-ups wait for it before their homes go public.')
+            : trans_choice('The check is off: new sign-ups go public at once. :count owner who was waiting is public now.|The check is off: new sign-ups go public at once. :count owners who were waiting are public now.', $released, ['count' => $released]));
+    }
+
     /** Suspend an owner's marketplace (reason required; the owner sees it and can appeal by ticket). */
     public function suspendMarketplace(Request $request, $owner)
     {

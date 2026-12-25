@@ -343,6 +343,12 @@
   </div>
 
   <div class="sf-wrap">
+@if(!empty($ownerPreview))
+  {{-- Only the owner sees this: a website sign-up whose check isn't done yet (OwnerPublicCheck). --}}
+  <div id="sfOwnerPreview" style="background:#0F4A84;color:#fff;text-align:center;padding:10px 16px;font-size:13.5px;line-height:1.5;border-radius:10px;margin:18px 0 0">
+    {{ __('Private preview: only you can see this page until our team has checked your account. We\'ll tell you when it\'s public.') }}
+  </div>
+@endif
 
     @if($notified)
       {{-- Notify-me captured → convert to a free tenant account + House Watch --}}

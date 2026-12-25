@@ -78,6 +78,13 @@ class InstantBookService
         $checks[] = $this->check('phone', __('Your phone number'), ! empty(optional($user)->contact_number), false,
             __('So we can text you about new bookings.'), $this->url('profile'), __('Add phone'));
 
+        // A website sign-up waiting for its check: shown only then, so nobody else sees a new line.
+        if (! app(OwnerPublicCheck::class)->isPublic($ownerId)) {
+            $checks[] = $this->check('public_check', __('Checked by our team'), false, true,
+                __('Every new landlord is checked before strangers can book and pay. Usually within a few hours; nothing for you to do.'),
+                null, null);
+        }
+
         $ready = collect($checks)->where('required', true)->every(fn ($c) => $c['ok']);
 
         return ['ready' => $ready, 'checks' => $checks];
@@ -222,7 +229,8 @@ class InstantBookService
     public static function advertised(int $propertyId): bool
     {
         $p = Property::query()->where('id', $propertyId)->first(['id', 'owner_user_id', 'instant_book']);
-        return $p && $p->instant_book && ! app(OwnerStandingService::class)->isPaused((int) $p->owner_user_id);
+        return $p && $p->instant_book && ! app(OwnerStandingService::class)->isPaused((int) $p->owner_user_id)
+            && app(OwnerPublicCheck::class)->isPublic((int) $p->owner_user_id);
     }
 
     public function attempt(HouseHuntApplication $app): array
@@ -234,6 +242,11 @@ class InstantBookService
                 return ['booked' => false, 'reason' => null];
             }
             $ownerId = (int) $property->owner_user_id;
+
+            // Not checked yet (website sign-up): never take a stranger's move-in money (OwnerPublicCheck).
+            if (! app(OwnerPublicCheck::class)->isPublic($ownerId)) {
+                return ['booked' => false, 'reason' => __('Your account is waiting for our team\'s check; instant booking starts after it.')];
+            }
 
             // A paused owner never auto-books — not even with agreement credits left. The application
             // waits as PENDING (locked) and the owner books it by hand after renewing.

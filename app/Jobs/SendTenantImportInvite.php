@@ -42,6 +42,15 @@ class SendTenantImportInvite implements ShouldQueue
         }
 
         $ownerUserId = (int) $user->owner_user_id;
+
+        // Same guard as SendTenantCredentialsJob: held until the landlord confirms their email.
+        $loginHold = app(\App\Services\TenantLoginHold::class);
+        if ($loginHold->shouldHold($ownerUserId, (int) $user->id)) {
+            $loginHold->hold((int) $user->id);
+            $this->bump('invites_held');
+            return;
+        }
+
         $appName     = getOption('app_name') ?: config('app.name');
         $ownerName   = optional(User::find($ownerUserId))->name ?: $appName;
         $loginUrl    = route('login');

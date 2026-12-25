@@ -40,10 +40,11 @@ class VacancyStorefrontController extends Controller
             ->first();
 
         abort_if(! $owner, 404);
+        $preview = $this->previewOrHide((int) $owner->id);
 
         // A paused owner's vacancies stay on show and keep taking applications (they wait for the
         // owner's renewal) — the QR on the wall never goes dark (twin/placard sitting, 2026-12-05).
-        $grouped = $this->propertyService->getVacantUnitsGroupedForOwner($owner->id);
+        $grouped = $this->propertyService->getVacantUnitsGroupedForOwner($owner->id, ! $preview);
 
         $groups = $grouped->map(fn ($units) => (object) [
             'property' => $units->first()->property,
@@ -65,6 +66,7 @@ class VacancyStorefrontController extends Controller
         ]])->all();
 
         return view('storefront.show', [
+            'ownerPreview'   => $preview,
             'scope'          => 'owner',
             'propertyInfo'   => $propertyInfo,
             'sharedContact'  => $shared,
@@ -97,6 +99,7 @@ class VacancyStorefrontController extends Controller
         abort_unless(Schema::hasColumn('properties', 'public_code'), 404);
         $property = Property::where('public_code', strtoupper($code))->first();
         abort_if(! $property, 404);
+        $this->previewOrHide((int) $property->owner_user_id);
 
         $isOwner = auth()->check() && (int) auth()->id() === (int) $property->owner_user_id;
         $isBot = (bool) preg_match('/bot|crawl|spider|preview|facebookexternalhit/i', (string) $request->userAgent());
@@ -114,8 +117,9 @@ class VacancyStorefrontController extends Controller
         $property = Property::with(['propertyDetail', 'fileAttachThumbnail'])->find($propertyId);
 
         abort_if(! $property, 404);
+        $preview = $this->previewOrHide((int) $property->owner_user_id);
 
-        $units = $this->propertyService->getVacantUnitsForProperty($property->id);
+        $units = $this->propertyService->getVacantUnitsForProperty($property->id, ! $preview);
 
         $groups = collect();
         if ($units->isNotEmpty()) {
@@ -129,6 +133,7 @@ class VacancyStorefrontController extends Controller
         $location = $this->propertyLocation($property);
 
         return view('storefront.show', [
+            'ownerPreview'   => $preview,
             'scope'          => 'property',
             'ownerName'      => $owner ? $this->ownerName($owner) : __('the owner'),
             'propertyName'   => $property->name,
@@ -335,5 +340,20 @@ class VacancyStorefrontController extends Controller
             }
         }
         return route('house.hunt');
+    }
+
+    /**
+     * A website sign-up still waiting for its check (OwnerPublicCheck): their pages don't exist for the
+     * public yet (404, like any page that isn't there). The owner themselves still sees their own page,
+     * marked as a private preview. Returns true for that preview, false for a normal public view.
+     */
+    private function previewOrHide(int $ownerUserId): bool
+    {
+        if (app(\App\Services\OwnerPublicCheck::class)->isPublic($ownerUserId)) {
+            return false;
+        }
+        abort_unless(auth()->check() && (int) auth()->id() === $ownerUserId, 404);
+
+        return true;
     }
 }

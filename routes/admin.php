@@ -279,6 +279,10 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['auth', 'a
         Route::get('register', [OwnerController::class, 'owner_register_form'])->name('register.form');
         Route::post('register', [OwnerController::class, 'owner_register_store'])->name('register.store');
         // Owner detail — uptake + setup progress (numeric id = owner's user id; keeps 'register' etc. clear).
+        // Website sign-ups waiting for their check before their homes go public (OwnerPublicCheck).
+        Route::get('awaiting-check', [OwnerController::class, 'awaitingCheck'])->name('awaiting-check');
+        Route::post('awaiting-check/setting', [OwnerController::class, 'publicCheckSetting'])->name('awaiting-check.setting');
+        Route::post('{owner}/public-check', [OwnerController::class, 'verifyPublic'])->whereNumber('owner')->name('public-check');
         Route::get('{owner}', [OwnerController::class, 'show'])->whereNumber('owner')->name('show');
         // Assign / change / clear the affiliate attributed to an existing owner (prospective-only).
         Route::post('{owner}/assign-affiliate', [OwnerController::class, 'assignAffiliate'])->name('assign-affiliate');

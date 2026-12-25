@@ -168,7 +168,7 @@ class TenantImportController extends Controller
     {
         $import = TenantImport::where('owner_user_id', auth()->id())->findOrFail($importId);
 
-        $invitesDone = (int) $import->invites_sent + (int) $import->invites_failed;
+        $invitesDone = (int) $import->invites_sent + (int) $import->invites_failed + (int) ($import->invites_held ?? 0);
         $rowsDone    = $import->isDone();
         $allDone     = $rowsDone && ((int) $import->invites_queued === 0 || $invitesDone >= (int) $import->invites_queued);
 
@@ -183,6 +183,7 @@ class TenantImportController extends Controller
             'invites_queued' => (int) $import->invites_queued,
             'invites_sent'   => (int) $import->invites_sent,
             'invites_failed' => (int) $import->invites_failed,
+            'invites_held'   => (int) ($import->invites_held ?? 0),
             'rows_done'      => $rowsDone,
             'all_done'       => $allDone,
             'failure'        => $import->failure_reason,

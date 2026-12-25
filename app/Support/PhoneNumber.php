@@ -1,0 +1,69 @@
+<?php
+
+namespace App\Support;
+
+use Illuminate\Support\Facades\DB;
+
+/**
+ * One phone number, however it was typed. Kenya-first today (07XX / 01XX / 7XX / +254 / 254 all mean the
+ * same line), the same rule the screening and pay-card services use; numbers in other formats are compared
+ * digit for digit. KENYA ASSUMPTION: revisit with the first non-KE market (international-scope sitting).
+ */
+class PhoneNumber
+{
+    /** 07XX / 01XX / 7XXXXXXXX / +2547XX / 2547XX → 2547XXXXXXXX; anything else → its digits. */
+    public static function canonical(?string $raw): string
+    {
+        $d = preg_replace('/\D/', '', (string) $raw);
+        if ($d === '') {
+            return '';
+        }
+        if (str_starts_with($d, '0')) {
+            return '254' . substr($d, 1);
+        }
+        if (strlen($d) === 9 && (str_starts_with($d, '7') || str_starts_with($d, '1'))) {
+            return '254' . $d;
+        }
+
+        return $d;
+    }
+
+    /** The digit-only spellings of the same line (254712…, 0712…, 712…). */
+    public static function digitVariants(?string $raw): array
+    {
+        $c = self::canonical($raw);
+        if ($c === '') {
+            return [];
+        }
+        $out = [$c];
+        if (preg_match('/^254(\d{9})$/', $c, $m)) {
+            $out[] = '0' . $m[1];
+            $out[] = $m[1];
+        }
+
+        return $out;
+    }
+
+    /** Plausible as a phone line: 9 to 15 digits once spaces and symbols are gone (E.164 caps at 15). */
+    public static function plausible(?string $raw): bool
+    {
+        $c = self::canonical($raw);
+
+        return strlen($c) >= 9 && strlen($c) <= 15;
+    }
+
+    /**
+     * Is this line already on an account (any role, deleted ones too, like the old unique rule)? Spaces,
+     * '+', '-' and brackets in what's stored are ignored, so "0712 345 678" and "+254712345678" match.
+     */
+    public static function taken(?string $raw): bool
+    {
+        $variants = self::digitVariants($raw);
+        if (! $variants) {
+            return false;
+        }
+        $stripped = "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(contact_number, ' ', ''), '+', ''), '-', ''), '(', ''), ')', '')";
+
+        return DB::table('users')->whereNotNull('contact_number')->whereIn(DB::raw($stripped), $variants)->exists();
+    }
+}

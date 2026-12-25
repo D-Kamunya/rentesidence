@@ -68,6 +68,7 @@ class ListingService
                 $q->where('kitchen_room', 'LIKE', "%$request->kitchen%");
             })
             ->whereNot('listings.status', LISTING_STATUS_CLOSED)
+            ->when(app(\App\Services\OwnerPublicCheck::class)->hiddenOwnerUserIds(), fn ($q, $hidden) => $q->whereNotIn('listings.owner_user_id', $hidden))
             ->select('listings.*', 'file_managers.file_name', 'file_managers.folder_name')
             ->groupBy('listings.id')
             ->orderByDesc('listings.id');
@@ -260,6 +261,9 @@ class ListingService
             ->where('slug', $slug)
             ->select('listings.*', 'users.first_name', 'users.last_name', 'users.email', 'users.contact_number', 'file_managers.folder_name', 'file_managers.file_name')
             ->firstOrFail();
+        // A website sign-up not checked yet: their sale listing isn't public (the owner may still look at it).
+        abort_if(! app(\App\Services\OwnerPublicCheck::class)->isPublic((int) $data->owner_user_id)
+            && (int) auth()->id() !== (int) $data->owner_user_id, 404);
         return $data->makeHidden(['created_at', 'updated_at', 'deleted_at']);
     }
 
@@ -277,6 +281,7 @@ class ListingService
             })
             ->where('listings.city', $city)
             ->whereNot('listings.status', LISTING_STATUS_CLOSED)
+            ->when(app(\App\Services\OwnerPublicCheck::class)->hiddenOwnerUserIds(), fn ($q, $hidden) => $q->whereNotIn('listings.owner_user_id', $hidden))
             ->select('listings.*', 'file_managers.file_name', 'file_managers.folder_name')
             ->groupBy('listings.id')
             ->orderByDesc('listings.id')
@@ -355,7 +360,7 @@ class ListingService
         DB::beginTransaction();
         try {
             $listing = Listing::find($request->id);
-            if (is_null($listing)) {
+            if (is_null($listing) || ! app(\App\Services\OwnerPublicCheck::class)->isPublic((int) $listing->owner_user_id)) {
                 throw new Exception(__('No Property Found'));
             }
             $contact = new ListingContact();

@@ -236,13 +236,13 @@ class PropertyService
      * grouped by property for the owner-level share page ("what vacancies do you have?").
      * Reuses the same "no active tenant" vacancy definition as House Hunt — same engine, scoped.
      */
-    public function getVacantUnitsGroupedForOwner($ownerUserId)
+    public function getVacantUnitsGroupedForOwner($ownerUserId, bool $publicOnly = true)
     {
         return PropertyUnit::query()
             ->with(['images', 'property.propertyDetail', 'property.fileAttachThumbnail', 'holdingApplication'])
             ->whereHas('property', fn ($q) => $q->where('owner_user_id', $ownerUserId))
             ->whereDoesntHave('activeTenant')
-            ->listable()
+            ->listable($publicOnly)
             ->orderBy('property_id')
             ->orderBy('id')
             ->get()
@@ -254,13 +254,13 @@ class PropertyService
      * (which 404s on no vacancies), the storefront returns an empty collection so the permanent
      * QR can still render a "No vacancies right now → notify me" funnel.
      */
-    public function getVacantUnitsForProperty($propertyId)
+    public function getVacantUnitsForProperty($propertyId, bool $publicOnly = true)
     {
         return PropertyUnit::query()
             ->with(['images', 'property.propertyDetail', 'property.fileAttachThumbnail', 'holdingApplication'])
             ->where('property_id', $propertyId)
             ->whereDoesntHave('activeTenant')
-            ->listable()
+            ->listable($publicOnly)
             ->orderBy('id')
             ->get();
     }

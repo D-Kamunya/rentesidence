@@ -108,18 +108,11 @@ class FrontendController extends Controller
             //    shareable link was captured (session + cookie) by CaptureAffiliateReferral; resolve
             //    it to an ACTIVE affiliate and stamp it on the enquiry so that when an admin onboards
             //    the owner from this message, the owner is credited to them (owners.affiliate_id). ──
-            $referralCode = $request->input('referral')
-                ?: $request->session()->get(\App\Http\Middleware\CaptureAffiliateReferral::KEY)
-                ?: $request->cookie(\App\Http\Middleware\CaptureAffiliateReferral::KEY);
-            $referralAffiliate = null;
-            if (is_string($referralCode) && $referralCode !== ''
-                && \Illuminate\Support\Facades\Schema::hasColumn('messages', 'referral_affiliate_id')) {
-                $referralAffiliate = \App\Models\Affiliate::where('referral_code', $referralCode)
-                    ->where('status', ACTIVE)->first();
-                if ($referralAffiliate) {
-                    $message->referral_code = $referralCode;
-                    $message->referral_affiliate_id = $referralAffiliate->id;
-                }
+            $referralAffiliate = \Illuminate\Support\Facades\Schema::hasColumn('messages', 'referral_affiliate_id')
+                ? \App\Support\AffiliateReferral::resolve($request) : null;
+            if ($referralAffiliate) {
+                $message->referral_code = $referralAffiliate->referral_code;
+                $message->referral_affiliate_id = $referralAffiliate->id;
             }
 
             $message->save();

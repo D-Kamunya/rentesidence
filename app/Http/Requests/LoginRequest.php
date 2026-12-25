@@ -31,7 +31,8 @@ class LoginRequest extends FormRequest
         return [
             'email' => 'required',
             'password' => 'required|string',
-            'g-recaptcha-response' => isset($user) ? 'nullable' : [new ReCaptcha]
+            // Admins skip it; everyone else must answer it when it's on (a missing answer used to pass).
+            'g-recaptcha-response' => (isset($user) || getOption('GOOGLE_RECAPTCHA_MAIL_STATUS', 0) != ACTIVE) ? 'nullable' : ['required', new ReCaptcha]
         ];
     }
 

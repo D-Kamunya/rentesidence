@@ -22,7 +22,7 @@ class TenantImport extends Model
         'owner_user_id', 'original_filename', 'stored_path', 'status', 'options',
         'total_rows', 'valid_rows', 'error_rows',
         'processed_rows', 'created_count', 'updated_count', 'skipped_count',
-        'invites_queued', 'invites_sent', 'invites_failed',
+        'invites_queued', 'invites_sent', 'invites_failed', 'invites_held',
         'error_report', 'summary', 'failure_reason',
         'previewed_at', 'started_at', 'finished_at',
     ];

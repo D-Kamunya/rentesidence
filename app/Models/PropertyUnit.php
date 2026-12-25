@@ -43,16 +43,22 @@ class PropertyUnit extends Model
      * Units that may appear on public listings: not hidden by the owner (or the hide has expired).
      * Column-qualified so it also works on join queries.
      */
-    public function scopeListable($query)
+    public function scopeListable($query, bool $publicOnly = true)
     {
-        return $query->where(fn ($q) => self::whereListable($q));
+        return $query->where(fn ($q) => self::whereListable($q, $publicOnly));
     }
 
-    /** The same rule for plain query builders (DB::table joins). */
-    public static function whereListable($q)
+    /**
+     * The same rule for plain query builders (DB::table joins). Listable = may be shown to the public:
+     * not marked taken by the owner, AND the owner has passed the check a website sign-up waits for
+     * (OwnerPublicCheck). $publicOnly = false is only for the owner looking at their own homes.
+     */
+    public static function whereListable($q, bool $publicOnly = true)
     {
-        return $q->where(fn ($w) => $w->whereNull('property_units.listing_hidden_until')
+        $q->where(fn ($w) => $w->whereNull('property_units.listing_hidden_until')
             ->orWhere('property_units.listing_hidden_until', '<=', now()));
+
+        return $publicOnly ? app(\App\Services\OwnerPublicCheck::class)->whereUnitsPublic($q) : $q;
     }
 
     public function isListingHidden(): bool
