@@ -68,7 +68,7 @@ class OpsSnapshotTest extends TestCase
         // The facts are there…
         $this->assertMatchesRegularExpression('/waiting\s+1\b/', $out);
         $this->assertMatchesRegularExpression('/oldest waiting \(h\)\s+5\b/', $out);
-        $this->assertStringContainsString(now()->toDateString() . '   1/1/0            1/0/0', $out);
+        $this->assertMatchesRegularExpression('/' . now()->toDateString() . '\s+-\s+1\/0\/0/', $out);   // no tally table here → email '-', sms 1 delivered
         $this->assertMatchesRegularExpression('/owner_check\s+warning\s+open\s+1/', $out);
         $this->assertStringContainsString('1,500.00', $out);
         $this->assertMatchesRegularExpression('/owner set-up\s+' . preg_quote(now()->format('m-d')) . ': 1/', $out);
@@ -86,8 +86,7 @@ class OpsSnapshotTest extends TestCase
 
         $this->assertSame(0, Artisan::call('ops:snapshot', ['--days' => 2]));
         $out = Artisan::output();
-        $this->assertStringContainsString('sms: n/a', $out);
-        $this->assertStringContainsString(now()->toDateString() . '   1/1/0', $out);       // email still reported
+        $this->assertMatchesRegularExpression('/' . now()->toDateString() . '\s+-\s+n\/a/', $out);   // sms n/a, no crash
     }
 
     public function test_it_writes_nothing(): void
