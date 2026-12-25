@@ -216,6 +216,29 @@ class SignupProtectionTest extends TestCase
         $this->assertGuest();
     }
 
+    public function test_a_number_in_another_country_format_signs_in_and_counts_as_taken_typed_as_stored(): void
+    {
+        // Not a Kenyan line: the leading 0 must not be swapped for 254 and then miss the stored digits.
+        $owner = $this->waitingOwner(10, ['contact_number' => '01951973806']);
+
+        $this->assertTrue(\App\Support\PhoneNumber::taken('01951973806'));
+        $this->post(route('login'), ['email' => '01951973806', 'password' => 'secret12']);
+        $this->assertAuthenticatedAs($owner);
+    }
+
+    public function test_a_phone_sign_in_needs_the_recaptcha_answer_when_it_is_on(): void
+    {
+        $this->settings(['GOOGLE_RECAPTCHA_MAIL_STATUS' => 1]);
+        Http::fake(['www.google.com/*' => Http::response(['success' => true])]);
+        $this->waitingOwner(10, ['contact_number' => '0712000999']);
+
+        $this->post(route('login'), ['email' => '0712000999', 'password' => 'secret12'])->assertSessionHasErrors('g-recaptcha-response');
+        $this->assertGuest();
+
+        $this->post(route('login'), ['email' => '0712000999', 'password' => 'secret12', 'g-recaptcha-response' => 'ok']);
+        $this->assertAuthenticated();
+    }
+
     public function test_email_sign_in_still_lands_the_account_that_signed_in(): void
     {
         $owner = $this->waitingOwner(10, ['email' => 'ann@x.test']);
