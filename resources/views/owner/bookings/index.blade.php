@@ -168,11 +168,12 @@
                     </div>
                     <ul class="bk-checks">
                         @foreach ($readiness['checks'] as $c)
-                            <li class="{{ $c['ok'] ? 'is-ok' : ($c['required'] ? 'is-missing' : 'is-optional') }}">
-                                <i class="{{ $c['ok'] ? 'ri-checkbox-circle-fill' : ($c['required'] ? 'ri-close-circle-fill' : 'ri-checkbox-blank-circle-line') }}"></i>
+                            @php $waitingOnUs = ! $c['ok'] && ! empty($c['waiting']); @endphp
+                            <li class="{{ $c['ok'] ? 'is-ok' : ($waitingOnUs ? 'is-waiting' : ($c['required'] ? 'is-missing' : 'is-optional')) }}">
+                                <i class="{{ $c['ok'] ? 'ri-checkbox-circle-fill' : ($waitingOnUs ? 'ri-time-fill' : ($c['required'] ? 'ri-close-circle-fill' : 'ri-checkbox-blank-circle-line')) }}"></i>
                                 <div>
                                     <strong>{{ $c['label'] }}
-                                        <em>{{ $c['required'] ? __('Needed') : __('Optional') }}</em></strong>
+                                        <em>{{ $waitingOnUs ? __('In progress') : ($c['required'] ? __('Needed') : __('Optional')) }}</em></strong>
                                     <span>{{ $c['hint'] }}</span>
                                 </div>
                                 @if (! $c['ok'] && ($c['inline'] ?? null) === 'mpesa')
@@ -478,6 +479,8 @@
 .bk-checks li.is-missing { border-color: #F5C2C2; background: #FFF7F7; }
 .bk-checks li.is-missing > i { color: #DC2626; }
 .bk-checks li.is-optional > i { color: #9ca3af; }
+.bk-checks li.is-waiting { border-color: #F3D9A4; background: #FFFAEF; }
+.bk-checks li.is-waiting > i { color: #D97706; }
 .bk-btn-sm { padding: 6px 12px; font-size: 12px; white-space: nowrap; }
 .bk-ib-opts { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
 .bk-switch-row { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }

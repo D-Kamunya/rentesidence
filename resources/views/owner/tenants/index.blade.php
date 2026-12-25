@@ -26,6 +26,8 @@
                         </div>
                     </div>
 
+                    @include('owner.partials.held-logins-note', ['context' => 'tenants'])
+
                     {{-- Toolbar --}}
                     <div class="ow-toolbar mb-4">
                         <div class="ow-toolbar__filters">

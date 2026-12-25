@@ -79,6 +79,17 @@ class TenantLoginHold
             ->whereNotNull('credentials_held_at')->count();
     }
 
+    /** Is THIS tenant's login held? Scoped to the landlord, so another owner's tenant always reads "no". */
+    public function isHeld(int $tenantUserId, int $ownerUserId): bool
+    {
+        if (! $this->hasColumns()) {
+            return false;
+        }
+
+        return User::whereKey($tenantUserId)->where('owner_user_id', $ownerUserId)->where('role', USER_ROLE_TENANT)
+            ->whereNotNull('credentials_held_at')->exists();
+    }
+
     /**
      * Send every held login for this landlord now: a fresh password each (the held one was never sent),
      * same message as Resend login. A tenant who meanwhile got in some other way is just un-flagged.

@@ -35,6 +35,8 @@
                         @endif
                     @endforeach
 
+                    @include('owner.partials.held-logins-note', ['context' => 'sms'])
+
                     {{-- Summary strip --}}
                     <div class="sms-strip mb-4">
                         <div class="sms-strip__item">

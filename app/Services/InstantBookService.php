@@ -82,7 +82,7 @@ class InstantBookService
         if (! app(OwnerPublicCheck::class)->isPublic($ownerId)) {
             $checks[] = $this->check('public_check', __('Checked by our team'), false, true,
                 __('Every new landlord is checked before strangers can book and pay. Usually within a few hours; nothing for you to do.'),
-                null, null);
+                null, null) + ['waiting' => true]; // ours to do, not the owner's: shown as waiting, not as a mistake
         }
 
         $ready = collect($checks)->where('required', true)->every(fn ($c) => $c['ok']);
