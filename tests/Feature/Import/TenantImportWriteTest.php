@@ -59,8 +59,8 @@ class TenantImportWriteTest extends TestCase
 
         DB::table('users')->insert(['id' => 10, 'first_name' => 'Ann', 'role' => USER_ROLE_OWNER]);
         DB::table('users')->insert(['id' => 20, 'first_name' => 'Ben', 'role' => USER_ROLE_OWNER]);
-        // Owner B's tenant with the SAME phone as a row in A's file: must never be touched.
-        DB::table('users')->insert(['id' => 21, 'first_name' => 'Bea', 'contact_number' => '254711000101', 'role' => USER_ROLE_TENANT, 'owner_user_id' => 20]);
+        // Owner B's tenant: must never be touched by A's import.
+        DB::table('users')->insert(['id' => 21, 'first_name' => 'Bea', 'contact_number' => '254711000909', 'role' => USER_ROLE_TENANT, 'owner_user_id' => 20]);
         DB::table('owners')->insert([['user_id' => 10, 'invoice_prefix' => 'ANN'], ['user_id' => 20, 'invoice_prefix' => 'BEN']]);
         // Owner B also has a property with the same NAME as A's file: A's import must create A's own.
         DB::table('properties')->insert(['id' => 2, 'owner_user_id' => 20, 'name' => 'Import Court', 'number_of_unit' => 1]);
@@ -105,7 +105,7 @@ class TenantImportWriteTest extends TestCase
         $this->assertSame(['IT1', 'IT2'], DB::table('property_units')->where('property_id', $prop->id)->orderBy('id')->pluck('unit_name')->all());
         $this->assertSame('99000', (string) DB::table('property_units')->where('id', 2)->value('general_rent'));
 
-        // New tenant logins belong to A; B's tenant with the same phone is untouched.
+        // New tenant logins belong to A; B's tenant is untouched.
         $imani = DB::table('users')->where('owner_user_id', 10)->where('first_name', 'Imani')->first();
         $this->assertSame('254711000101', $imani->contact_number);
         $this->assertSame('Bea', DB::table('users')->where('id', 21)->value('first_name'));
@@ -144,6 +144,33 @@ class TenantImportWriteTest extends TestCase
         $this->assertSame(2, DB::table('tenants')->where('owner_user_id', 10)->count());
         $this->assertSame('19500', (string) (int) DB::table('property_units')->where('unit_name', 'IT1')
             ->whereIn('property_id', DB::table('properties')->where('owner_user_id', 10)->pluck('id'))->value('general_rent'));
+    }
+
+    public function test_a_row_whose_phone_is_another_owners_tenant_is_skipped_with_a_reason_however_it_is_spelled(): void
+    {
+        // One phone line, one account: A can't mint a second login on B's tenant's line (stored differently).
+        DB::table('users')->where('id', 21)->update(['contact_number' => '+254 711 000 101']);
+
+        $import = $this->runImport($this->csv());
+
+        $this->assertSame(1, (int) $import->created_count);                                  // Baraka only
+        $this->assertSame(1, (int) $import->skipped_count);
+        $this->assertStringContainsString('An account already exists with this phone number.', json_encode($import->error_report));
+        $this->assertSame(0, DB::table('users')->where('first_name', 'Imani')->count());
+        $propA = DB::table('properties')->where('owner_user_id', 10)->value('id');                  // the row rolled back whole
+        $this->assertSame(['IT2'], DB::table('property_units')->where('property_id', $propA)->pluck('unit_name')->all());
+        $this->assertSame(['Bea', '+254 711 000 101', '20'], array_map('strval', array_values((array) DB::table('users')->where('id', 21)->first(['first_name', 'contact_number', 'owner_user_id']))));
+    }
+
+    public function test_the_owners_own_tenant_added_by_hand_in_another_spelling_is_updated_not_skipped(): void
+    {
+        DB::table('users')->insert(['id' => 40, 'first_name' => 'Imani', 'last_name' => 'Hand', 'contact_number' => '0711 000 101', 'role' => USER_ROLE_TENANT, 'owner_user_id' => 10]);
+
+        $import = $this->runImport($this->csv());
+
+        $this->assertSame(0, (int) $import->skipped_count, json_encode($import->error_report));
+        $this->assertSame(1, DB::table('users')->where('first_name', 'Imani')->count());          // the same login, no second one
+        $this->assertSame(1, DB::table('tenants')->where('user_id', 40)->where('owner_user_id', 10)->count());
     }
 
     public function test_invites_go_only_to_new_reachable_logins(): void

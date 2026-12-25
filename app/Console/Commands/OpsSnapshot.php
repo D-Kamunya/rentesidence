@@ -59,6 +59,9 @@ class OpsSnapshot extends Command
         $this->section('Rent billing (active tenants with no automatic rent schedule)');
         $this->unbilled();
 
+        $this->section('Phone numbers on 2+ live accounts (ids and roles only)');
+        $this->sharedPhones();
+
         $this->section('Messages by day');
         $this->messages($since, $days);
 
@@ -109,6 +112,39 @@ class OpsSnapshot extends Command
     }
 
     /** Why an active tenant has no active rent schedule, counted per reason (and owners affected). */
+    /**
+     * One line, one account is the rule; older paths compared the exact text, so differently spelled copies
+     * got in. Lists each shared line as account ids + roles (never the number), so they can be resolved.
+     */
+    private function sharedPhones(): void
+    {
+        if (! $this->has('users', 'contact_number')) {
+            $this->line('  n/a');
+
+            return;
+        }
+        $roles = [USER_ROLE_OWNER => 'owner', USER_ROLE_TENANT => 'tenant', USER_ROLE_MAINTAINER => 'maintainer', USER_ROLE_ADMIN => 'admin', USER_ROLE_AFFILIATE => 'affiliate'];
+        $byLine = [];
+        DB::table('users')->whereNull('deleted_at')->whereNotNull('contact_number')->where('contact_number', '!=', '')
+            ->orderBy('id')->select('id', 'role', 'contact_number')
+            ->each(function ($u) use (&$byLine, $roles) {
+                $key = \App\Support\PhoneNumber::canonical($u->contact_number);
+                if ($key !== '') {
+                    $byLine[$key][] = '#' . $u->id . ' ' . ($roles[(int) $u->role] ?? 'role ' . $u->role);
+                }
+            });
+        $shared = array_values(array_filter($byLine, fn ($ids) => count($ids) > 1));
+        if (! $shared) {
+            $this->line('  none');
+
+            return;
+        }
+        foreach ($shared as $ids) {
+            $this->line('  ' . implode(' + ', $ids));
+        }
+        $this->line('  ' . count($shared) . ' shared line(s): phone sign-in asks these people for their email.');
+    }
+
     private function unbilled(): void
     {
         if (! $this->has('property_units', 'rent_type') || ! $this->has('invoice_recurring_settings', 'property_unit_id')) {

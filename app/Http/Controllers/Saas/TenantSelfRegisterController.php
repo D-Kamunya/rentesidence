@@ -54,7 +54,7 @@ class TenantSelfRegisterController extends Controller
         $validated = $request->validate([
             'first_name'     => 'required|string|max:60',
             'last_name'      => 'required|string|max:60',
-            'contact_number' => 'required|string|max:20|unique:users,contact_number',
+            'contact_number' => ['required', 'string', 'max:20', new \App\Rules\PhoneNotTaken()],
             'email'          => 'required|email|max:120|unique:users,email',
             'password'       => 'required|string|min:8|confirmed',
             'situation'      => 'required|in:landlord_off,moving',
