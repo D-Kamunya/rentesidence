@@ -29,6 +29,9 @@ class OwnerSetupService
             $hasTenant   = Tenant::where('owner_user_id', $userId)->exists();
             $hasRecurring = Schema::hasTable('invoice_recurring_settings')
                 && \App\Models\InvoiceRecurringSetting::where('owner_user_id', $userId)->exists();
+            $unbilled = Schema::hasTable('invoice_recurring_settings') && Schema::hasColumn('property_units', 'rent_type')
+                ? \App\Services\InvoiceRecurringService::unbilledTenants($userId)
+                : collect();
             // Loaded SMS credits — a value step (SMS is the earliest/most reliable usage rail).
             $hasSms = Schema::hasTable('owner_credit_transactions')
                 && \App\Models\OwnerCreditTransaction::where('owner_user_id', $userId)->where('bucket', 'sms')->exists();
@@ -73,9 +76,12 @@ class OwnerSetupService
                 $depositStep,
                 $this->step('tenant', __('Add your first tenant'), $hasTenant, __('Add tenant'), $this->url('owner.tenant.index')),
                 $payoutStep,
-                // Recurring turns on automatically with the first tenant, so this ticks itself — kept
-                // as a visible milestone. Completion (auto-hide) is gated on the core steps below.
-                $this->step('recurring', __('Turn on automatic rent invoices'), (bool) $hasRecurring, __('Set up rent'), $this->url('owner.invoice.recurring-setting.index')),
+                // Recurring turns on automatically with each tenant, so this ticks itself — kept as a
+                // visible milestone. But a tenant on a unit with no rent type is never billed: then the
+                // step names them and points at the units page, instead of looking done or vague.
+                $unbilled->isNotEmpty()
+                    ? $this->step('recurring', __('Rent isn\'t billed automatically for :list: set their unit\'s rent type', ['list' => self::names($unbilled)]), false, __('Set rent type'), $this->url('owner.property.allUnit'))
+                    : $this->step('recurring', __('Turn on automatic rent invoices'), (bool) $hasRecurring, __('Set up rent'), $this->url('owner.invoice.recurring-setting.index')),
                 $this->step('sms', __('Load SMS credits to reach your tenants'), (bool) $hasSms, __('Load SMS'), $this->url('owner.sms.credits.index')),
             ];
         } catch (\Throwable $e) {
@@ -103,6 +109,17 @@ class OwnerSetupService
     private function step(string $key, string $label, bool $done, string $ctaLabel, string $ctaUrl): array
     {
         return ['key' => $key, 'label' => $label, 'done' => $done, 'cta_label' => $ctaLabel, 'cta_url' => $ctaUrl];
+    }
+
+    /** "Amina", "Amina and Felix", "Amina, Felix and 3 more". */
+    private static function names(\Illuminate\Support\Collection $tenants): string
+    {
+        $names = $tenants->pluck('name')->values();
+        if ($names->count() <= 2) {
+            return $names->join(__(' and '));
+        }
+
+        return __(':first, :second and :n more', ['first' => $names[0], 'second' => $names[1], 'n' => $names->count() - 2]);
     }
 
     private function url(string $name): string

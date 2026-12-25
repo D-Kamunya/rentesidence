@@ -665,9 +665,16 @@ class InvoiceRecurringService
      * - Reuses the owner's default "Rent" InvoiceType so unit-rent edits (updateRecurringRentAmounts)
      *   keep this setting in sync — All Units stays the single source of truth for rent.
      *
+     * - $adoptMonthlyIfUnset: a unit saved without a rent type (monthly / yearly / custom) used to make
+     *   this return null forever, so the tenant was never billed and nothing said so. Paths where the
+     *   owner is placing a tenant RIGHT NOW (add, transfer, application, import) pass true: the unit
+     *   becomes monthly, due on the tenant's own due day. The 06:00 cron and read paths never pass it,
+     *   so no existing tenant starts being billed without someone choosing it (they're listed by
+     *   unbilledTenants() for the owner to fix instead).
+     *
      * @return InvoiceRecurringSetting|null the (existing or newly-created) setting, or null if N/A.
      */
-    public function ensureUnitRecurringSetting($tenant): ?InvoiceRecurringSetting
+    public function ensureUnitRecurringSetting($tenant, bool $adoptMonthlyIfUnset = false): ?InvoiceRecurringSetting
     {
         if (!$tenant || (int) $tenant->status !== TENANT_STATUS_ACTIVE || !$tenant->unit_id) {
             return null;
@@ -683,6 +690,13 @@ class InvoiceRecurringService
         $unit = PropertyUnit::find($tenant->unit_id);
         if (!$unit) {
             return null;
+        }
+
+        if ($adoptMonthlyIfUnset && self::hasNoRentType($unit)) {
+            $day = (int) $tenant->due_date;
+            $unit->rent_type       = PROPERTY_UNIT_RENT_TYPE_MONTHLY;
+            $unit->monthly_due_day = ($day >= 1 && $day <= 31) ? $day : ((int) $unit->monthly_due_day ?: 5);
+            $unit->save();
         }
 
         $recurringType = match ((int) $unit->rent_type) {
@@ -741,6 +755,51 @@ class InvoiceRecurringService
             Log::error('ensureUnitRecurringSetting failed for tenant ' . $tenant->id . ' — ' . $e->getMessage());
             return null;
         }
+    }
+
+    /** A unit with no usable rent type: never monthly, yearly or custom, so it can't be billed on a schedule. */
+    public static function hasNoRentType($unit): bool
+    {
+        return ! in_array((int) $unit->rent_type, [PROPERTY_UNIT_RENT_TYPE_MONTHLY, PROPERTY_UNIT_RENT_TYPE_YEARLY, PROPERTY_UNIT_RENT_TYPE_CUSTOM], true);
+    }
+
+    /**
+     * This owner's active tenants whose rent is NOT billed automatically because their unit has no rent
+     * type, and no active schedule exists for it. Shown to the owner (checklist, Tenants list, the
+     * tenant's page) so they can set the rent type; never fixed silently. Optionally one tenant only.
+     *
+     * @return \Illuminate\Support\Collection<int, object{id:int, unit_id:int, unit_name:string, name:string}>
+     */
+    public static function unbilledTenants(int $ownerUserId, ?int $tenantId = null): \Illuminate\Support\Collection
+    {
+        return DB::table('tenants')
+            ->join('property_units', function ($j) {
+                $j->on('property_units.id', '=', 'tenants.unit_id')->whereNull('property_units.deleted_at');
+            })
+            ->join('properties', 'properties.id', '=', 'property_units.property_id')
+            ->leftJoin('users', 'users.id', '=', 'tenants.user_id')
+            ->where('tenants.owner_user_id', $ownerUserId)
+            ->where('properties.owner_user_id', $ownerUserId)
+            ->where('tenants.status', TENANT_STATUS_ACTIVE)
+            ->whereNull('tenants.deleted_at')
+            ->when($tenantId, fn ($q) => $q->where('tenants.id', $tenantId))
+            ->where(function ($q) {
+                $q->whereNull('property_units.rent_type')
+                    ->orWhereNotIn('property_units.rent_type', [PROPERTY_UNIT_RENT_TYPE_MONTHLY, PROPERTY_UNIT_RENT_TYPE_YEARLY, PROPERTY_UNIT_RENT_TYPE_CUSTOM]);
+            })
+            ->whereNotExists(function ($q) {
+                $q->select(DB::raw(1))->from('invoice_recurring_settings')
+                    ->whereColumn('invoice_recurring_settings.property_unit_id', 'tenants.unit_id')
+                    ->where('invoice_recurring_settings.status', ACTIVE);
+            })
+            ->orderBy('tenants.id')
+            ->get(['tenants.id', 'tenants.unit_id', 'users.first_name', 'users.last_name', 'property_units.unit_name'])
+            ->map(fn ($r) => (object) [
+                'id'        => (int) $r->id,
+                'unit_id'   => (int) $r->unit_id,
+                'unit_name' => (string) $r->unit_name,
+                'name'      => trim(($r->first_name ?? '') . ' ' . ($r->last_name ?? '')) ?: __('Unit :u', ['u' => $r->unit_name]),
+            ]);
     }
 
     public function getAllData()

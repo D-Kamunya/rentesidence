@@ -560,7 +560,7 @@ class TenantImportService
             TenantDetails::firstOrNew(['tenant_id' => $tenant->id])->save();
 
             // 5. Auto-recurring rent (same helper the real create flow uses).
-            $recurring->ensureUnitRecurringSetting($tenant);
+            $recurring->ensureUnitRecurringSetting($tenant, true);
 
             // 6. Opening balance → an unpaid invoice for the carried-over arrears.
             $ob = $get('opening_balance');
