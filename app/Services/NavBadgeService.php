@@ -148,6 +148,8 @@ class NavBadgeService
             'affiliate_withdrawals' => $this->safe(fn () => AffiliateWithdrawal::where('status', AFFILIATE_WITHDRAWAL_PENDING)->count()),
             'owner_withdrawals'     => $this->safe(fn () => \App\Models\WithdrawalRequest::where('status', 'pending')->count()),
             'enquiries'             => $this->safe(fn () => Message::where('is_view', 0)->count()),
+            // Website sign-ups waiting for their check before their homes go public (OwnerPublicCheck).
+            'owner_check'           => $this->safe(fn () => app(\App\Services\OwnerPublicCheck::class)->pendingCount()),
             'referral_payouts'      => $this->safe(function () {
                 $svc = app(LandlordReferralService::class);
                 if (! $svc->enabled()) {

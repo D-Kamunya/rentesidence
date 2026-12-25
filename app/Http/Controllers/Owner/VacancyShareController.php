@@ -28,8 +28,10 @@ class VacancyShareController extends Controller
         $owner = auth()->user();
         $token = $owner->ensureStorefrontToken();
 
-        // Live vacant units across the owner's properties, grouped by property.
-        $vacantByProperty = $this->propertyService->getVacantUnitsGroupedForOwner($owner->id);
+        // Live vacant units across the owner's properties, grouped by property. The owner's own view:
+        // a website sign-up still waiting for its check sees their homes here, with a note that the
+        // public doesn't yet (OwnerPublicCheck).
+        $vacantByProperty = $this->propertyService->getVacantUnitsGroupedForOwner($owner->id, false);
 
         $properties = Property::where('owner_user_id', $owner->id)
             ->with(['propertyDetail', 'fileAttachThumbnail'])
@@ -85,6 +87,7 @@ class VacancyShareController extends Controller
             // Buildings (with a live vacancy) that still have no exterior/building photo.
             'totalMissingBuilding' => $cards->filter(fn ($c) => $c->vacant_count > 0 && ! $c->has_building_photo)->count(),
             'appName'           => getOption('app_name') ?: 'Centresidence',
+            'awaitingCheck'     => ! app(\App\Services\OwnerPublicCheck::class)->isPublic((int) $owner->id),
         ]);
     }
 

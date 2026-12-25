@@ -56,6 +56,7 @@
                         <div class="ts-metrics">
                             <span class="ts-metric ts-metric--ok"><b id="tsInvSent">0</b> {{ __('sent') }}</span>
                             <span class="ts-metric ts-metric--warn"><b id="tsInvFailed">0</b> {{ __('failed') }}</span>
+                            <span class="ts-metric" id="tsInvHeldWrap" style="display:none;"><b id="tsInvHeld">0</b> {{ __('waiting for you to confirm your email') }}</span>
                         </div>
                     </div>
 
@@ -125,10 +126,13 @@
         // Invites
         if (d.invites_queued > 0) {
             el('tsInviteBlock').style.display = 'block';
-            el('tsInviteCount').textContent = (d.invites_sent + d.invites_failed).toLocaleString() + ' / ' + d.invites_queued.toLocaleString();
-            el('tsInviteBar').style.width = pct(d.invites_sent + d.invites_failed, d.invites_queued) + '%';
+            var held = d.invites_held || 0;
+            el('tsInviteCount').textContent = (d.invites_sent + d.invites_failed + held).toLocaleString() + ' / ' + d.invites_queued.toLocaleString();
+            el('tsInviteBar').style.width = pct(d.invites_sent + d.invites_failed + held, d.invites_queued) + '%';
             el('tsInvSent').textContent = d.invites_sent.toLocaleString();
             el('tsInvFailed').textContent = d.invites_failed.toLocaleString();
+            el('tsInvHeld').textContent = held.toLocaleString();
+            el('tsInvHeldWrap').style.display = held > 0 ? '' : 'none';
         }
 
         var state = el('tsState'), txt = el('tsStateText'), spin = el('tsSpinner');

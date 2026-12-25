@@ -43,6 +43,15 @@ class SendTenantCredentialsJob implements ShouldQueue
         }
 
         $ownerUserId = (int) ($user->owner_user_id ?: 0);
+
+        // A website-signed-up landlord who hasn't confirmed their email: past their first few tenants,
+        // the login waits (held, not lost) and goes out when they confirm. See TenantLoginHold.
+        $loginHold = app(\App\Services\TenantLoginHold::class);
+        if ($loginHold->shouldHold($ownerUserId, (int) $user->id)) {
+            $loginHold->hold((int) $user->id);
+            return;
+        }
+
         $appName     = getOption('app_name') ?: config('app.name');
         $loginUrl    = route('login');
 

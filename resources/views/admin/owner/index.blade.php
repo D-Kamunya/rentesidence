@@ -13,6 +13,13 @@
                                 class="page-title-box d-sm-flex align-items-center justify-content-between border-bottom mb-20">
                                 <div class="page-title-left">
                                     <h3 class="mb-sm-0">{{ $pageTitle }}</h3>
+                                    @php $acCount = app(\App\Services\OwnerPublicCheck::class)->pendingCount(); @endphp
+                                    @if ($acCount > 0)
+                                        <a href="{{ route('admin.owner.awaiting-check') }}" id="owAwaitingLink" style="display:inline-block;margin-top:6px;font-size:13px;font-weight:600;color:#854F0B;background:#FAEEDA;padding:4px 12px;border-radius:99px;text-decoration:none;">
+                                            {{ trans_choice(':count new landlord waiting for a check →|:count new landlords waiting for a check →', $acCount, ['count' => $acCount]) }}</a>
+                                    @else
+                                        <a href="{{ route('admin.owner.awaiting-check') }}" style="display:inline-block;margin-top:6px;font-size:12px;color:#185FA5;">{{ __('Sign-up check') }}</a>
+                                    @endif
                                 </div>
                                 <div class="page-title-right">
                                     <ol class="breadcrumb mb-0">

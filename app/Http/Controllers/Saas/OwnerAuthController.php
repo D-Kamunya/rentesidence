@@ -57,8 +57,14 @@ class OwnerAuthController extends Controller
             $user->verify_token = UserEmailVerifyService::newToken();
             $user->save();
 
+            // Came through an affiliate's link? Credit them, exactly as the contact form does.
+            $referrer = \App\Support\AffiliateReferral::resolve($request);
+
             $owner = new Owner();
             $owner->user_id = $user->id;
+            $owner->affiliate_id = $referrer?->id;
+            // Self-signed: their homes go public after an admin's check (OwnerPublicCheck).
+            app(\App\Services\OwnerPublicCheck::class)->startSelfSignup($owner);
             $owner->save();
 
             // Free-first: an owner who self-registers lands on the permanent FREE plan (50-year
@@ -66,7 +72,12 @@ class OwnerAuthController extends Controller
             $freePackage = defaultFreePackage();
             if ($freePackage) {
                 setUserPackage($user->id, $freePackage, 365 * 50, 1);
-                grantFreeWelcomeSms($user->id); // one-time SMS taste (Free has no recurring grant)
+                // One-time SMS taste (Free has no recurring grant). While email confirmation is on it
+                // arrives with the confirmation instead (TenantLoginHold::emailConfirmed), so a made-up
+                // account never gets free texts to send.
+                if ($user->email_verified_at) {
+                    grantFreeWelcomeSms($user->id);
+                }
             }
 
             setOwnerGateway($user->id);
@@ -92,17 +103,25 @@ class OwnerAuthController extends Controller
                 $systemSender = $adminIds->first();
                 if ($systemSender) {
                     $who = trim(($user->first_name ?? '') . ' ' . ($user->last_name ?? '')) ?: $user->email;
-                    $url = \Illuminate\Support\Facades\Route::has('admin.owner.index') ? route('admin.owner.index') : url('/admin');
+                    $waiting = $owner->signup_source === 'self' && $owner->public_verified_at === null;
+                    // Waiting for the check: the bell opens the queue with the Verify button, and says so.
+                    $url = $waiting && \Illuminate\Support\Facades\Route::has('admin.owner.awaiting-check')
+                        ? route('admin.owner.awaiting-check')
+                        : (\Illuminate\Support\Facades\Route::has('admin.owner.index') ? route('admin.owner.index') : url('/admin'));
+                    $body = $waiting
+                        ? __(':who just created a free account from the website. Their homes stay off House Hunt until someone checks them: open to check.', ['who' => $who])
+                        : __(':who just created a free account from the website.', ['who' => $who]);
                     foreach ($adminIds as $adminId) {
-                        addNotification(
-                            __('New landlord signup'),
-                            __(':who just created a free account from the website.', ['who' => $who]),
-                            $url, null, (int) $adminId, (int) $systemSender
-                        );
+                        addNotification(__('New landlord signup'), $body, $url, null, (int) $adminId, (int) $systemSender);
                     }
                 }
             } catch (\Throwable $e) {
                 \Illuminate\Support\Facades\Log::warning('New owner signup admin notify failed: ' . $e->getMessage());
+            }
+
+            if ($referrer) {
+                \App\Support\AffiliateReferral::notify($referrer, __('Someone you referred just signed up'),
+                    __(':who created a free landlord account through your referral link. They are credited to you.', ['who' => trim($user->first_name . ' ' . $user->last_name)]));
             }
 
             // In-app welcome for the owner (points to their first step + Support). Idempotent + fail-safe.

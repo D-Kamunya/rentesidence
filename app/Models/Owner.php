@@ -17,7 +17,23 @@ class Owner extends Model
         'lapse_midgrace_notified_at' => 'datetime',
         'lapse_paused_notified_at'   => 'datetime',
         'marketplace_suspended_at'   => 'datetime',
+        'public_verified_at'         => 'datetime',
     ];
+
+    /**
+     * An owner made by a person (admin, affiliate, invite) was vetted by that person, so their homes
+     * may go public at once. Only a website self-sign-up (signup_source 'self') waits for the check;
+     * that path sets public_verified_at itself (see OwnerPublicCheck).
+     */
+    protected static function booted(): void
+    {
+        static::creating(function (Owner $owner) {
+            if ($owner->signup_source !== 'self' && $owner->public_verified_at === null
+                && app(\App\Services\OwnerPublicCheck::class)->hasColumns()) {
+                $owner->public_verified_at = now();
+            }
+        });
+    }
 
     public function user()
     {

@@ -20,7 +20,7 @@
                     <li>
                         <a class="{{ @$navOwnerAddMMShowClass }}" href="{{ route('admin.owner.index') }}">
                             <i class="ri-user-line"></i>
-                            <span>{{ __('Owners') }}</span>
+                            <span>{{ __('Owners') }}@include('partials.nav-count', ['n' => $navBadges['owner_check'] ?? 0])</span>
                         </a>
                     </li>
                     <li>

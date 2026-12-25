@@ -4,9 +4,6 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\LoginRequest;
-use App\Http\Requests\OtpReSendRequest;
-use App\Http\Requests\OtpVerifyRequest;
-use App\Http\Requests\OwnerRegisterRequest;
 use App\Models\EmailTemplate;
 use App\Models\Owner;
 use App\Models\Package;
@@ -29,137 +26,9 @@ class AuthController extends Controller
     use SendsPasswordResetEmails;
     use ResponseTrait;
 
-    public function ownerRegister(OwnerRegisterRequest $request)
-    {
-        DB::beginTransaction();
-        try {
-            $user = new User();
-            $user->first_name = $request->first_name;
-            $user->last_name = $request->last_name;
-            $user->contact_number = $request->contact_number;
-            $user->email = $request->email;
-            $user->password = Hash::make($request->password);
-            $user->forceFill(UserEmailVerifyService::newAccount());
-            $user->role = USER_ROLE_OWNER;
-            $user->verify_token = str_replace('-', '', Str::uuid()->toString());
-            $user->otp = rand(100000, 999999);
-            $user->otp_expire = now()->addMinute(5);
-            $user->save();
-
-            $owner = new Owner();
-            $owner->user_id = $user->id;
-            $owner->save();
-
-            // Free-first: a self-registering owner lands on the permanent FREE plan (50-year
-            // duration = open-ended), NOT a trial. Trials are granted deliberately, not on signup.
-            $freePackage = defaultFreePackage();
-            if ($freePackage) {
-                setUserPackage($user->id, $freePackage, 365 * 50, 1);
-                grantFreeWelcomeSms($user->id); // one-time SMS taste (Free has no recurring grant)
-            }
-
-            setOwnerGateway($user->id);
-            DB::commit();
-            // login credential
-            $response['email_verification_status'] = false;
-            if (getOption('send_email_status', 0) == ACTIVE) {
-                $emails = [$user->email];
-                $subject = getOption('app_name') . ' ' . __('welcome you');
-                $message = __('You have successfully been registered');
-                $ownerUserId = $user->id;
-
-                $mailService = new MailService;
-                $mailService->sendWelcomeMail($emails, $subject, $message, $ownerUserId);
-
-                if (getOption('email_verification_status', 0) == ACTIVE) {
-                    $subject = __('Account Verification') . ' ' . getOption('app_name');
-                    $message = __('Thank you for creating a new account. Please verify your account');
-                    $template = EmailTemplate::where('owner_user_id', $ownerUserId)->where('category', EMAIL_TEMPLATE_EMAIL_VERIFY)->where('status', ACTIVE)->first();
-                    if ($template) {
-                        $customizedFieldsArray = [
-                            '{{user_name}}' => $user->name,
-                            '{{verify_link}}' => route('user.email.verified', $user->verify_token),
-                            '{{otp}}' => $user->otp,
-                            '{{app_name}}' => getOption('app_name'),
-                        ];
-                        $content = getEmailTemplate($template->body, $customizedFieldsArray);
-                        $mailService->sendCustomizeMail($emails, $template->subject, $content);
-                    } else {
-                        $mailService->sendUserEmailVerificationMail($emails, $subject, $message, $user, $ownerUserId);
-                    }
-                    $response['email_verification_status'] = true;
-                    $response['email'] = $user->email;
-                }
-            }
-
-            $message = __(CREATED_SUCCESSFULLY);
-
-            return $this->success($response, $message);
-        } catch (Exception $e) {
-            DB::rollBack();
-            return $this->error([], $e->getMessage());
-        }
-    }
-
-    public function otpVerify(OtpVerifyRequest $request)
-    {
-        try {
-            $user = User::where('email', $request->email)->where('otp', $request->otp)->first();
-            if ($user) {
-                if ($user->otp_expire >= now()) {
-                    app(UserEmailVerifyService::class)->confirm($user); // never reopens a closed account
-                    return $this->success([], __(EMAIL_VERIFIED_SUCCESSFULLY));
-                } else {
-                    throw new Exception(__('The Otp has expired. Please re-send'));
-                }
-            } else {
-                throw new Exception(__('Invalid otp'));
-            }
-        } catch (Exception $e) {
-            return $this->error([], $e->getMessage());
-        }
-    }
-
-    public function otpReSend(OtpReSendRequest $request)
-    {
-        try {
-            $user = User::where('email', $request->email)->firstOrFail();
-            $response['email_verification_status'] = false;
-            if (getOption('send_email_status', 0) == ACTIVE) {
-                if (getOption('email_verification_status', 0) == ACTIVE) {
-                    $subject = __('Resend Account Verification') . ' ' . getOption('app_name');
-                    $message = __('Please verify your account');
-                    $user->otp = rand(100000, 999999);
-                    $user->otp_expire = now()->addMinute(5);
-                    $user->save();
-                    $ownerUserId = $user->id;
-                    $emails = [$user->email];
-                    $mailService = new MailService;
-                    $template = EmailTemplate::where('owner_user_id', $ownerUserId)->where('category', EMAIL_TEMPLATE_EMAIL_VERIFY)->where('status', ACTIVE)->first();
-                    if ($template) {
-                        $customizedFieldsArray = [
-                            '{{user_name}}' => $user->name,
-                            '{{verify_link}}' => route('user.email.verified', $user->verify_token),
-                            '{{otp}}' => $user->otp,
-                            '{{app_name}}' => getOption('app_name'),
-                        ];
-                        $content = getEmailTemplate($template->body, $customizedFieldsArray);
-                        $mailService->sendCustomizeMail($emails, $template->subject, $content);
-                    } else {
-                        $mailService->sendUserEmailVerificationMail($emails, $subject, $message, $user, $ownerUserId);
-                    }
-
-                    $response['email_verification_status'] = true;
-                    $response['email'] = $user->email;
-                    return $this->success($response, __(SENT_SUCCESSFULLY));
-                }
-            }
-            // Confirmation is off: nothing to send, and nothing changes on the account (this is open to anyone).
-            return $this->success($response, __(EMAIL_VERIFIED_SUCCESSFULLY));
-        } catch (Exception $e) {
-            return $this->error([], $e->getMessage());
-        }
-    }
+    // The inherited mobile app's owner sign-up + OTP routes were removed 2026-12-25: Centresidence has no
+    // native app, and that path skipped every sign-up guard (no trap field, no reCAPTCHA, no password, no
+    // admin notice) while still granting the welcome SMS. Owners sign up on the website only.
 
     public function login(LoginRequest $request)
     {
