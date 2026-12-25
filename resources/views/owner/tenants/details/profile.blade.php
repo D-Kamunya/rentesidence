@@ -69,6 +69,9 @@
                             @endif
                         </div>
 
+                        {{-- This tenant's own login held until the landlord confirms their email. --}}
+                        @include('owner.partials.held-logins-note', ['context' => 'tenant', 'tenantUserId' => $tenant->user_id, 'tenantName' => $tenant->first_name])
+
                         {{-- Ready-to-close reminder: shown for owners who reached the profile via the view
                              channel (where the close dialog isn't auto-opened). Points them at Close Tenant. --}}
                         @if (!empty($readyToClose) && $tenant->status != TENANT_STATUS_CLOSE)

@@ -120,7 +120,7 @@
           <div class="vsh-qr">@include('common.partials.branded-qr', ['svg' => $ownerQr, 'compact' => true])</div>
           <div class="vsh-owner__body">
             <p class="eyebrow">{{ __('Your vacancies — all properties') }}</p>
-              <h4>{{ $totalVacant }} {{ trans_choice('vacant unit|vacant units', $totalVacant) }} {{ __('live right now') }}</h4>
+              <h4>{{ $totalVacant }} {{ trans_choice('vacant unit|vacant units', $totalVacant) }} {{ ! empty($awaitingCheck) ? __('— they go live after our check') : __('live right now') }}</h4>
               <p>{{ __('This one link covers every property you manage. Share it anywhere — WhatsApp, your bio, a flyer — and tenants can browse and apply themselves.') }}</p>
             <div class="vsh-linkrow">
               <span class="vsh-link" id="ownerLink">{{ $ownerUrl }}</span>

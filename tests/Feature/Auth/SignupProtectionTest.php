@@ -225,7 +225,8 @@ class SignupProtectionTest extends TestCase
 
         $this->assertSame('self', $owner->signup_source);
         $this->assertNull($owner->public_verified_at);
-        $bell = DB::table('notifications')->where('user_id', 1)->where('title', 'New landlord signup')->first();
+        // The name is in the title, so several sign-ups from one ad can be told apart in the bell list.
+        $bell = DB::table('notifications')->where('user_id', 1)->where('title', 'New landlord signup: Wanjiku Kamau')->first();
         $this->assertSame(route('admin.owner.awaiting-check'), $bell->url);
         $this->assertStringContainsString('stay off House Hunt', $bell->body);
     }
@@ -368,6 +369,20 @@ class SignupProtectionTest extends TestCase
         $this->assertTrue(InstantBookService::advertised(1));
     }
 
+    public function test_the_team_check_shows_on_the_booking_list_as_waiting_on_us_not_as_a_mistake(): void
+    {
+        $this->waitingOwner(10);
+        $row = collect(app(InstantBookService::class)->readiness(10)['checks'])->firstWhere('key', 'public_check');
+
+        $this->assertNotNull($row);
+        $this->assertFalse($row['ok']);
+        $this->assertTrue($row['waiting'] ?? false);                         // amber "In progress", not a red cross
+
+        $this->check()->verify(10, 1);
+        $this->app->forgetScopedInstances();
+        $this->assertNull(collect(app(InstantBookService::class)->readiness(10)['checks'])->firstWhere('key', 'public_check'));
+    }
+
     public function test_a_waiting_owners_sale_listing_is_hidden_and_takes_no_enquiries(): void
     {
         $this->waitingOwner(10);
@@ -477,6 +492,50 @@ class SignupProtectionTest extends TestCase
         $this->assertNotNull(User::find($t3)->credentials_held_at);
         Bus::assertDispatchedTimes(\App\Jobs\SendSmsJob::class, 2);       // the held one sent nothing
         $this->assertSame(1, app(TenantLoginHold::class)->heldCount(10));
+    }
+
+    public function test_held_logins_show_on_the_tenants_and_sms_pages_and_on_that_tenants_own_page(): void
+    {
+        $owner = $this->waitingOwner(10);
+        [$t1, $t2, $t3] = $this->tenantOf(10, 3);
+        User::whereKey([$t2, $t3])->update(['credentials_held_at' => now()]);
+        $this->actingAs($owner);
+        $note = fn (array $with) => view('owner.partials.held-logins-note', $with)->render();
+
+        $tenants = $note(['context' => 'tenants']);
+        $this->assertStringContainsString('csHeldLoginsNote', $tenants);
+        $this->assertStringContainsString('2 tenant logins are on hold', $tenants);
+
+        $sms = $note(['context' => 'sms']);
+        $this->assertStringContainsString('Not sent and not charged yet', $sms);
+
+        $this->assertStringContainsString('Login on hold', $note(['context' => 'tenant', 'tenantUserId' => $t3, 'tenantName' => 'T3']));
+        $this->assertStringNotContainsString('Login on hold', $note(['context' => 'tenant', 'tenantUserId' => $t1, 'tenantName' => 'T1']));
+
+        // The pages that send or charge logins carry the notice (a page losing its include fails here).
+        foreach (['owner/tenants/index', 'owner/sms-credits/index', 'owner/tenants/details/profile'] as $page) {
+            $this->assertStringContainsString("owner.partials.held-logins-note", file_get_contents(resource_path("views/{$page}.blade.php")), $page);
+        }
+    }
+
+    public function test_the_hold_notice_never_counts_or_flags_another_landlords_tenants(): void
+    {
+        $this->waitingOwner(10);
+        $other = $this->waitingOwner(11);
+        [$theirs] = $this->tenantOf(10, 1);
+        User::whereKey($theirs)->update(['credentials_held_at' => now()]);
+        $this->actingAs($other);
+
+        $this->assertSame('', trim(view('owner.partials.held-logins-note', ['context' => 'tenants'])->render()));
+        $this->assertSame('', trim(view('owner.partials.held-logins-note', ['context' => 'tenant', 'tenantUserId' => $theirs])->render()));
+        $this->assertFalse(app(TenantLoginHold::class)->isHeld($theirs, 11));
+        $this->assertTrue(app(TenantLoginHold::class)->isHeld($theirs, 10));
+    }
+
+    public function test_the_property_pages_header_doesnt_call_waiting_homes_live(): void
+    {
+        $src = file_get_contents(resource_path('views/owner/storefront/share.blade.php'));
+        $this->assertMatchesRegularExpression('/!\s*empty\(\$awaitingCheck\)\s*\?\s*__\(\'— they go live after our check\'\)/', $src);
     }
 
     public function test_confirming_the_email_sends_the_held_logins_with_a_fresh_password(): void

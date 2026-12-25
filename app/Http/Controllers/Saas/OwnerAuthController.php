@@ -112,7 +112,7 @@ class OwnerAuthController extends Controller
                         ? __(':who just created a free account from the website. Their homes stay off House Hunt until someone checks them: open to check.', ['who' => $who])
                         : __(':who just created a free account from the website.', ['who' => $who]);
                     foreach ($adminIds as $adminId) {
-                        addNotification(__('New landlord signup'), $body, $url, null, (int) $adminId, (int) $systemSender);
+                        addNotification(__('New landlord signup: :who', ['who' => $who]), $body, $url, null, (int) $adminId, (int) $systemSender);
                     }
                 }
             } catch (\Throwable $e) {

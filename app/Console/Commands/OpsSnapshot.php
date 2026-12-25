@@ -1,0 +1,251 @@
+<?php
+
+namespace App\Console\Commands;
+
+use Illuminate\Console\Command;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+
+/**
+ * ops:snapshot — a read-only health picture of the live system, safe to paste into a chat.
+ *
+ * Counts, sums and dates ONLY: it never selects a name, email, phone number, message body, error
+ * text or incident title, so the output carries no personal data. It writes nothing. Every section
+ * is guarded (missing table or column = "n/a"), so it runs on any install.
+ *
+ *   php artisan ops:snapshot            (last 7 days)
+ *   php artisan ops:snapshot --days=3
+ */
+class OpsSnapshot extends Command
+{
+    protected $signature = 'ops:snapshot {--days=7 : How many days back the daily tables cover (1–31)}';
+
+    protected $description = 'Read-only system health snapshot: counts and dates only, no personal data';
+
+    public function handle(): int
+    {
+        $days  = max(1, min(31, (int) $this->option('days')));
+        $since = now()->startOfDay()->subDays($days - 1);
+
+        $this->line('== Centresidence ops snapshot · ' . now()->format('Y-m-d H:i T') . ' · last ' . $days . ' day(s)');
+        $this->line('env=' . app()->environment() . '  php=' . PHP_VERSION . '  commit=' . $this->commit()
+            . '  last migration=' . ($this->safe(fn () => DB::table('migrations')->orderByDesc('id')->value('migration')) ?? 'n/a'));
+
+        $this->section('People');
+        $this->kv([
+            'owners'               => $this->count('users', fn ($q) => $q->where('role', USER_ROLE_OWNER)->whereNull('deleted_at')),
+            'owners new in period' => $this->count('users', fn ($q) => $q->where('role', USER_ROLE_OWNER)->where('created_at', '>=', $since)),
+            'active tenants'       => $this->count('tenants', fn ($q) => $q->where('status', TENANT_STATUS_ACTIVE)->whereNull('deleted_at')),
+            'affiliates'           => $this->count('affiliates', fn ($q) => $q->whereNull('deleted_at')),
+        ]);
+
+        $this->section('Sign-up check');
+        if ($this->has('owners', 'public_verified_at')) {
+            $waiting = DB::table('owners')->whereNull('public_verified_at')->where('signup_source', 'self');
+            $oldest  = (clone $waiting)->min('created_at');
+            $this->kv([
+                'check switched on'   => (int) getOption('owner_public_check', 1) === 1 ? 'yes' : 'no',
+                'waiting'             => (clone $waiting)->count(),
+                'oldest waiting (h)'  => $oldest ? Carbon::parse($oldest)->diffInHours(now()) : '-',
+                'logins held'         => $this->count('users', fn ($q) => $q->whereNotNull('credentials_held_at')),
+            ]);
+        } else {
+            $this->line('  n/a (migration not run)');
+        }
+
+        $this->section('Messages by day (delivered / failed / pending)');
+        $this->daily($since, $days, [
+            'email' => ['mail_histories', 'status', [MAIL_STATUS_DELIVERED, MAIL_STATUS_FAILED, MAIL_STATUS_PENDING]],
+            'sms'   => ['sms_histories', 'status', [SMS_STATUS_DELIVERED, SMS_STATUS_FAILED, SMS_STATUS_PENDING]],
+        ]);
+
+        $this->section('Follow-up series sent by day');
+        $this->followups($since, $days);
+
+        $this->section('Queue');
+        $this->kv([
+            'jobs waiting'          => $this->count('jobs'),
+            'failed jobs (24h)'     => $this->count('failed_jobs', fn ($q) => $q->where('failed_at', '>=', now()->subDay())),
+            'failed jobs in period' => $this->count('failed_jobs', fn ($q) => $q->where('failed_at', '>=', $since)),
+        ]);
+
+        $this->section('System Health (open, by type and severity)');
+        $open = $this->safe(fn () => DB::table('system_incidents')->whereIn('status', ['open', 'acknowledged'])
+            ->select('type', 'severity', 'status', DB::raw('count(*) as c'))->groupBy('type', 'severity', 'status')->get());
+        if ($open === null) {
+            $this->line('  n/a');
+        } elseif ($open->isEmpty()) {
+            $this->line('  none open');
+        } else {
+            foreach ($open as $r) {
+                $this->line(sprintf('  %-22s %-9s %-13s %d', $r->type, $r->severity, $r->status, $r->c));
+            }
+        }
+
+        $this->section('Money (counts and totals only)');
+        $this->groupSum('owner withdrawals', 'withdrawal_requests', 'status', 'amount', $since);
+        $this->groupSum('affiliate withdrawals', 'affiliate_withdrawals', 'status', 'amount', $since);
+        if ($this->has('invoices', 'paid_at')) {
+            $paid = DB::table('invoices')->where('status', INVOICE_STATUS_PAID)->where('paid_at', '>=', $since)->whereNull('deleted_at');
+            $this->line(sprintf('  invoices paid in period: %d, total %s', (clone $paid)->count(), number_format((float) (clone $paid)->sum('amount'), 2)));
+            $this->line(sprintf('  invoices overdue now:    %d', DB::table('invoices')->where('status', INVOICE_STATUS_OVER_DUE)->whereNull('deleted_at')->count()));
+        }
+
+        $this->section('Scheduler heartbeat (log last written)');
+        $logs = array_merge(glob(storage_path('logs/*scheduler*.log')) ?: [], glob(storage_path('logs/owner_public_check.log')) ?: []);
+        if (! $logs) {
+            $this->line('  no scheduler logs found');
+        }
+        foreach ($logs as $f) {
+            $this->line(sprintf('  %-46s %s', basename($f), Carbon::createFromTimestamp(filemtime($f))->diffForHumans()));
+        }
+
+        $this->section('Disk');
+        $logBytes = array_sum(array_map('filesize', glob(storage_path('logs/*')) ?: []));
+        $free     = @disk_free_space(base_path());
+        $this->kv([
+            'storage/logs size' => $this->mb($logBytes),
+            'disk free'         => $free === false ? 'n/a' : $this->mb((int) $free),
+        ]);
+
+        return self::SUCCESS;
+    }
+
+    private function daily(Carbon $since, int $days, array $sources): void
+    {
+        $rows = [];
+        foreach ($sources as $label => [$table, $col, $codes]) {
+            if (! $this->has($table, $col)) {
+                $this->line("  {$label}: n/a");
+                continue;
+            }
+            $data = DB::table($table)->where('created_at', '>=', $since)
+                ->select(DB::raw('DATE(created_at) as d'), $col, DB::raw('count(*) as c'))
+                ->groupBy('d', $col)->get();
+            foreach ($data as $r) {
+                $rows[$r->d][$label][(int) $r->{$col}] = (int) $r->c;
+            }
+        }
+        $this->line(sprintf('  %-12s %-16s %-16s', 'day', 'email d/f/p', 'sms d/f/p'));
+        for ($i = 0; $i < $days; $i++) {
+            $d    = $since->copy()->addDays($i)->toDateString();
+            $cell = function ($label) use ($rows, $d, $sources) {
+                [, , $codes] = $sources[$label];
+
+                return implode('/', array_map(fn ($c) => $rows[$d][$label][$c] ?? 0, $codes));
+            };
+            $this->line(sprintf('  %-12s %-16s %-16s', $d, $cell('email'), $cell('sms')));
+        }
+    }
+
+    private function followups(Carbon $since, int $days): void
+    {
+        $series = [
+            'owner set-up'         => ['owners', 'setup_followup_at'],
+            'affiliate engagement' => ['affiliates', 'engagement_followup_at'],
+        ];
+        foreach ($series as $label => [$table, $col]) {
+            if (! $this->has($table, $col)) {
+                $this->line("  {$label}: n/a");
+                continue;
+            }
+            $byDay = DB::table($table)->where($col, '>=', $since)
+                ->select(DB::raw("DATE({$col}) as d"), DB::raw('count(*) as c'))->groupBy('d')->pluck('c', 'd');
+            $parts = [];
+            for ($i = 0; $i < $days; $i++) {
+                $d = $since->copy()->addDays($i)->toDateString();
+                if (($byDay[$d] ?? 0) > 0) {
+                    $parts[] = substr($d, 5) . ': ' . $byDay[$d];
+                }
+            }
+            // Last-touch columns: a row counts on the day of its LATEST send only.
+            $this->line(sprintf('  %-22s %s', $label, $parts ? implode('  ', $parts) : 'none in period'));
+        }
+    }
+
+    private function groupSum(string $label, string $table, string $statusCol, string $amountCol, Carbon $since): void
+    {
+        if (! $this->has($table, $statusCol)) {
+            $this->line("  {$label}: n/a");
+
+            return;
+        }
+        $rows = DB::table($table)->select($statusCol, DB::raw('count(*) as c'), DB::raw("sum({$amountCol}) as s"),
+            DB::raw('sum(case when created_at >= ' . DB::getPdo()->quote($since->toDateTimeString()) . ' then 1 else 0 end) as recent'))
+            ->groupBy($statusCol)->get();
+        $this->line("  {$label} (status: all-time count, total, new in period):");
+        if ($rows->isEmpty()) {
+            $this->line('    none');
+        }
+        foreach ($rows as $r) {
+            $this->line(sprintf('    %-12s %5d  %14s  %4d', (string) $r->{$statusCol}, $r->c, number_format((float) $r->s, 2), $r->recent));
+        }
+    }
+
+    private function count(string $table, ?callable $scope = null): int|string
+    {
+        return $this->safe(function () use ($table, $scope) {
+            $q = DB::table($table);
+            if ($scope) {
+                $scope($q);
+            }
+
+            return $q->count();
+        }) ?? 'n/a';
+    }
+
+    private function has(string $table, string $column): bool
+    {
+        return (bool) $this->safe(fn () => Schema::hasTable($table) && Schema::hasColumn($table, $column));
+    }
+
+    private function safe(callable $fn): mixed
+    {
+        try {
+            return $fn();
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    private function commit(): string
+    {
+        $head = @file_get_contents(base_path('.git/HEAD'));
+        if (! $head) {
+            return 'n/a';
+        }
+        $head = trim($head);
+        if (str_starts_with($head, 'ref: ')) {
+            $ref = @file_get_contents(base_path('.git/' . substr($head, 5)));
+            if ($ref === false) {
+                // Packed refs (after git gc).
+                $packed = @file_get_contents(base_path('.git/packed-refs')) ?: '';
+                preg_match('/^([0-9a-f]{40}) ' . preg_quote(substr($head, 5), '/') . '$/m', $packed, $m);
+                $ref = $m[1] ?? 'n/a';
+            }
+
+            return substr(trim($ref), 0, 8);
+        }
+
+        return substr($head, 0, 8);
+    }
+
+    private function section(string $title): void
+    {
+        $this->line('');
+        $this->line('-- ' . $title);
+    }
+
+    private function kv(array $pairs): void
+    {
+        foreach ($pairs as $k => $v) {
+            $this->line(sprintf('  %-24s %s', $k, $v));
+        }
+    }
+
+    private function mb(int $bytes): string
+    {
+        return number_format($bytes / 1048576, 1) . ' MB';
+    }
+}
