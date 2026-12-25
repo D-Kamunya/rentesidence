@@ -174,6 +174,58 @@ class SignupProtectionTest extends TestCase
         $this->post(route('login'), ['email' => 'admin@site.test', 'password' => 'secret12'])->assertSessionDoesntHaveErrors('g-recaptcha-response');
     }
 
+    // ── Signing in with a phone number ──────────────────────────────────────────
+
+    public function test_a_phone_number_signs_in_however_it_is_typed(): void
+    {
+        $owner = $this->waitingOwner(10, ['contact_number' => '0712 000 999']);
+
+        $res = $this->post(route('login'), ['email' => '+254712000999', 'password' => 'secret12']);
+
+        $this->assertAuthenticatedAs($owner);
+        $this->assertNotSame(url('login'), $res->headers->get('Location'));     // landed, not bounced back
+        $this->assertNull(session('error'));
+    }
+
+    public function test_a_phone_sign_in_with_the_wrong_password_or_an_unknown_number_is_refused_plainly(): void
+    {
+        $this->waitingOwner(10, ['contact_number' => '0712000999']);
+
+        $this->post(route('login'), ['email' => '0712000999', 'password' => 'wrong-one'])->assertSessionHas('error', 'Email or password is incorrect');
+        $this->assertGuest();
+        $this->post(route('login'), ['email' => '0799999999', 'password' => 'secret12'])->assertSessionHas('error', 'Email or password is incorrect');
+        $this->assertGuest();
+    }
+
+    public function test_a_phone_on_two_live_accounts_asks_for_the_email_and_a_deleted_account_never_signs_in(): void
+    {
+        $this->waitingOwner(10, ['contact_number' => '0712000999']);
+        $this->waitingOwner(11, ['contact_number' => '+254 712 000 999']);
+
+        $this->post(route('login'), ['email' => '0712000999', 'password' => 'secret12'])
+            ->assertSessionHas('error', 'That phone number is on more than one account. Please sign in with your email.');
+        $this->assertGuest();
+
+        User::whereKey(11)->update(['deleted_at' => now()]);                    // only one live account now
+        $this->post(route('login'), ['email' => '0712000999', 'password' => 'secret12']);
+        $this->assertAuthenticatedAs(User::find(10));
+
+        auth()->logout();
+        User::whereKey(10)->update(['deleted_at' => now()]);
+        $this->post(route('login'), ['email' => '0712000999', 'password' => 'secret12'])->assertSessionHas('error');
+        $this->assertGuest();
+    }
+
+    public function test_email_sign_in_still_lands_the_account_that_signed_in(): void
+    {
+        $owner = $this->waitingOwner(10, ['email' => 'ann@x.test']);
+
+        $this->post(route('login'), ['email' => 'ann@x.test', 'password' => 'secret12']);
+
+        $this->assertAuthenticatedAs($owner);
+        $this->assertNull(session('error'));
+    }
+
     // ── 5. One phone line, one account, however it's typed ──────────────────────
 
     public function test_the_same_phone_line_in_another_spelling_is_taken_and_nonsense_is_refused(): void

@@ -66,4 +66,30 @@ class PhoneNumber
 
         return DB::table('users')->whereNotNull('contact_number')->whereIn(DB::raw($stripped), $variants)->exists();
     }
+
+    /** Does this look like a phone number rather than an email (digits, spaces, + - ( ) only, 9–15 digits)? */
+    public static function looksLikePhone(?string $raw): bool
+    {
+        $raw = trim((string) $raw);
+
+        return $raw !== '' && preg_match('/^[+\d\s()\-]+$/', $raw) === 1 && self::plausible($raw);
+    }
+
+    /**
+     * The live (not deleted) accounts on this line, however it was typed or stored. Sign-in uses it so
+     * "0712 345 678", "0712345678" and "+254712345678" all find the same account.
+     *
+     * @return int[]
+     */
+    public static function userIds(?string $raw): array
+    {
+        $variants = self::digitVariants($raw);
+        if (! $variants) {
+            return [];
+        }
+        $stripped = "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(contact_number, ' ', ''), '+', ''), '-', ''), '(', ''), ')', '')";
+
+        return DB::table('users')->whereNull('deleted_at')->whereNotNull('contact_number')
+            ->whereIn(DB::raw($stripped), $variants)->pluck('id')->map(fn ($id) => (int) $id)->all();
+    }
 }
