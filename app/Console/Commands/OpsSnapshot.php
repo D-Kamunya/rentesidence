@@ -54,6 +54,9 @@ class OpsSnapshot extends Command
             $this->line('  n/a (migration not run)');
         }
 
+        $this->section('Rent billing (active tenants with no automatic rent schedule)');
+        $this->unbilled();
+
         $this->section('Messages by day (delivered / failed / pending)');
         $this->daily($since, $days, [
             'email' => ['mail_histories', 'status', [MAIL_STATUS_DELIVERED, MAIL_STATUS_FAILED, MAIL_STATUS_PENDING]],
@@ -110,6 +113,40 @@ class OpsSnapshot extends Command
         ]);
 
         return self::SUCCESS;
+    }
+
+    /** Why an active tenant has no active rent schedule, counted per reason (and owners affected). */
+    private function unbilled(): void
+    {
+        if (! $this->has('property_units', 'rent_type') || ! $this->has('invoice_recurring_settings', 'property_unit_id')) {
+            $this->line('  n/a');
+
+            return;
+        }
+        $rows = DB::table('tenants as t')
+            ->leftJoin('property_units as u', function ($j) {
+                $j->on('u.id', '=', 't.unit_id')->whereNull('u.deleted_at');
+            })
+            ->where('t.status', TENANT_STATUS_ACTIVE)->whereNull('t.deleted_at')
+            ->whereNotExists(function ($q) {
+                $q->select(DB::raw(1))->from('invoice_recurring_settings as r')
+                    ->whereColumn('r.property_unit_id', 't.unit_id')->where('r.status', ACTIVE);
+            })
+            ->selectRaw("CASE
+                    WHEN u.id IS NULL THEN 'no unit'
+                    WHEN u.rent_type IS NULL OR u.rent_type NOT IN (1,2,3) THEN 'unit has no rent type'
+                    WHEN u.rent_type = 3 THEN 'custom lease (by design)'
+                    WHEN COALESCE(NULLIF(t.general_rent, 0), u.general_rent, 0) <= 0 THEN 'rent is 0'
+                    ELSE 'other' END AS reason, COUNT(*) AS c, COUNT(DISTINCT t.owner_user_id) AS owners")
+            ->groupBy('reason')->orderByDesc('c')->get();
+        if ($rows->isEmpty()) {
+            $this->line('  none: every active tenant has a schedule');
+
+            return;
+        }
+        foreach ($rows as $r) {
+            $this->line(sprintf('  %-26s %4d tenant(s), %d owner(s)', $r->reason, $r->c, $r->owners));
+        }
     }
 
     private function daily(Carbon $since, int $days, array $sources): void
