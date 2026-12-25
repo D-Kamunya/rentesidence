@@ -780,13 +780,30 @@ class PropertyService
                 }
             }
 
-            // Soft delete units removed from form, force delete their images
+            // Units left out of the form are removed — but never one with an active tenant (same rule as
+            // deleting a unit or a property), and only SOFT-deleted, so invoices, payments and history
+            // that point at it stay intact. This used to forceDelete with no tenant check: switching the
+            // unit type or dropping a row wiped occupied units and left tenants with no unit (and no rent).
+            // Throwing here rolls back the whole save, units added above included.
             $unitsToDelete = PropertyUnit::whereNotIn('id', $notDeletedIds)
                 ->where('property_id', $property->id)
                 ->get();
 
+            // Any active tenant blocks (whoever the row says owns it): fail safe, like unitDelete.
+            $occupied = $unitsToDelete->isEmpty() ? collect() : Tenant::whereIn('unit_id', $unitsToDelete->pluck('id'))
+                ->where('status', TENANT_STATUS_ACTIVE)
+                ->pluck('unit_id');
+            if ($occupied->isNotEmpty()) {
+                $names = $unitsToDelete->whereIn('id', $occupied->all())->pluck('unit_name')->filter()->join(', ');
+                throw new \Exception(trans_choice(
+                    'Unit :names has a tenant, so it can\'t be removed. Move or close the tenant first, then save again.|Units :names have tenants, so they can\'t be removed. Move or close the tenants first, then save again.',
+                    $occupied->count(),
+                    ['names' => $names ?: '#' . $occupied->join(', #')]
+                ));
+            }
+
             foreach ($unitsToDelete as $unit) {
-                $unit->forceDelete(); // triggers PropertyUnitImage deleting
+                $unit->delete(); // soft delete; the model's deleting hook still clears the unit's images
             }
 
             DB::commit();
