@@ -620,7 +620,7 @@ class TenantService
 
             // Plug-and-play: create the unit's auto-recurring rent setting the moment the tenant
             // goes active (immediate; the generate:invoice cron backfill is the safety net).
-            app(\App\Services\InvoiceRecurringService::class)->ensureUnitRecurringSetting($tenant);
+            app(\App\Services\InvoiceRecurringService::class)->ensureUnitRecurringSetting($tenant, true);
 
             $data = $tenant;
             $data->step = 'lastStep';;
@@ -974,7 +974,7 @@ class TenantService
 
         // Point recurring rent at the new unit (safe/idempotent), then notify the tenant in-app.
         try {
-            app(\App\Services\InvoiceRecurringService::class)->ensureUnitRecurringSetting($tenant->fresh());
+            app(\App\Services\InvoiceRecurringService::class)->ensureUnitRecurringSetting($tenant->fresh(), true);
         } catch (\Throwable $e) {
             \Illuminate\Support\Facades\Log::warning('Transfer: recurring setting refresh failed: ' . $e->getMessage(), ['tenant_id' => $tenant->id]);
         }

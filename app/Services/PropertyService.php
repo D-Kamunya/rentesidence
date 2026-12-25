@@ -652,6 +652,7 @@ class PropertyService
             // Recurring rent and tenant update
             $this->updateRecurringRentAmounts($property_unit->id, $property_unit->general_rent);
             $this->tenantService->updateUnitTenant($property_unit);
+            $this->startRentScheduleFor($property_unit);
 
             // Handle single image upload
             if (!empty($request->unit_image)) {
@@ -830,6 +831,7 @@ class PropertyService
                 $property_unit->save();
                 $this->updateRecurringRentAmounts($property_unit->id, $property_unit->general_rent);
                 $this->tenantService->updateUnitTenant($property_unit);
+                $this->startRentScheduleFor($property_unit);
             }
             DB::commit();
             $response['property'] = $property;
@@ -1156,6 +1158,20 @@ class PropertyService
             return redirect()->back()->with('success', __(DELETED_SUCCESSFULLY));
         } catch (Exception $e) {
             return redirect()->back()->with('error', $e->getMessage());
+        }
+    }
+
+    /**
+     * The owner just saved this unit's rent terms: if it has an active tenant with no rent schedule yet
+     * (e.g. the unit had no rent type until now), start it now instead of at the 06:00 run. No-op when
+     * a schedule exists or the unit still can't be billed. Never adopts a rent type: that's the owner's.
+     */
+    private function startRentScheduleFor(PropertyUnit $unit): void
+    {
+        $tenant = Tenant::where('unit_id', $unit->id)->where('status', TENANT_STATUS_ACTIVE)
+            ->where('owner_user_id', auth()->id())->first();
+        if ($tenant) {
+            app(\App\Services\InvoiceRecurringService::class)->ensureUnitRecurringSetting($tenant);
         }
     }
 
