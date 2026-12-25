@@ -28,20 +28,24 @@ class PhoneNumber
         return $d;
     }
 
-    /** The digit-only spellings of the same line (254712…, 0712…, 712…). */
+    /**
+     * The digit-only spellings of the same line (254712…, 0712…, 712…), always including the digits exactly
+     * as typed: a non-Kenyan number with a leading 0 (e.g. 01951973806) canonicalises to 254… and would
+     * otherwise never match how it's stored.
+     */
     public static function digitVariants(?string $raw): array
     {
         $c = self::canonical($raw);
         if ($c === '') {
             return [];
         }
-        $out = [$c];
+        $out = [$c, preg_replace('/\D/', '', (string) $raw)];
         if (preg_match('/^254(\d{9})$/', $c, $m)) {
             $out[] = '0' . $m[1];
             $out[] = $m[1];
         }
 
-        return $out;
+        return array_values(array_unique($out));
     }
 
     /** Plausible as a phone line: 9 to 15 digits once spaces and symbols are gone (E.164 caps at 15). */
