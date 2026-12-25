@@ -53,14 +53,24 @@ class LoginController extends Controller
 
     public function login(LoginRequest $request)
     {
-        $field = 'email';
-        if (filter_var($request->input('email'), FILTER_VALIDATE_EMAIL)) {
-            $field = 'email';
-        } elseif (is_numeric($request->input('email'))) {
-            $field = 'contact_number';
+        // The one box takes an email or a phone number. A phone is matched however it's spelled
+        // (0712…, +254712…, with spaces), and must belong to exactly one live account.
+        $login = trim((string) $request->input('email'));
+        if (! filter_var($login, FILTER_VALIDATE_EMAIL) && \App\Support\PhoneNumber::looksLikePhone($login)) {
+            $ids = \App\Support\PhoneNumber::userIds($login);
+            if (count($ids) > 1) {
+                return redirect("login")->with('error', __('That phone number is on more than one account. Please sign in with your email.'));
+            }
+            $remember = request('remember');
+            if (count($ids) !== 1 || ! Auth::attempt(['id' => $ids[0], 'password' => $request->input('password')], $remember)) {
+                return redirect("login")->with('error', __('Email or password is incorrect'));
+            }
+
+            return $this->afterSignIn(Auth::user());
         }
 
-        $request->merge([$field => $request->input('email')]);
+        $field = 'email';
+        $request->merge([$field => $login]);
 
         $credentials = $request->only($field, 'password');
 
@@ -69,7 +79,15 @@ class LoginController extends Controller
             return redirect("login")->with('error',  __('Email or password is incorrect'));
         }
 
-        $user = User::where('email', $request->email)->first();
+        return $this->afterSignIn(Auth::user());
+    }
+
+    /**
+     * The checks and landing after a successful sign-in, for the account that actually signed in (it used
+     * to be looked up again BY EMAIL, so a phone sign-in found nobody and ended in "something went wrong").
+     */
+    private function afterSignIn(?User $user)
+    {
         if (app(UserEmailVerifyService::class)->neverOpened($user)) {
             app(UserEmailVerifyService::class)->open($user); // confirming the email no longer comes before signing in
         }
