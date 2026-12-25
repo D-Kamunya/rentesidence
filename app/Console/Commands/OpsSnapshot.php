@@ -9,6 +9,8 @@ use Illuminate\Support\Facades\Schema;
 
 /**
  * ops:snapshot — a read-only health picture of the live system, safe to paste into a chat.
+ * Emails come from the OpsLedger tally (every mail path) and scheduled tasks from its run record,
+ * checked against the real schedule.
  *
  * Counts, sums and dates ONLY: it never selects a name, email, phone number, message body, error
  * text or incident title, so the output carries no personal data. It writes nothing. Every section
@@ -57,11 +59,8 @@ class OpsSnapshot extends Command
         $this->section('Rent billing (active tenants with no automatic rent schedule)');
         $this->unbilled();
 
-        $this->section('Messages by day (delivered / failed / pending)');
-        $this->daily($since, $days, [
-            'email' => ['mail_histories', 'status', [MAIL_STATUS_DELIVERED, MAIL_STATUS_FAILED, MAIL_STATUS_PENDING]],
-            'sms'   => ['sms_histories', 'status', [SMS_STATUS_DELIVERED, SMS_STATUS_FAILED, SMS_STATUS_PENDING]],
-        ]);
+        $this->section('Messages by day');
+        $this->messages($since, $days);
 
         $this->section('Follow-up series sent by day');
         $this->followups($since, $days);
@@ -95,14 +94,8 @@ class OpsSnapshot extends Command
             $this->line(sprintf('  invoices overdue now:    %d', DB::table('invoices')->where('status', INVOICE_STATUS_OVER_DUE)->whereNull('deleted_at')->count()));
         }
 
-        $this->section('Scheduler heartbeat (log last written)');
-        $logs = array_merge(glob(storage_path('logs/*scheduler*.log')) ?: [], glob(storage_path('logs/owner_public_check.log')) ?: []);
-        if (! $logs) {
-            $this->line('  no scheduler logs found');
-        }
-        foreach ($logs as $f) {
-            $this->line(sprintf('  %-46s %s', basename($f), Carbon::createFromTimestamp(filemtime($f))->diffForHumans()));
-        }
+        $this->section('Scheduled tasks (last run, from the run record)');
+        $this->scheduled();
 
         $this->section('Disk');
         $logBytes = array_sum(array_map('filesize', glob(storage_path('logs/*')) ?: []));
@@ -149,31 +142,97 @@ class OpsSnapshot extends Command
         }
     }
 
-    private function daily(Carbon $since, int $days, array $sources): void
+    /**
+     * Email = the tally of what really left (every mail path) and what the guard suppressed; it only
+     * exists from the deploy that added it, so earlier days say "-". SMS = sms_histories.
+     */
+    private function messages(Carbon $since, int $days): void
     {
-        $rows = [];
-        foreach ($sources as $label => [$table, $col, $codes]) {
-            if (! $this->has($table, $col)) {
-                $this->line("  {$label}: n/a");
-                continue;
-            }
-            $data = DB::table($table)->where('created_at', '>=', $since)
-                ->select(DB::raw('DATE(created_at) as d'), $col, DB::raw('count(*) as c'))
-                ->groupBy('d', $col)->get();
-            foreach ($data as $r) {
-                $rows[$r->d][$label][(int) $r->{$col}] = (int) $r->c;
+        $tally = [];
+        $tallySince = null;
+        if ($this->has('ops_daily_counts', 'metric')) {
+            $tallySince = DB::table('ops_daily_counts')->min('day');
+            foreach (DB::table('ops_daily_counts')->where('day', '>=', $since->toDateString())->get() as $r) {
+                $tally[substr((string) $r->day, 0, 10)][$r->metric] = (int) $r->count;
             }
         }
-        $this->line(sprintf('  %-12s %-16s %-16s', 'day', 'email d/f/p', 'sms d/f/p'));
+        $sms = [];
+        $hasSms = $this->has('sms_histories', 'status');
+        if ($hasSms) {
+            foreach (DB::table('sms_histories')->where('created_at', '>=', $since)
+                ->select(DB::raw('DATE(created_at) as d'), 'status', DB::raw('count(*) as c'))->groupBy('d', 'status')->get() as $r) {
+                $sms[$r->d][(int) $r->status] = (int) $r->c;
+            }
+        }
+        $trackedFrom = $this->has('ops_daily_counts', 'metric') ? ($tallySince ? substr((string) $tallySince, 0, 10) : now()->toDateString()) : null;
+        $this->line('  email = sent / suppressed (counted from ' . ($trackedFrom ?? 'n/a: run migrate') . ');  sms = delivered / failed / pending');
+        $this->line(sprintf('  %-12s %-14s %-16s', 'day', 'email s/x', 'sms d/f/p'));
         for ($i = 0; $i < $days; $i++) {
-            $d    = $since->copy()->addDays($i)->toDateString();
-            $cell = function ($label) use ($rows, $d, $sources) {
-                [, , $codes] = $sources[$label];
-
-                return implode('/', array_map(fn ($c) => $rows[$d][$label][$c] ?? 0, $codes));
-            };
-            $this->line(sprintf('  %-12s %-16s %-16s', $d, $cell('email'), $cell('sms')));
+            $d = $since->copy()->addDays($i)->toDateString();
+            $email = ($trackedFrom === null || $d < $trackedFrom)
+                ? '-'
+                : ($tally[$d][\App\Services\Ops\OpsLedger::EMAIL_SENT] ?? 0) . '/' . ($tally[$d][\App\Services\Ops\OpsLedger::EMAIL_SUPPRESSED] ?? 0);
+            $text = $hasSms ? implode('/', array_map(fn ($c) => $sms[$d][$c] ?? 0, [SMS_STATUS_DELIVERED, SMS_STATUS_FAILED, SMS_STATUS_PENDING])) : 'n/a';
+            $this->line(sprintf('  %-12s %-14s %-16s', $d, $email, $text));
         }
+    }
+
+    /**
+     * Every task in the real schedule, with its last run from ops_scheduled_runs:
+     *   ok · FAILED (threw, or exit code ≠ 0) · LATE (missed its last due time) · not seen yet.
+     * LATE is only claimed when tracking already existed at that due time, so a fresh deploy
+     * doesn't cry wolf; skipped runs (overlap / filters) count as seen.
+     */
+    private function scheduled(): void
+    {
+        if (! $this->has('ops_scheduled_runs', 'task')) {
+            $this->line('  n/a (run migrate)');
+
+            return;
+        }
+        $rows    = DB::table('ops_scheduled_runs')->get()->keyBy('task');
+        $since   = DB::table('ops_scheduled_runs')->min('created_at');
+        $since   = $since ? Carbon::parse($since) : null;
+        $events  = $this->safe(fn () => app(\Illuminate\Console\Scheduling\Schedule::class)->events()) ?? [];
+        $grace   = 15; // minutes a task may take to start after its due time
+        $tasks   = [];
+        foreach ($events as $event) {
+            $tasks[\App\Services\Ops\OpsLedger::taskKey($event)] = $event;
+        }
+        foreach ($rows as $key => $r) {
+            $tasks[$key] = $tasks[$key] ?? null; // recorded but no longer scheduled
+        }
+        if (! $tasks) {
+            $this->line('  no scheduled tasks found');
+
+            return;
+        }
+        $this->line('  tracking since ' . ($since ? $since->format('Y-m-d H:i') : 'not yet (first run pending)'));
+        ksort($tasks);
+        $problems = 0;
+        foreach ($tasks as $key => $event) {
+            $r       = $rows[$key] ?? null;
+            $lastRun = $r ? collect([$r->last_started_at, $r->last_skipped_at])->filter()->map(fn ($t) => Carbon::parse($t))->max() : null;
+            $due     = $event ? \App\Services\Ops\OpsLedger::previousDue($event) : null;
+
+            if ($r && $r->last_failed_at && (! $r->last_finished_at || Carbon::parse($r->last_failed_at)->gte(Carbon::parse($r->last_finished_at)))) {
+                $state = 'FAILED';
+            } elseif ($r && $r->last_exit_code !== null && (int) $r->last_exit_code !== 0 && $r->last_finished_at && (! $r->last_skipped_at || Carbon::parse($r->last_finished_at)->gte(Carbon::parse($r->last_skipped_at)))) {
+                $state = 'FAILED (exit ' . $r->last_exit_code . ')';
+            } elseif ($due && $since && $since->lte($due) && $due->lte(now()->subMinutes($grace)) && (! $lastRun || $lastRun->lt($due))) {
+                $state = 'LATE';
+            } elseif (! $lastRun) {
+                $state = 'not seen yet';
+            } else {
+                $state = 'ok';
+            }
+            if (str_starts_with($state, 'FAILED') || $state === 'LATE') {
+                $problems++;
+            }
+            $this->line(sprintf('  %-34s %-14s %-16s %s', mb_strimwidth($key, 0, 34, '…'), $event ? $event->expression : '(unscheduled)',
+                $lastRun ? $lastRun->diffForHumans() : '-', $state));
+        }
+        $this->line('  ' . ($problems ? $problems . ' need attention' : 'nothing failed or late'));
     }
 
     private function followups(Carbon $since, int $days): void

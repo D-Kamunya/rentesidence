@@ -185,6 +185,13 @@ class AppServiceProvider extends ServiceProvider
             }
         });
 
+        // ops:snapshot's run record: when each scheduled task last started / finished (exit code) /
+        // failed / was skipped. Fail-open inside OpsLedger.
+        \Illuminate\Support\Facades\Event::listen(\Illuminate\Console\Events\ScheduledTaskStarting::class, fn ($e) => \App\Services\Ops\OpsLedger::started($e->task));
+        \Illuminate\Support\Facades\Event::listen(\Illuminate\Console\Events\ScheduledTaskFinished::class, fn ($e) => \App\Services\Ops\OpsLedger::finished($e->task, $e->runtime));
+        \Illuminate\Support\Facades\Event::listen(\Illuminate\Console\Events\ScheduledTaskSkipped::class, fn ($e) => \App\Services\Ops\OpsLedger::skipped($e->task));
+        \Illuminate\Support\Facades\Event::listen(\Illuminate\Console\Events\ScheduledTaskFailed::class, fn ($e) => \App\Services\Ops\OpsLedger::failed($e->task, $e->exception ?? null));
+
         \Illuminate\Support\Facades\Event::listen(\Illuminate\Console\Events\ScheduledTaskFailed::class, function ($event) {
             try {
                 $summary = method_exists($event->task, 'getSummaryForDisplay') ? $event->task->getSummaryForDisplay() : 'scheduled task';
@@ -202,6 +209,10 @@ class AppServiceProvider extends ServiceProvider
                 //
             }
         });
+
+        // ops:snapshot's email tally: every email that actually left, whatever path sent it (lifecycle,
+        // nudges, support, legacy SMTP helper). A count per day only, never an address.
+        \Illuminate\Support\Facades\Event::listen(\Illuminate\Mail\Events\MessageSent::class, fn () => \App\Services\Ops\OpsLedger::count(\App\Services\Ops\OpsLedger::EMAIL_SENT));
 
         // Deliverability safety net: on EVERY outbound email, suppress sends to dead/test/
         // already-flagged addresses (EmailGuard) so automated mail can't erode sender reputation —
@@ -245,6 +256,7 @@ class AppServiceProvider extends ServiceProvider
                             1,
                             25 // a burst of suppressions escalates to CRITICAL — something is mass-mailing bad addresses
                         );
+                        \App\Services\Ops\OpsLedger::count(\App\Services\Ops\OpsLedger::EMAIL_SUPPRESSED);
                         return false; // cancel this send
                     }
                 }
