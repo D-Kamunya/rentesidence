@@ -8,6 +8,7 @@
                 <div class="container">
 
                     @include('common.partials.confirm-email')
+                    @include('owner.partials.public-check-note')
                     {{-- Lapsed plan over the Free cap: grace countdown or the paused screen (login nudge). --}}
                     @unless(session('demo_mode'))
                         @include('owner.partials.standing-card')

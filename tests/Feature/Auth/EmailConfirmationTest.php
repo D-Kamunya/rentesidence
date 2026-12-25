@@ -433,16 +433,15 @@ class EmailConfirmationTest extends TestCase
         }
     }
 
-    public function test_the_mobile_endpoints_follow_the_same_rules(): void
+    public function test_the_old_mobile_sign_up_and_code_routes_are_gone(): void
     {
+        // They skipped every sign-up guard and let anyone mail a code to any address (2026-12-25).
         $user = $this->person(USER_ROLE_TENANT, ['status' => USER_STATUS_DELETED, 'otp' => '123456', 'otp_expire' => now()->addMinutes(5)]);
-        $this->postJson('/api/otp-verify', ['email' => self::EMAIL, 'otp' => '123456']);
+        $this->postJson('/api/owner-register', ['first_name' => 'A', 'last_name' => 'B', 'email' => 'x@example.com', 'contact_number' => '0711000000'])->assertNotFound();
+        $this->postJson('/api/otp-verify', ['email' => self::EMAIL, 'otp' => '123456'])->assertNotFound();
+        $this->postJson('/api/otp-re-send', ['email' => self::EMAIL])->assertNotFound();
         $this->assertSame(USER_STATUS_DELETED, (int) $user->fresh()->status);
-
-        $this->confirmation(false);
-        $this->postJson('/api/otp-re-send', ['email' => self::EMAIL]); // open to anyone who knows an address
-        $this->assertSame(USER_STATUS_DELETED, (int) $user->fresh()->status);
-        $this->assertNull($user->fresh()->email_verified_at);
+        $this->assertSame(0, DB::table('users')->where('email', 'x@example.com')->count());
     }
 
     // ── The 13 who never got in ────────────────────────────────────────────────

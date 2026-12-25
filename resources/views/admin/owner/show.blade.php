@@ -121,6 +121,31 @@
                             @endif
                         </div>
 
+                        {{-- Public check (OwnerPublicCheck): only website sign-ups ever wait for it. --}}
+                        @php
+                            $pcHas = $ownerRow && \Illuminate\Support\Facades\Schema::hasColumn('owners', 'public_verified_at');
+                            $pcWaiting = $pcHas && $ownerRow->public_verified_at === null;
+                        @endphp
+                        @if ($pcHas)
+                            <div class="d-flex align-items-center justify-content-between mt-4 mb-2" style="border-top:1px solid #f3f4f6;padding-top:16px;" id="owPublicCheck">
+                                <h5 style="font-size:15px;font-weight:600;color:#111827;margin:0;">{{ __('Public check') }}</h5>
+                                <span style="font-size:12px;font-weight:600;color:{{ $pcWaiting ? '#854F0B' : '#0F6E56' }};background:{{ $pcWaiting ? '#FAEEDA' : '#E1F5EE' }};padding:3px 11px;border-radius:99px;">{{ $pcWaiting ? __('Waiting') : __('Checked') }}</span>
+                            </div>
+                            @if ($pcWaiting)
+                                <p style="font-size:13px;color:#6b7280;margin-bottom:10px;">{{ __('Signed up on the website :when. Their homes stay off House Hunt and their storefront, and can\'t take applications or bookings, until someone checks them.', ['when' => $ownerRow->created_at?->diffForHumans()]) }}</p>
+                                <form method="POST" action="{{ route('admin.owner.public-check', $user->id) }}">
+                                    @csrf
+                                    <button type="submit" class="cs-standing-btn" data-cs-confirm="{{ __('Verify this owner? Their homes go public now and they\'ll be told.') }}">{{ __('Verify') }}</button>
+                                </form>
+                            @else
+                                <p style="font-size:13px;color:#6b7280;margin-bottom:0;">
+                                    {{ $ownerRow->signup_source === 'self'
+                                        ? __('Website sign-up, checked :date.', ['date' => $ownerRow->public_verified_at->format('j M Y')])
+                                        : __('Set up by a person (admin, affiliate or invite), so public from the start.') }}
+                                </p>
+                            @endif
+                        @endif
+
                         <div class="d-flex align-items-center justify-content-between mt-4 mb-2" style="border-top:1px solid #f3f4f6;padding-top:16px;">
                             <h5 style="font-size:15px;font-weight:600;color:#111827;margin:0;">{{ __('Marketplace') }}</h5>
                             <span style="font-size:12px;font-weight:600;color:{{ $suspended ? '#A32D2D' : '#0F6E56' }};background:{{ $suspended ? '#FCEBEB' : '#E1F5EE' }};padding:3px 11px;border-radius:99px;">{{ $suspended ? __('Suspended') : __('Open') }}</span>

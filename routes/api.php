@@ -24,9 +24,7 @@ Route::middleware('auth:sanctum')->get('/user', function (Request $request) {
     return $request->user();
 });
 
-Route::post('owner-register', [AuthController::class, 'ownerRegister']);
-Route::post('otp-verify', [AuthController::class, 'otpVerify']);
-Route::post('otp-re-send', [AuthController::class, 'otpReSend']);
+// owner-register / otp-verify / otp-re-send removed 2026-12-25 (no native app; that sign-up skipped every guard).
 Route::post('login', [AuthController::class, 'login']);
 Route::post('forgot-password', [AuthController::class, 'forgotPassword']);
 

@@ -768,6 +768,14 @@ class TenantService
             return ['ok' => false, 'message' => __(':name can only be reached by SMS, and your SMS credit balance is 0 — nothing was sent. Top up SMS credits, then resend.', ['name' => $user->first_name])];
         }
 
+        // Website sign-up, email not confirmed yet, past the first few tenants: say so honestly instead of
+        // "on their way". It goes out by itself once the owner confirms (TenantLoginHold).
+        $loginHold = app(\App\Services\TenantLoginHold::class);
+        if ($loginHold->shouldHold((int) auth()->id(), (int) $user->id)) {
+            $loginHold->hold((int) $user->id);
+            return ['ok' => true, 'message' => __(':name\'s login will go out as soon as you confirm your email (we sent you a link).', ['name' => $user->first_name]), 'warning' => null, 'password' => null];
+        }
+
         $plain = Str::random(10);
         $user->password = Hash::make($plain);
         $user->must_change_password = 1;
@@ -809,10 +817,17 @@ class TenantService
 
         $balance     = SmsCreditsService::balance(auth()->id());
         $count       = 0;
+        $held        = 0; // waiting for the owner to confirm their email (TenantLoginHold)
         $smsAttempts = 0; // how many of these need a text (have a phone)
+        $loginHold   = app(\App\Services\TenantLoginHold::class);
         foreach ($tenants as $tenant) {
             $user = $tenant->user;
             if (! $user || (empty($user->email) && empty($user->contact_number))) {
+                continue;
+            }
+            if ($loginHold->shouldHold((int) auth()->id(), (int) $user->id)) {
+                $loginHold->hold((int) $user->id);
+                $held++;
                 continue;
             }
             $plain = Str::random(10);
@@ -835,8 +850,11 @@ class TenantService
                 'balance' => $balance, 'attempts' => $smsAttempts, 'short' => $shortfall,
             ])
             : null;
+        if ($held > 0) {
+            $warning = trim(($warning ? $warning . ' ' : '') . trans_choice(':count more will go out as soon as you confirm your email.|:count more will go out as soon as you confirm your email.', $held, ['count' => $held]));
+        }
 
-        return ['ok' => true, 'count' => $count, 'warning' => $warning];
+        return ['ok' => true, 'count' => $count, 'warning' => $warning, 'held' => $held];
     }
 
     public function updateUnitTenant($unit)

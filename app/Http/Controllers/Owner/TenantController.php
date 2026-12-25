@@ -180,6 +180,9 @@ class TenantController extends Controller
     {
         $res = $this->tenantService->bulkResendLogins();
 
+        if (($res['count'] ?? 0) === 0 && ($res['held'] ?? 0) > 0) {
+            return back()->with('info', trans_choice(':count tenant\'s login will go out as soon as you confirm your email.|:count tenants\' logins will go out as soon as you confirm your email.', $res['held'], ['count' => $res['held']]));
+        }
         if (($res['count'] ?? 0) === 0) {
             return back()->with('info', __('No tenants are waiting for login details — everyone has already signed in.'));
         }

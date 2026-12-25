@@ -259,6 +259,13 @@ class HouseHuntController extends Controller
                 ->where('property_units.id', $request->property_unit_id)->value('properties.owner_user_id');
             $ownerPaused = $unitOwnerId && app(\App\Services\OwnerStandingService::class)->isPaused($unitOwnerId);
 
+            // A website sign-up still waiting for its check: their homes aren't public, so they can't
+            // take applications either, however the request was made (OwnerPublicCheck).
+            if ($unitOwnerId && ! app(\App\Services\OwnerPublicCheck::class)->isPublic($unitOwnerId)) {
+                DB::rollBack();
+                return $this->error([], __('This home is no longer available. Ask to be notified when homes open up here.'));
+            }
+
             // The owner marked this unit taken (hidden from listings) — e.g. filled offline.
             if (\App\Models\PropertyUnit::whereKey($request->property_unit_id)->where('listing_hidden_until', '>', now())->exists()) {
                 DB::rollBack();

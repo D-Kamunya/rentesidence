@@ -75,6 +75,8 @@ class UserEmailVerifyService
             ->update(['status' => USER_STATUS_ACTIVE, 'email_verified_at' => now()]) === 1;
         if ($confirmed) {
             $user->refresh();
+            // A website-signed-up landlord: send the tenant logins held until now + the welcome SMS.
+            app(TenantLoginHold::class)->emailConfirmed($user);
         }
 
         return $confirmed;
