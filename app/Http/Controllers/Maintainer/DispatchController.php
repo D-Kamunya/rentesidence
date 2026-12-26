@@ -64,6 +64,7 @@ class DispatchController extends Controller
     private function findScopedOrder($id): ProductOrder
     {
         abort_unless($this->caretakerDispatchEnabled(), 403);
-        return ProductOrder::whereIn('user_id', $this->scopedTenantUserIds())->findOrFail($id);
+        return DispatchService::soldByCaretakersOwner(ProductOrder::query(), auth()->user())
+            ->whereIn('user_id', $this->scopedTenantUserIds())->findOrFail($id);
     }
 }

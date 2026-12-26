@@ -54,7 +54,12 @@ class User extends Authenticatable
 
     public function tenant(): HasOne
     {
-        return $this->hasOne(Tenant::class, 'user_id', 'id');
+        // The NEWEST tenancy (money sweep round 5 pass 2, 2026-12-27). A returning tenant the owner re-adds
+        // (relink, TenantService::resolveTenantIdentity, which also picks latest('id')) gets a NEW tenancy row
+        // and the old CLOSED one stays. A plain hasOne returned the oldest row: the returning tenant looked
+        // moved out (owner-bound pages hidden, the portal refused their rent) and every tenant-scoped query
+        // used the old tenancy, so their new invoices never showed. One tenancy = unchanged.
+        return $this->hasOne(Tenant::class, 'user_id', 'id')->latestOfMany();
     }
 
     /**
