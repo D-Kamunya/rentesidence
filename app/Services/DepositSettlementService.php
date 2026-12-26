@@ -107,6 +107,13 @@ class DepositSettlementService
 
         try {
             $settlement = DB::transaction(function () use ($tenant, $held, $total, $refund, $method, $reference, $refundDate, $notes, $vacationNoticeId, $clean, $depSvc) {
+                // One settlement at a time per tenant: a second submit waits here, then sees the deposit as it is now.
+                Tenant::whereKey($tenant->id)->lockForUpdate()->first();
+                if (abs($depSvc->totalHeldForTenant((int) $tenant->id) - $held) > 0.001) {
+                    throw new \DomainException(__('This deposit was just settled or changed. Refresh the page and check it before recording again.'));
+                }
+                $this->refuseArrearsLinesThatCannotClear($clean);
+
                 $s = DepositSettlement::create([
                     'tenant_id'          => $tenant->id,
                     'owner_user_id'      => $tenant->owner_user_id,
@@ -153,6 +160,8 @@ class DepositSettlementService
 
                 return $s;
             });
+        } catch (\DomainException $e) {
+            return ['ok' => false, 'message' => $e->getMessage()];
         } catch (\Throwable $e) {
             Log::error('DepositSettlementService::record failed for tenant ' . $tenant->id . ' — ' . $e->getMessage());
             return ['ok' => false, 'message' => __('Could not record the settlement. Please try again.')];
@@ -177,6 +186,37 @@ class DepositSettlementService
             'settlement_id' => $settlement->id,
             'refund'        => $refund,
         ];
+    }
+
+    /**
+     * An arrears line marks its invoice PAID from the deposit, so it must be a true record of that: the invoice
+     * still unpaid, the line for exactly its amount (there are no part payments), and no online payment of the
+     * tenant's on it still being confirmed. Throws \DomainException with the reason. Inside the transaction:
+     * each invoice row is locked, so a payment settling at the same moment waits for us, or we for it.
+     */
+    private function refuseArrearsLinesThatCannotClear(array $lines): void
+    {
+        $guard = app(\App\Services\Payment\InvoicePaymentGuard::class);
+        foreach ($lines as $line) {
+            if (empty($line['invoice_id'])) {
+                continue;
+            }
+            $invoice = Invoice::whereKey($line['invoice_id'])->lockForUpdate()->first();
+            if (! $invoice) {
+                throw new \DomainException(__('One of the invoices on this settlement no longer exists. Refresh the page.'));
+            }
+            $label = $invoice->invoice_no ?: ('INV#' . $invoice->id);
+            if ((int) $invoice->status === INVOICE_STATUS_PAID) {
+                throw new \DomainException(__('Invoice :no is already paid, so the deposit can\'t pay it again. Remove that line.', ['no' => $label]));
+            }
+            if (abs((float) $line['amount'] - (float) $invoice->amount) > 0.005) {
+                throw new \DomainException(__('An arrears line clears the whole invoice: :no is :amount. Enter that amount, or record the deduction as "Other" without the invoice.',
+                    ['no' => $label, 'amount' => currencyPrice($invoice->amount)]));
+            }
+            if ($blocked = $guard->blockingMessage($invoice, true)) {
+                throw new \DomainException($blocked);
+            }
+        }
     }
 
     /**

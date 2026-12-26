@@ -157,6 +157,13 @@ class RentController extends Controller
             // Same rules as the owner's switch (InvoicePaymentGuard): no cash while the tenant's online
             // payment is still being confirmed, and never take over an order on the platform's gateway.
             $guard = app(\App\Services\Payment\InvoicePaymentGuard::class);
+            // Locked first, then read: a double tap's second request sees what the first one did.
+            $invoice = $guard->lock($invoice);
+            if ((int) $invoice->status === INVOICE_STATUS_PAID) {
+                DB::rollBack();
+
+                return response()->json(['success' => false, 'message' => __('This invoice is already paid.')], 409);
+            }
             if ($blocked = $guard->blockingMessage($invoice)) {
                 DB::rollBack();
 

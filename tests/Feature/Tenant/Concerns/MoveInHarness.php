@@ -94,6 +94,8 @@ trait MoveInHarness
         });
         Schema::create('orders', function ($t) {
             $t->id(); $t->unsignedBigInteger('invoice_id')->nullable(); $t->unsignedTinyInteger('payment_status')->default(0);
+            // What the double-payment guard reads (InvoicePaymentGuard): the prompt's reference, its gateway, its bundle.
+            $t->string('payment_id')->nullable(); $t->unsignedBigInteger('gateway_id')->nullable(); $t->unsignedBigInteger('bundle_id')->nullable();
             $t->softDeletes(); $t->timestamps();
         });
         Schema::create('agreements', function ($t) {

@@ -1099,9 +1099,10 @@ class InvoiceService
 
         DB::beginTransaction();
         try {
-            $invoice = Invoice::where('owner_user_id', auth()->id())->findOrFail($request->id);
-            $order   = Order::find($invoice->order_id);
             $guard   = app(\App\Services\Payment\InvoicePaymentGuard::class);
+            // Locked first, then read: a double tap's second request sees what the first one did.
+            $invoice = $guard->lock(Invoice::where('owner_user_id', auth()->id())->findOrFail($request->id));
+            $order   = Order::find($invoice->order_id);
 
             if ((int) $request->status === INVOICE_STATUS_PENDING) {
                 return $this->undoHandRecordedPayment($invoice, $order, $guard);
