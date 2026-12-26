@@ -32,6 +32,13 @@ class TermsConditionsSeeder extends Seeder
 
     public function run(): void
     {
+        $this->seedOrHeal();
+        // Drafting notes that reached the public page (see PolicyPublicText); exact fragments only.
+        PolicyPublicText::tidyStored(['terms_conditions'], getOption('app_name') ?: 'Centresidence');
+    }
+
+    private function seedOrHeal(): void
+    {
         if (getOption('terms_conditions_seed_v1')) {
             if (trim(strip_tags((string) getOption('terms_conditions'))) !== self::TEST_PLACEHOLDER) {
                 return; // baseline already force-applied once — respect any counsel-edited live value + version
@@ -62,8 +69,7 @@ class TermsConditionsSeeder extends Seeder
 
         $blocks = [];
 
-        $blocks[] = $p('<em>Effective date: [to be set on publication]. Version 1.0 (draft — pending legal review).</em>');
-        $blocks[] = $p('These Terms &amp; Conditions ("Terms") govern access to and use of the ' . e($app) . ' platform and services (the "Platform") operated by [Company Legal Name], a company registered in the Republic of Kenya [registration no. / address] ("' . e($app) . '", "we", "us", "our"). By creating an account, accepting these Terms at sign-up or first login, or using the Platform, you ("you", the "Account Holder") agree to be bound by them. If you do not agree, do not use the Platform.');
+        $blocks[] = $p('These Terms &amp; Conditions ("Terms") govern access to and use of the ' . e($app) . ' platform and services (the "Platform") operated by ' . e($app) . ' ("' . e($app) . '", "we", "us", "our"). By creating an account, accepting these Terms at sign-up or first login, or using the Platform, you ("you", the "Account Holder") agree to be bound by them. If you do not agree, do not use the Platform.');
 
         // 1. Definitions
         $blocks[] = $h('1. Definitions');
