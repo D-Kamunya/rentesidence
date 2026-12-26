@@ -157,6 +157,8 @@ class RentBundleService
         // A repeat callback for a bundle we already claimed still finishes any month a crash left
         // pending (each month settles at most once); anything else (cancelled, review) is left alone.
         if ($claimed !== 1 && (int) $bundle->status !== PaymentBundle::STATUS_PAID) {
+            $this->paidAfterClose($bundle, $paymentId, $receipt, $paidAmount ?? $total);
+
             return null;
         }
 
@@ -260,6 +262,35 @@ class RentBundleService
         } catch (\Throwable $e) {
             Log::critical('Bundle surplus could not be reported to the owner', ['bundle_id' => $bundle->id, 'error' => $e->getMessage()]);
         }
+    }
+
+    /**
+     * M-Pesa confirms money for a bundle that was already CLOSED (a failure answer, the reconciler taking
+     * Safaricom's "failed", or a hand close). Before (ledger 2026-12-26) this returned silently: the tenant had
+     * paid and nothing recorded it. Nothing is applied automatically, because the months may have been paid
+     * another way since the close, so applying could pay them twice. The bundle goes to REVIEW with the
+     * receipt and a critical alert asks for the refund, closed by `payments:settle bundle N --refunded`.
+     * Unlike an amount mismatch, the months are NOT blocked for cash: closing the bundle already cancelled
+     * their orders, and the tenant may genuinely pay them another way; the refund settles it.
+     * Once only: a repeat finds it in review.
+     */
+    private function paidAfterClose(PaymentBundle $bundle, string $paymentId, ?string $receipt, float $paidAmount): void
+    {
+        $moved = PaymentBundle::where('id', $bundle->id)->where('status', PaymentBundle::STATUS_CANCELLED)
+            ->update(['status' => PaymentBundle::STATUS_REVIEW, 'payment_id' => $paymentId, 'mpesa_transaction_code' => $receipt,
+                'paid_amount' => $paidAmount, 'updated_at' => now()]);
+        if ($moved !== 1) {
+            return;
+        }
+        $bundle->refresh();
+        $ownTill = (int) optional(Gateway::find($bundle->gateway_id))->owner_user_id === (int) $bundle->owner_user_id;
+        $this->incident('One-PIN rent payment arrived after the bundle was closed', $bundle,
+            'M-Pesa confirms KES ' . number_format($paidAmount, 2) . ' paid (code ' . ($receipt ?? '?') . ') for bundle #' . $bundle->id
+            . ', which had already been closed as not paid. Nothing was applied: its months may have been paid another way since. '
+            . ($ownTill
+                ? 'The money is in the owner\'s own till: the owner refunds the tenant.'
+                : 'The money is in the Centresidence account: refund the tenant.')
+            . ' Then close it: php artisan payments:settle bundle ' . $bundle->id . ' --refunded --force');
     }
 
     private function incident(string $title, PaymentBundle $bundle, string $body): void
