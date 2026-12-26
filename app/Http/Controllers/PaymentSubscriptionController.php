@@ -205,6 +205,14 @@ class PaymentSubscriptionController extends Controller
     
         if (filter_var($callback, FILTER_VALIDATE_BOOLEAN) === true) {
             if (filter_var($stkSuccess, FILTER_VALIDATE_BOOLEAN) === true) {
+                // The browser's flag is client-set: say "renewed" only when the order really is paid (money sweep
+                // round 3, 2026-12-27). It used to say so on the URL alone.
+                $order = SubscriptionOrder::find($order_id);
+                if (! $order || (int) $order->payment_status !== ORDER_PAYMENT_STATUS_PAID) {
+                    return redirect()->route('owner.subscription.index')
+                        ->with('info', __('Your payment is being confirmed. Please refresh in a moment.'));
+                }
+
                 return redirect()->route('owner.subscription.index')
                     ->with('success', __($formattedGateway . ' STK Payment Successfull. \nPackage Subscription Renewed!'));
             } else {

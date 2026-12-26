@@ -12,8 +12,12 @@ function getInfoRes(response) {
     selector.find("select[name=status]").val(response.data.payment_status);
     if (response.data.mpesa_transaction_code !== null) {
         selector.find(".mpesa-trans-code-verify").removeClass("d-none");
-        $("#verifyMpesaTransactionCode").attr("required", true);
+        // Needed to mark it Paid (the server checks it); cancelling a wrong or fake code needs no retyping.
+        const codeRequired = () => $("#verifyMpesaTransactionCode").attr("required", selector.find("select[name=status]").val() === "1");
+        selector.find("select[name=status]").off("change.codeRequired").on("change.codeRequired", codeRequired);
+        codeRequired();
     } else {
+        selector.find("select[name=status]").off("change.codeRequired"); // left over from a typed-code order
         $("#verifyMpesaTransactionCode").attr("required", false);
         selector.find(".mpesa-trans-code-verify").addClass("d-none");
     }

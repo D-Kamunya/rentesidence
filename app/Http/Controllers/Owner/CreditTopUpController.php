@@ -213,9 +213,9 @@ class CreditTopUpController extends Controller
                     ->with('error', __('Payment could not be confirmed. Please try again.'));
             }
 
-            if ($pending && $pending->status === 'pending') {
-                $pending->update(['status' => 'failed']);
-            }
+            // The browser's "declined" flag is client-set on a URL: it never closes the purchase. Only M-Pesa's
+            // answer (the signed callback or reconcile) does. Closing it here let a payment that DID go through
+            // land on a failed purchase: the callback only credits a pending one (money sweep round 3, 2026-12-27).
             return redirect()->route($indexRoute)->with('error', __('M-Pesa payment was declined. Please try again.'));
         }
 
