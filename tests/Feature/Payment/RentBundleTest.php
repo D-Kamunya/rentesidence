@@ -182,6 +182,38 @@ class RentBundleTest extends RentPaymentTestCase
         $this->assertSame(1, $this->walletCredits());   // only November credited
     }
 
+    public function test_a_month_already_paid_in_an_own_till_bundle_asks_the_owner_to_refund(): void
+    {
+        $oct = $this->unpaid('October', 9000, '2026-10-05');
+        $nov = $this->unpaid('November', 10000, '2026-11-05');
+        $svc = app(RentBundleService::class);
+        $bundle = $svc->open($svc->select($this->tenant(), [$oct, $nov]), \App\Models\Gateway::find(7),
+            new \App\Models\GatewayCurrency(['currency' => 'KES', 'conversion_rate' => 1]), \App\Models\MpesaAccount::find(9), 31);
+        $svc->recordPush($bundle, 'ws_CO_BUNDLE_1');
+        $cash = DB::table('orders')->insertGetId(['invoice_id' => $oct, 'user_id' => 31, 'gateway_id' => 7, 'payment_status' => ORDER_PAYMENT_STATUS_PAID, 'amount' => 9000, 'transaction_amount' => 9000]);
+        DB::table('invoices')->where('id', $oct)->update(['status' => INVOICE_STATUS_PAID, 'order_id' => $cash]);
+
+        $this->bundleCallback($bundle->fresh(), 0, 19000);
+
+        // Old code told only the admin, who doesn't hold this money; the owner does.
+        $bell = DB::table('notifications')->where('user_id', self::OWNER)->sole();
+        $this->assertStringContainsString('INV-October', $bell->body);
+        $this->assertStringContainsString('9,000.00', $bell->body);
+    }
+
+    public function test_a_month_already_paid_in_a_platform_bundle_does_not_ask_the_owner_to_refund(): void
+    {
+        $oct = $this->unpaid('October', 9000, '2026-10-05');
+        $nov = $this->unpaid('November', 10000, '2026-11-05');
+        $bundle = $this->openPlatformBundle([$oct, $nov]);
+        $cash = DB::table('orders')->insertGetId(['invoice_id' => $oct, 'user_id' => 31, 'gateway_id' => 7, 'payment_status' => ORDER_PAYMENT_STATUS_PAID, 'amount' => 9000, 'transaction_amount' => 9000]);
+        DB::table('invoices')->where('id', $oct)->update(['status' => INVOICE_STATUS_PAID, 'order_id' => $cash]);
+
+        $this->bundleCallback($bundle, 0, 19000);
+
+        $this->assertSame(0, DB::table('notifications')->where('user_id', self::OWNER)->count());   // the platform holds it: admin refunds
+    }
+
     public function test_a_declined_prompt_closes_the_bundle_and_pays_nothing(): void
     {
         $oct = $this->unpaid('October', 9000, '2026-10-05');

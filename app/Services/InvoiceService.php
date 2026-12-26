@@ -309,9 +309,9 @@ class InvoiceService
                         $html .= $this->bankSlipBtn($invoice);
                     }
                 } elseif ($invoice->status == INVOICE_STATUS_PAID) {
+                    // No delete on a paid invoice (it is the payment's record); set it back to pending first.
                     if (in_array($invoice->gatewaySlug, ['cash', 'bank', '', null])) {
                         $html .= $this->payStatusBtn($invoice);
-                        $html .= $this->deleteBtn($invoice, 'allInvoiceDataTable');
                     }
                     if ($invoice->gatewaySlug == 'bank') {
                         $html .= $this->bankSlipBtn($invoice);
@@ -372,9 +372,9 @@ class InvoiceService
             })
             ->addColumn('action', function ($invoice) {
                 $html = $this->viewBtn($invoice);
+                // No delete on a paid invoice (it is the payment's record); set it back to pending first.
                 if (in_array($invoice->gatewaySlug, ['cash', 'bank', '', null])) {
                     $html .= $this->payStatusBtn($invoice);
-                    $html .= $this->deleteBtn($invoice, 'paidInvoiceDataTable');
                 }
                 if ($invoice->gatewaySlug == 'bank') {
                     $html .= $this->bankSlipBtn($invoice);
@@ -707,6 +707,11 @@ class InvoiceService
             if ($invoice->status == INVOICE_STATUS_PAID) {
                 throw new Exception(__('Paid invoices cannot be edited. Please create a new invoice for any additional charges.'));
             }
+            // The tenant's prompt carries the amount it was sent with: changing the invoice under it
+            // would settle the invoice as paid for a different amount than the tenant paid.
+            if (app(\App\Services\Payment\InvoicePaymentGuard::class)->lockAndFindAttemptInFlight($invoice)) {
+                throw new Exception(\App\Services\Payment\InvoicePaymentGuard::attemptInFlightEditMessage());
+            }
         } else {
             if (!getOwnerLimit(RULES_INVOICE) > 0) {
                 throw new Exception(__('Your Invoice Limit is Finished. Choose or Renew Package Plan'));
@@ -961,7 +966,21 @@ class InvoiceService
     {
         DB::beginTransaction();
         try {
-            Invoice::where('owner_user_id', auth()->id())->findOrFail($id)->delete();
+            $invoice = Invoice::where('owner_user_id', auth()->id())->findOrFail($id);
+            // A paid invoice is the record of money received (the tenant's receipt, the owner's books,
+            // a wallet credit): it stays. A recorded-by-hand payment can be set back to pending first.
+            if ((int) $invoice->status === INVOICE_STATUS_PAID) {
+                DB::rollBack();
+
+                return $this->error([], __('A paid invoice can\'t be deleted: it is the record of the payment. If it was marked paid by mistake, set it back to pending first.'));
+            }
+            // Deleting under the tenant's prompt left their payment with no invoice to settle.
+            if (app(\App\Services\Payment\InvoicePaymentGuard::class)->lockAndFindAttemptInFlight($invoice)) {
+                DB::rollBack();
+
+                return $this->error([], \App\Services\Payment\InvoicePaymentGuard::attemptInFlightEditMessage());
+            }
+            $invoice->delete();
             DB::commit();
             return $this->success([], __(DELETED_SUCCESSFULLY));
         } catch (\Exception $e) {

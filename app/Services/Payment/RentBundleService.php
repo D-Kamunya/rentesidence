@@ -171,10 +171,17 @@ class RentBundleService
         }
 
         if ($surplus->isNotEmpty()) {
+            // Whose till holds the money decides who can refund it: the platform's (admin) or the owner's own.
+            $ownTill = (int) optional(Gateway::find($bundle->gateway_id))->owner_user_id === (int) $bundle->owner_user_id;
             $this->incident('One-PIN rent payment covered a month already paid', $bundle,
                 'Bundle #' . $bundle->id . ' (code ' . ($receipt ?? '?') . ') included ' . $surplus->count() . ' month(s) already paid another way: '
                 . $surplus->map(fn ($o) => 'invoice #' . $o->invoice_id . ' KES ' . number_format((float) $o->amount, 2))->implode(', ')
-                . '. That money was received but not applied: refund it or issue a credit note.');
+                . ($ownTill
+                    ? '. That money went to the owner\'s own till and was not applied; the owner has been asked to refund the tenant.'
+                    : '. That money was received but not applied: refund it or issue a credit note.'));
+            if ($ownTill) {
+                $this->tellOwnerToRefund($bundle, $surplus, $receipt);
+            }
         }
 
         return ['settled' => $settled, 'surplus' => $surplus];
@@ -215,6 +222,28 @@ class RentBundleService
             ->whereNotNull('payment_id')
             ->where('created_at', '>=', now()->subMinutes((int) config('mpesa.bundle_lock_minutes', 3)))
             ->exists();
+    }
+
+    /** The owner holds money for months already paid: only they can give it back. Never throws. */
+    private function tellOwnerToRefund(PaymentBundle $bundle, Collection $surplus, ?string $receipt): void
+    {
+        try {
+            $months = $surplus->map(fn ($o) => optional(Invoice::withTrashed()->find($o->invoice_id))->invoice_no ?? ('#' . $o->invoice_id))->implode(', ');
+            // The bell hides a null sender (inner join): an admin is the system sender.
+            $systemSender = \App\Models\User::where('role', USER_ROLE_ADMIN)->min('id');
+            addNotification(
+                __('Rent paid twice'),
+                __('The tenant\'s combined payment (code :code) also covered :invoices, already paid another way. KES :amt of it is in your till and was not applied. Please refund the tenant.', [
+                    'code' => $receipt ?? '?', 'invoices' => $months, 'amt' => number_format((float) $surplus->sum('amount'), 2),
+                ]),
+                route('owner.invoice.index'),
+                null,
+                (int) $bundle->owner_user_id,
+                $systemSender ? (int) $systemSender : null
+            );
+        } catch (\Throwable $e) {
+            Log::critical('Bundle surplus could not be reported to the owner', ['bundle_id' => $bundle->id, 'error' => $e->getMessage()]);
+        }
     }
 
     private function incident(string $title, PaymentBundle $bundle, string $body): void

@@ -37,6 +37,12 @@ class InvoicePaymentGuard
         return __('The tenant\'s M-Pesa payment on this invoice is still being confirmed. Try again in a few minutes, so the rent is not paid twice.');
     }
 
+    /** For editing or deleting the invoice while the tenant's payment is out. */
+    public static function attemptInFlightEditMessage(): string
+    {
+        return __('The tenant\'s M-Pesa payment on this invoice is still being confirmed. Try again in a few minutes, once it has gone through or failed.');
+    }
+
     /** The invoice's order a hand-recorded payment may reuse: never one on the platform's gateway. */
     public function reusableOrder(Invoice $invoice): ?Order
     {

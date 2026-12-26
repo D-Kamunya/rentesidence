@@ -62,6 +62,7 @@ class OwnerAccessSweepTest extends TestCase
         $mk('invoices', ['owner_user_id', 'tenant_id', 'property_id', 'property_unit_id', 'status', 'month', 'due_date', 'amount', 'name',
             'payment_token', 'payment_token_expires_at', 'tax_amount', 'order_id', 'invoice_no']);
         $mk('invoice_types', ['owner_user_id', 'name', 'tax', 'status']);
+        $mk('orders', ['invoice_id', 'gateway_id', 'payment_status', 'payment_id']);   // edit/delete look for a payment in flight
         $mk('invoice_items', ['invoice_id', 'invoice_type_id', 'amount', 'tax_amount', 'description']);
         $mk('gateways', ['owner_user_id', 'title', 'slug', 'key', 'secret', 'status', 'mode', 'url', 'image']);
         $mk('maintainers', ['owner_user_id', 'user_id']);
