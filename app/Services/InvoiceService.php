@@ -1090,6 +1090,13 @@ class InvoiceService
             //  • paid → leave the tenant's waiting attempt alone and record the cash on its own order
             //    (taking it over made the confirmation find it "already paid": the owner was never credited);
             //  • back to pending → refused (the reconcile job would then settle it and credit it again).
+            // And no cash while the tenant's online payment is still being confirmed (InvoicePaymentGuard).
+            $guard = app(\App\Services\Payment\InvoicePaymentGuard::class);
+            if ((int) $request->status === INVOICE_STATUS_PAID && $guard->lockAndFindAttemptInFlight($invoice)) {
+                DB::rollBack();
+
+                return $this->error([], \App\Services\Payment\InvoicePaymentGuard::attemptInFlightMessage());
+            }
             if ($order && $order->isPlatformRoutedRent()) {
                 if ((int) $order->payment_status === ORDER_PAYMENT_STATUS_PAID) {
                     DB::rollBack();
