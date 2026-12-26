@@ -24,10 +24,24 @@ use Illuminate\Database\Seeder;
  */
 class TermsConditionsSeeder extends Seeder
 {
+    /**
+     * The placeholder a test once wrote into a real database (2026-11-12, local MySQL): owners saw it as
+     * the whole agreement. Never a real edit, so it's the one stored value a locked seed may replace.
+     */
+    public const TEST_PLACEHOLDER = 'Counsel-reviewed final text.';
+
     public function run(): void
     {
         if (getOption('terms_conditions_seed_v1')) {
-            return; // baseline already force-applied once — respect any counsel-edited live value + version
+            if (trim(strip_tags((string) getOption('terms_conditions'))) !== self::TEST_PLACEHOLDER) {
+                return; // baseline already force-applied once — respect any counsel-edited live value + version
+            }
+            // Heal: put the agreement back, and move the version on so anyone who "accepted" the
+            // placeholder is asked again with the real text in front of them.
+            setOption('terms_conditions', $this->draft(getOption('app_name') ?: 'Centresidence', getOption('app_email') ?: 'info@centresidence.com'));
+            setOption('terms_version', '1.0.1');
+
+            return;
         }
 
         $app   = getOption('app_name') ?: 'Centresidence';

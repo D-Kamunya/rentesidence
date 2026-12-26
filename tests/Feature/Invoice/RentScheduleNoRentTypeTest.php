@@ -181,9 +181,21 @@ class RentScheduleNoRentTypeTest extends TestCase
 
         DB::table('property_units')->where('id', 2)->update(['rent_type' => PROPERTY_UNIT_RENT_TYPE_MONTHLY]);
         $this->svc()->ensureUnitRecurringSetting(Tenant::find(2));
-        $step = collect(app(OwnerSetupService::class)->checklist(1)['steps'])->firstWhere('key', 'recurring');
-        $this->assertTrue($step['done']);
-        $this->assertSame('Turn on automatic rent invoices', $step['label']);
+        $checklist = app(OwnerSetupService::class)->checklist(1);
+        // Nothing left to do, so the step leaves the checklist: billing turns itself on with each tenant.
+        $this->assertNull(collect($checklist['steps'])->firstWhere('key', 'recurring'));
+    }
+
+    public function test_billing_that_turned_itself_on_is_never_shown_as_a_to_do(): void
+    {
+        $this->unit(1, 10, PROPERTY_UNIT_RENT_TYPE_MONTHLY);
+        $before = app(OwnerSetupService::class)->checklist(1);                     // no tenant yet
+        $this->assertNull(collect($before['steps'])->firstWhere('key', 'recurring'));
+
+        $this->svc()->ensureUnitRecurringSetting($this->tenant(1, 1, 1, 'Amina'));
+        $after = app(OwnerSetupService::class)->checklist(1);
+        $this->assertNull(collect($after['steps'])->firstWhere('key', 'recurring'));
+        $this->assertStringNotContainsString('Turn on automatic', json_encode($after['steps']));
     }
 
     public function test_the_notice_shows_on_the_tenants_list_and_that_tenants_page_and_never_another_owners(): void

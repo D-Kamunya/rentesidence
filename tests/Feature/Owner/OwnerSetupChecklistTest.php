@@ -42,7 +42,7 @@ class OwnerSetupChecklistTest extends TestCase
     public function test_a_fresh_owner_has_everything_to_do(): void
     {
         $c = $this->svc()->checklist(1);
-        $this->assertSame(7, $c['total']); // property, units, deposit rule, tenant, get-paid, recurring + Load SMS credits
+        $this->assertSame(6, $c['total']); // property, units, deposit rule, tenant, get-paid + Load SMS credits (rent billing turns itself on)
         $this->assertSame(0, $c['done']);
         $this->assertFalse($c['complete']);
     }
@@ -78,18 +78,18 @@ class OwnerSetupChecklistTest extends TestCase
         // Core setup is NOT complete until the owner has set how they get paid — on Free plan rent
         // can't be collected without an active M-Pesa Till/Paybill, so the checklist stays open.
         $beforePayout = $this->svc()->checklist(1);
-        $this->assertSame(4, $beforePayout['done']); // property, units, tenant, recurring
+        $this->assertSame(3, $beforePayout['done']); // property, units, tenant
         $this->assertFalse($beforePayout['complete']);
 
         \App\Models\MpesaAccount::create(['owner_user_id' => 1, 'status' => 1]); // ACTIVE
         $noDeposit = $this->svc()->checklist(1);
-        $this->assertSame(5, $noDeposit['done']); // + get-paid
+        $this->assertSame(4, $noDeposit['done']); // + get-paid
         $this->assertFalse($noDeposit['complete']); // the deposit rule is a core step too
 
         // Choosing a rule — even "No deposit" — completes it: what matters is the owner decided.
         app(\App\Services\DepositPolicyService::class)->apply(1, 'none', null);
         $done = $this->svc()->checklist(1);
-        $this->assertSame(6, $done['done']); // + deposit rule
+        $this->assertSame(5, $done['done']); // + deposit rule
         $this->assertTrue($done['complete']);
     }
 
