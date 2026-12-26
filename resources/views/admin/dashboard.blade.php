@@ -637,11 +637,11 @@
                 <div class="dash-stat__icon dash-stat__icon--amber">
                     <svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 1-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.3 2.3-2-2 2.3-2.3z"/></svg>
                 </div>
-                <span class="dash-stat__badge">{{ __('Maintainers') }}</span>
+                <span class="dash-stat__badge">{{ __('Caretakers') }}</span>
             </div>
             <div>
                 <p class="dash-stat__value">{{ $totalMaintainer }}</p>
-                <p class="dash-stat__label">{{ __('Total Maintainers') }}</p>
+                <p class="dash-stat__label">{{ __('Total Caretakers') }}</p>
             </div>
         </div>
 

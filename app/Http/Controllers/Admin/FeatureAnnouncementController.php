@@ -16,7 +16,7 @@ class FeatureAnnouncementController extends Controller
         USER_ROLE_TENANT          => 'Tenants',
         USER_ROLE_AFFILIATE       => 'Affiliates',
         USER_ROLE_FINANCE_PARTNER => 'Finance partners',
-        USER_ROLE_MAINTAINER      => 'Maintainers',
+        USER_ROLE_MAINTAINER      => 'Caretakers',
     ];
 
     /** Roles that actually see in-account announcements (admins don't) — the denominator for reach. */

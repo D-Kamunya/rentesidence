@@ -87,7 +87,7 @@ class SupportController extends Controller
 
         $labels = [
             'owners' => __('Owners'), 'affiliates' => __('Affiliates'), 'tenants' => __('Tenants'),
-            'finance-partners' => __('Finance partners'), 'maintainers' => __('Maintainers'),
+            'finance-partners' => __('Finance partners'), 'maintainers' => __('Caretakers'),
         ];
 
         $tabs = ['' => ['label' => __('All'), 'total' => (int) $byRole->sum('total'), 'waiting' => (int) $byRole->sum('waiting')]];

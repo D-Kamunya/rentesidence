@@ -141,7 +141,7 @@
                             {{-- No caretaker on the account — can't delegate dispatch to a non-existent actor. --}}
                             <div style="text-align:right;">
                                 <a href="{{ route('owner.maintainer.index', ['add' => 1]) }}" class="dispatch-cfg__btn d-inline-block text-decoration-none">{{ __('Add a caretaker') }}</a>
-                                <div style="font-size:11.5px;color:#6b7280;margin-top:5px;max-width:240px;margin-left:auto;">{{ __('Add a caretaker (maintainer) and assign them to your properties, then come back to let them dispatch.') }}</div>
+                                <div style="font-size:11.5px;color:#6b7280;margin-top:5px;max-width:240px;margin-left:auto;">{{ __('Add a caretaker and assign them to your properties, then come back to let them dispatch.') }}</div>
                             </div>
                         @endif
                     </div>

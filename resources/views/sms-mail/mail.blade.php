@@ -119,7 +119,7 @@
                                         <select name="user_type" class="form-select w-100 user_type">
                                             <option value="">{{ __('Select User') }}</option>
                                             <option value="1">{{ __('Tenant') }}</option>
-                                            <option value="2">{{ __('Maintainer') }}</option>
+                                            <option value="2">{{ __('Caretaker') }}</option>
                                         </select>
                                     </div>
                                 </div>
@@ -139,7 +139,7 @@
                                 </div>
                                 <div class="col-md-6 mb-25 user-type-maintainer d-none">
                                     <label
-                                        class="label-text-title color-heading font-medium mb-2">{{ __('Maintainer') }}</label>
+                                        class="label-text-title color-heading font-medium mb-2">{{ __('Caretaker') }}</label>
                                     <div class="my-custom-select-box">
                                         <select name="maintainer_id[]" data-selected-text-format="count" multiple
                                             class="my-custom-select form-select selectpicker w-100">
@@ -170,7 +170,7 @@
                                             @foreach ($maintainers as $maintainer)
                                                 <option value="{{ $maintainer->user_id }}">{{ $maintainer->first_name }}
                                                     {{ $maintainer->last_name }}
-                                                    ({{ $maintainer->email }}-{{ __('Maintainer') }})
+                                                    ({{ $maintainer->email }}-{{ __('Caretaker') }})
                                                 </option>
                                             @endforeach
                                         </select>

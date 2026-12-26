@@ -12,8 +12,8 @@
                             <h1 class="cs-title">{{ $pageTitle }}</h1>
                             <ol class="cs-crumb"><li><a href="{{ route('owner.dashboard') }}">{{ __('Dashboard') }}</a></li><li>›</li><li>{{ $pageTitle }}</li></ol>
                         </div>
-                        <button type="button" class="cs-btn cs-btn--primary add" data-paused-lock title="{{ __('Add Maintainer') }}">
-                            <i class="ri-add-line"></i> {{ __('Add Maintainer') }}
+                        <button type="button" class="cs-btn cs-btn--primary add" data-paused-lock title="{{ __('Add Caretaker') }}">
+                            <i class="ri-add-line"></i> {{ __('Add Caretaker') }}
                         </button>
                     </div>
 
@@ -74,7 +74,7 @@
                     <input type="hidden" id="id" name="id" value="">
                     <input type="hidden" id="user_id" name="user_id">
                     <div class="modal-header">
-                        <h4 class="modal-title" id="addMaintainerModalLabel">{{ __('Add Maintainer') }}</h4>
+                        <h4 class="modal-title" id="addMaintainerModalLabel">{{ __('Add Caretaker') }}</h4>
                         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"><span
                                 class="iconify" data-icon="akar-icons:cross"></span></button>
                     </div>

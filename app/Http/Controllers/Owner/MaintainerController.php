@@ -25,7 +25,7 @@ class MaintainerController extends Controller
 
     public function index(Request $request)
     {
-        $data['pageTitle'] = __('Maintainer');
+        $data['pageTitle'] = __('Caretakers');
         $data['properties'] = $this->propertyService->getAll();
         if ($request->ajax()) {
             return $this->maintainerService->getAllData();

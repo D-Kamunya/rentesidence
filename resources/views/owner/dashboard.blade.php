@@ -641,7 +641,7 @@
                             <div class="tk h-100">
                                 <div class="tk__title">{{ __('Your toolkit') }}</div>
                                 <a href="{{ route('owner.ticket.index') }}" class="tk__row dh-btn"><i class="ri-coupon-3-line"></i>{{ __('Open tickets') }}<b>{{ $pendingTickets }}</b></a>
-                                <a href="{{ route('owner.maintainer.index') }}" class="tk__row dh-btn"><i class="ri-user-settings-line"></i>{{ __('Maintainers') }}<b>{{ $totalMaintainers }}</b></a>
+                                <a href="{{ route('owner.maintainer.index') }}" class="tk__row dh-btn"><i class="ri-user-settings-line"></i>{{ __('Caretakers') }}<b>{{ $totalMaintainers }}</b></a>
                                 <a href="{{ $listedProductsCount > 0 ? route('owner.products.index') : route('owner.products.create') }}" class="tk__row dh-btn"><i class="ri-store-2-line"></i>{{ $listedProductsCount > 0 ? __('Shop products') : __('Open your shop') }}<b>{{ $listedProductsCount ?: '+' }}</b></a>
                                 @foreach ($toolkitCredits as $tc)
                                     <a href="{{ route($tc['route']) }}" class="tk__row dh-btn" title="{{ $tc['free'] > 0 ? __(':n free this month', ['n' => $tc['free']]) : '' }}">

@@ -111,7 +111,7 @@ class SmsController extends Controller
                             ->pluck('users.contact_number')
                             ->toArray();
                     } else {
-                        throw new Exception('Select Maintainer');
+                        throw new Exception(__('Select Caretaker'));
                     }
                 }
             } elseif ($request->target_audience == TARGET_AUDIENCE_CUSTOM) {
