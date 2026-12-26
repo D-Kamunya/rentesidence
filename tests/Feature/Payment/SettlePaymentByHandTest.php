@@ -55,6 +55,23 @@ class SettlePaymentByHandTest extends RentPaymentTestCase
         $this->assertSame(0, $this->walletCredits());
     }
 
+    /**
+     * Live 2026-12-26 (order 752): for an old attempt Safaricom answers 500.001.1001 "The transaction does not
+     * Exist." — the same code it uses for "still processing". By the time the alert sends an admin here that is
+     * the usual answer, so it must not read as "pending": it means Safaricom no longer knows, not that money is moving.
+     */
+    public function test_safaricom_no_longer_having_the_attempt_is_not_shown_as_pending(): void
+    {
+        $order = $this->lostPayment();
+        $this->mock(\App\Services\Payment\Status\MpesaStkStatusChecker::class)->shouldReceive('check')
+            ->andReturn(\App\Services\Payment\Status\PaymentStatus::pending('500.001.1001', 'The transaction does not Exist.'));
+
+        $this->artisan('payments:settle', ['kind' => 'rent', 'id' => $order->id])
+            ->expectsOutputToContain('Safaricom no longer has this attempt on record')
+            ->doesntExpectOutputToContain('Safaricom now says: pending')
+            ->assertSuccessful();
+    }
+
     public function test_settling_a_lost_platform_payment_pays_the_invoice_and_credits_the_owner_once(): void
     {
         $order = $this->lostPayment();

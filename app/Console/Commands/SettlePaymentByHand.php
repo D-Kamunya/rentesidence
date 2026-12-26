@@ -220,6 +220,14 @@ class SettlePaymentByHand extends Command
         }
         try {
             $status = app(MpesaStkStatusChecker::class)->check($reference);
+            // Safaricom answers 500.001.1001 both for "still processing" and, for an old attempt, "does not exist".
+            // The second is the usual answer by the time an admin is here: it says nothing about whether money moved.
+            if (preg_match('/not\s*exist/i', (string) $status->description)) {
+                $this->line("Safaricom no longer has this attempt on record ({$status->code}, \"{$status->description}\"): it keeps them only a short while. "
+                    . 'That does not say whether the money moved: check the M-Pesa statement for the receipt.');
+
+                return;
+            }
             $this->line('Safaricom now says: ' . $status->state . ($status->code ? " ({$status->code})" : '') . ($status->description ? ', ' . $status->description : '') . '.');
             if ($status->isFailed()) {
                 $this->warn('Safaricom reports this prompt FAILED. Only settle it if the statement shows the money for this invoice.');
