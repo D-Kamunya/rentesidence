@@ -56,6 +56,18 @@ class ReCaptcha implements Rule
      */
     public function message()
     {
-        return 'The recaptcha is required.';
+        return self::rejectedMessage();
+    }
+
+    /** Box left unticked (pair with 'g-recaptcha-response.required'). */
+    public static function missingMessage(): string
+    {
+        return __('Please tick "I\'m not a robot".');
+    }
+
+    /** Ticked, but Google said no (expired tick, wrong answer, or Google unreachable). */
+    public static function rejectedMessage(): string
+    {
+        return __('The "I\'m not a robot" check didn\'t go through. Please tick it again.');
     }
 }
