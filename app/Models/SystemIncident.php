@@ -27,6 +27,7 @@ class SystemIncident extends Model
     public const TYPE_COMMS_FAILURE      = 'comms_failure';
     public const TYPE_PAYMENT_UNCONFIRMED = 'payment_unconfirmed'; // payments:reconcile gave up on a pending payment
     public const TYPE_PAYMENT_CHANNEL     = 'payment_channel';     // a payment provider is blocking/unreachable/erroring (PaymentChannelHealth)
+    public const TYPE_BOOKS_MISMATCH      = 'books_mismatch';      // the nightly books check found stored money figures that disagree (BooksCheck)
     public const TYPE_OWNER_CHECK         = 'owner_check';         // a self-signed landlord has waited too long for their public check (OwnerPublicCheck)
 
     protected $fillable = [
