@@ -93,6 +93,17 @@ class OwnerSetupChecklistTest extends TestCase
         $this->assertTrue($done['complete']);
     }
 
+    public function test_no_checklist_link_falls_back_to_the_home_page(): void
+    {
+        // A wrong route name makes url() return the home page silently ("More options" on the
+        // get-paid step did, 2026-12-26). Every link must open its own page.
+        foreach ($this->svc()->checklist(1)['steps'] as $step) {
+            $this->assertNotSame(url('/'), $step['cta_url'], "{$step['key']} links to the home page");
+        }
+        $getPaid = collect($this->svc()->checklist(1)['steps'])->firstWhere('key', 'getpaid');
+        $this->assertSame(route('owner.setting.gateway.index'), $getPaid['cta_url']);
+    }
+
     public function test_checklist_is_per_owner(): void
     {
         \App\Models\Property::create(['owner_user_id' => 1]);

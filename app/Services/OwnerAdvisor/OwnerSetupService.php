@@ -55,7 +55,7 @@ class OwnerSetupService
                 $payoutLabel = $hasAccount && $uncovered->isNotEmpty()
                     ? __('Cover every property with M-Pesa (not yet: :list)', ['list' => \App\Services\MpesaAccountResolver::shortList($uncovered)])
                     : __('Set up how you get paid (M-Pesa Till/Paybill)');
-                $payoutStep = $this->step('getpaid', $payoutLabel, (bool) $hasPayout, __('Set up here'), $this->url('owner.setting.gateway'));
+                $payoutStep = $this->step('getpaid', $payoutLabel, (bool) $hasPayout, __('Set up here'), $this->url('owner.setting.gateway.index'));
                 // Rendered as an inline Till/Paybill form right on the checklist (not a jump to the
                 // full settings screen) — this is the onboarding wall most owners stall at.
                 $payoutStep['inline'] = 'mpesa';
