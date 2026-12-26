@@ -77,7 +77,7 @@ class ProductOrderService
     
         // Payment state counts
         $response['totalPaymentPending']         = $this->ownerOrdersQuery()->paymentPending()->count();
-        $response['totalPaymentPending']         = $this->ownerOrdersQuery()->paymentPaid()->count();
+        $response['totalPaymentPaid']            = $this->ownerOrdersQuery()->paymentPaid()->count();
         $response['totalPaymentCancelled']       = $this->ownerOrdersQuery()->paymentCancelled()->count();
     
         // Bank-specific pending payments

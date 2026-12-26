@@ -74,16 +74,30 @@ class ProductOrderController extends Controller
             return redirect()->back()->with('error', $message);
         }
 
-        if ($order->payment_status === ORDER_PAYMENT_STATUS_PAID) {
+        if ((int) $order->payment_status === ORDER_PAYMENT_STATUS_PAID) {
             // Paid → queue a refund for admin green-light (the B2C payout moves on approval).
             app(\App\Services\CommissionService::class)->requestRefund($order);
         } else {
-            // Unpaid — cancel cleanly, nothing to refund.
-            $order->payment_status = PRODUCT_ORDER_STATUS_CANCELLED;
+            // Unpaid: a prompt still out could land on a cancelled order, so wait for it to resolve.
+            if ($order->paymentInFlight()) {
+                $message = ProductOrder::paymentInFlightMessage();
+                return $request->wantsJson()
+                    ? response()->json(['success' => false, 'message' => $message], 422)
+                    : redirect()->back()->with('error', $message);
+            }
+            // Cancel cleanly in one conditional write: a payment landing this instant is never overwritten.
+            $cancelled = ProductOrder::whereKey($order->id)
+                ->where('payment_status', ORDER_PAYMENT_STATUS_PENDING)
+                ->update(['payment_status' => PRODUCT_ORDER_STATUS_CANCELLED, 'order_status' => ORDER_STATUS_CANCELLED]) === 1;
+            $order->refresh();
+            if (! $cancelled) {
+                $message = __('This order\'s payment just came through. Refresh the page to see it.');
+                return $request->wantsJson()
+                    ? response()->json(['success' => false, 'message' => $message], 422)
+                    : redirect()->back()->with('error', $message);
+            }
         }
 
-        $order->save();
-    
         // Notify owner that tenant has cancelled
         $emailData = (object) [
             'subject' => __('Order #') . $order->order_id . __(' has been cancelled by the tenant'),
@@ -132,16 +146,22 @@ class ProductOrderController extends Controller
         $order = ProductOrder::where('user_id', auth()->id())->findOrFail($id);
 
         $completed  = (int) $order->order_status === ORDER_STATUS_COMPLETED;
-        $refundable = $order->payment_status === ORDER_PAYMENT_STATUS_PAID
+        // Confirming receipt ends self-service refunds (user decision 2026-12-26): the seller was paid on
+        // the buyer's word. A later problem goes through Help & Support to the admin.
+        $confirmed  = $order->settlement_status === SETTLEMENT_STATUS_RELEASED;
+        $refundable = (int) $order->payment_status === ORDER_PAYMENT_STATUS_PAID
+            && ! $confirmed
             && (int) $order->order_status !== ORDER_STATUS_CANCELLED
             && ! in_array($order->refund_status, [REFUND_STATUS_REQUESTED, REFUND_STATUS_PROCESSING, REFUND_STATUS_REFUNDED], true)
             && (! $completed || $order->withinReturnWindow());
 
         if (! $refundable) {
             // Distinguish "the return window has closed" from a generic block.
-            $message = ($completed && ! $order->withinReturnWindow())
-                ? __('The return window for this order has closed, so it can no longer be refunded.')
-                : __('This order can\'t be refunded right now.');
+            $message = match (true) {
+                $confirmed => __('You confirmed receipt of this order, so it can\'t be refunded here. If something is wrong, contact us through Help & Support.'),
+                $completed && ! $order->withinReturnWindow() => __('The return window for this order has closed, so it can no longer be refunded.'),
+                default => __('This order can\'t be refunded right now.'),
+            };
             return $request->wantsJson()
                 ? response()->json(['success' => false, 'message' => $message], 422)
                 : redirect()->back()->with('error', $message);

@@ -24,8 +24,11 @@ class CheckoutPricingTest extends TestCase
                 $t->id();
                 $t->string('name')->nullable();
                 $t->decimal('price', 12, 2)->default(0);
+                $t->softDeletes();
                 $t->timestamps();
             });
+        } elseif (! Schema::hasColumn('products', 'deleted_at')) {
+            Schema::table('products', fn ($t) => $t->softDeletes());
         }
     }
 

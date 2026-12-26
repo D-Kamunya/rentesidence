@@ -55,11 +55,11 @@
                                 </div>
 
                                 <div style="margin-bottom:22px;">
-                                    <label style="display:block;font-size:12px;font-weight:500;color:#374151;margin-bottom:6px;">{{ __('Auto-release grace for undelivered orders (days)') }}</label>
+                                    <label style="display:block;font-size:12px;font-weight:500;color:#374151;margin-bottom:6px;">{{ __('Remind about undelivered orders after (days)') }}</label>
                                     <input type="number" name="marketplace_auto_release_days" min="1" max="120" value="{{ $autoReleaseDays }}" required
                                            style="width:180px;border:0.5px solid #e5e7eb;border-radius:9px;padding:10px 12px;font-size:14px;outline:none;">
                                     <p style="font-size:11.5px;color:#9ca3af;margin:6px 0 0;line-height:1.55;">
-                                        {{ __('Safety net only: if an order is paid but never marked delivered, we release the seller their money after this many days so it never gets stuck in escrow. Keep this LONGER than the window above — releasing an undelivered order early is the risky direction. Give far-away sellers enough room to fulfil.') }}
+                                        {{ __('If an order is paid but still not marked delivered after this many days, the seller gets a reminder and you get an alert under System Health. The money stays held: an undelivered order is never paid out automatically. The buyer can still cancel it for a refund.') }}
                                     </p>
                                 </div>
 

@@ -283,7 +283,7 @@
                                                             </button>
                                                         </form>
                                                     @endif
-                                                    @if ($order->payment_status === PRODUCT_ORDER_STATUS_PAID && $order->order_status != ORDER_STATUS_CANCELLED && ! $refundInPlay && ($isDispatched || ($isCompleted && $order->withinReturnWindow())))
+                                                    @if ($order->payment_status === PRODUCT_ORDER_STATUS_PAID && $order->order_status != ORDER_STATUS_CANCELLED && ! $refundInPlay && $order->settlement_status !== SETTLEMENT_STATUS_RELEASED && ($isDispatched || ($isCompleted && $order->withinReturnWindow())))
                                                         <form method="POST" action="{{ route('tenant.product_order.request-refund', $order->id) }}" style="display:inline;">
                                                             @csrf
                                                             <button type="submit" class="inv-btn inv-btn--ghost"

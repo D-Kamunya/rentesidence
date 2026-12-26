@@ -14,9 +14,10 @@ use Illuminate\Http\Request;
  *  - marketplace_return_window_days: after an order is marked DELIVERED, how long the
  *    buyer can still cancel/return AND how long we hold before releasing to the owner.
  *    Same value by design — we release exactly when the buyer can no longer pull out.
- *  - marketplace_auto_release_days: the SAFETY-NET grace for orders paid but never marked
- *    delivered, so money never sticks in escrow. Kept longer than the return window on
- *    purpose (releasing an undelivered order early is the dangerous direction).
+ *  - marketplace_auto_release_days: after how many days a paid order that is still not
+ *    delivered gets a reminder to the owner and an alert to the admin. It is NEVER paid out
+ *    automatically (user decision 2026-12-26: that paid sellers for goods never received).
+ *    The key keeps its old name so existing settings carry over.
  */
 class MarketplaceSettingsController extends Controller
 {
@@ -37,17 +38,11 @@ class MarketplaceSettingsController extends Controller
             'marketplace_auto_release_days'  => 'required|integer|min:1|max:120',
         ]);
 
-        // Guardrail: the undelivered safety-net grace must never be SHORTER than the
-        // return window, otherwise we could auto-release an undelivered order before a
-        // delivered one — which inverts the escrow's whole risk model.
+        // (The two used to be tied — an undelivered order was paid out after the grace, so the grace had to
+        // outlast the return window. Undelivered orders are never paid out now, so the reminder can be any
+        // length.)
         $returnWindow = (int) $request->marketplace_return_window_days;
         $autoRelease  = (int) $request->marketplace_auto_release_days;
-
-        if ($autoRelease < $returnWindow) {
-            return back()
-                ->withInput()
-                ->with('error', __('The undelivered auto-release grace cannot be shorter than the return/settlement window.'));
-        }
 
         setOption('marketplace_return_window_days', $returnWindow);
         setOption('marketplace_auto_release_days', $autoRelease);

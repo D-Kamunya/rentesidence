@@ -47,9 +47,16 @@ class MarketplaceRefundController extends Controller
     {
         $order = ProductOrder::findOrFail($id);
 
+        // A cancelled order will never be delivered: declining would leave the buyer's money held for ever
+        // (auto-release only pays out delivered orders). It has to be refunded.
+        if ((int) $order->order_status === ORDER_STATUS_CANCELLED) {
+            return back()->with('error', __('This order was cancelled, so it will never be delivered: the buyer has to be refunded. Approve the refund instead.'));
+        }
+
         // Check and clear in one step, so it can't be declined while another admin is sending it.
         $declined = ProductOrder::whereKey($order->id)
             ->where('refund_status', REFUND_STATUS_REQUESTED)
+            ->where('order_status', '!=', ORDER_STATUS_CANCELLED)
             ->update([
                 'refund_status'  => null,
                 // Asking for the refund moved it off "paid". Put it back, or the owner's held money would

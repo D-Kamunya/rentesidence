@@ -60,7 +60,15 @@
                                             {{ $released ? __('Released to owner') : __('Held (not released)') }}
                                         </span>
                                     </td>
-                                    <td><span class="cs-badge {{ $rBadge[0] }}">{{ $rBadge[1] }}</span></td>
+                                    <td>
+                                        <span class="cs-badge {{ $rBadge[0] }}">{{ $rBadge[1] }}</span>
+                                        @if($order->refund_seller_agreed_at)
+                                            <span class="cs-badge is-paid" style="margin-top:4px;" title="{{ __('The seller agreed the buyer should be refunded.') }}">{{ __('Seller agreed') }}</span>
+                                        @endif
+                                        @if((int) $order->order_status === ORDER_STATUS_CANCELLED)
+                                            <span style="display:block;color:#9ca3af;font-size:11.5px;margin-top:3px;">{{ __('Order cancelled: refund it') }}</span>
+                                        @endif
+                                    </td>
                                     <td style="text-align:right;">
                                         @if(in_array($order->refund_status, [REFUND_STATUS_REQUESTED, REFUND_STATUS_FAILED], true))
                                             @php $isRetry = $order->refund_status === REFUND_STATUS_FAILED; @endphp
@@ -78,7 +86,7 @@
                                                     {{ $isRetry ? __('Retry refund') : __('Approve & Refund') }}
                                                 </button>
                                             </form>
-                                            @if($order->refund_status === REFUND_STATUS_REQUESTED)
+                                            @if($order->refund_status === REFUND_STATUS_REQUESTED && (int) $order->order_status !== ORDER_STATUS_CANCELLED)
                                                 <form method="POST" action="{{ route('admin.marketplace.refunds.decline', $order->id) }}" style="display:inline;">
                                                     @csrf
                                                     <button type="submit" class="cs-btn cs-btn--ghost cs-btn--sm"

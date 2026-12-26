@@ -96,7 +96,7 @@ class ProductController extends Controller
         $request->validate([
             'name'                => 'required|string|max:255',
             'description'         => 'nullable|string',
-            'price'               => 'required|numeric',
+            'price'               => 'required|numeric|min:1',
             'category'            => 'required|string',
             'product_category_id' => 'nullable|exists:product_categories,id',
             'type'                => 'required|string',
@@ -152,7 +152,7 @@ class ProductController extends Controller
         $request->validate([
             'name'                => 'required|string|max:255',
             'description'         => 'nullable|string',
-            'price'               => 'required|numeric',
+            'price'               => 'required|numeric|min:1',
             'category'            => 'required|string',
             'product_category_id' => 'nullable|exists:product_categories,id',
             'type'                => 'required|string',

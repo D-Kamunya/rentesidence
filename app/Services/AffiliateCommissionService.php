@@ -292,19 +292,18 @@ class AffiliateCommissionService
 
         if ($monthsElapsed >= $months) return;
 
-        // Rate from product category — now read as a % of OUR commission (not gross).
-        $rate = (float) ($firstProduct->productCategory->affiliate_commission ?? 0);
+        // Rate from the product categories, read as a % of OUR commission (not gross); a mixed cart weighs
+        // each line by the commission we earned on it (CommissionService::orderRates).
+        $cs    = new CommissionService;
+        $rates = $cs->orderRates($order, (int) $ownerRecord->user_id);
+        $rate  = (float) $rates['affiliate_rate'];
         if ($rate <= 0) return;
 
         // Base the cut on Centresidence's own commission on this sale (a true cut,
         // like rent) so we can never pay an affiliate more than we earned. The
         // caller (processOrderCommission) passes it; recompute defensively if not.
         if ($ourCommissionAmount === null) {
-            $cs = new CommissionService;
-            $ourCommissionAmount = $cs->calculate(
-                (float) $order->transaction_amount,
-                $cs->effectiveRate($firstProduct, (int) $ownerRecord->user_id)
-            )['commission_amount'];
+            $ourCommissionAmount = $cs->calculate((float) $order->transaction_amount, $rates['rate'])['commission_amount'];
         }
 
         // The strategy applies the category rate to OUR commission (a true cut).
@@ -475,23 +474,17 @@ class AffiliateCommissionService
      */
     public function reverseMarketplaceCommission(ProductOrder $order): void
     {
-        $firstProduct = $order->orderItems->first()?->product;
-        if (! $firstProduct) return;
-
-        $ownerRecord = Owner::find($firstProduct->owner_user_id);
-        if (! $ownerRecord || ! $ownerRecord->affiliate_id) return;
-        $affiliateId = $ownerRecord->affiliate_id;
-
-        $original = AffiliateCommission::where('affiliate_id', $affiliateId)
-            ->where('source', AFFILIATE_COMMISSION_SOURCE_MARKETPLACE)
+        // Follow the commission that was actually paid, not the owner's CURRENT affiliate: an owner moved to
+        // another affiliate after the sale used to leave the first affiliate's commission standing.
+        $original = AffiliateCommission::where('source', AFFILIATE_COMMISSION_SOURCE_MARKETPLACE)
             ->where('external_ref', (string) $order->id)
             ->first();
-        if (! $original) return; // affiliate never earned on this order
+        if (! $original) return; // no affiliate earned on this order
+        $affiliateId = (int) $original->affiliate_id;
 
         // Idempotency — reversal already booked.
         $reversalRef = $order->id . '-reversal';
-        $alreadyReversed = AffiliateCommission::where('affiliate_id', $affiliateId)
-            ->where('source', AFFILIATE_COMMISSION_SOURCE_MARKETPLACE)
+        $alreadyReversed = AffiliateCommission::where('source', AFFILIATE_COMMISSION_SOURCE_MARKETPLACE)
             ->where('external_ref', $reversalRef)
             ->exists();
         if ($alreadyReversed) return;
@@ -499,7 +492,7 @@ class AffiliateCommissionService
         $this->recordEvent([
             'product'           => ProductRegistry::default(),
             'affiliate_id'      => $affiliateId,
-            'owner_id'          => $ownerRecord->id,
+            'owner_id'          => $original->owner_id,
             'source'            => AFFILIATE_COMMISSION_SOURCE_MARKETPLACE,
             'order_id'          => $order->id,
             'external_ref'      => $reversalRef,
