@@ -91,8 +91,11 @@ class OwnerMarkPaidTest extends TestCase
 
     public function test_marking_paid_never_takes_over_the_tenants_waiting_payment_to_the_platform(): void
     {
+        // An attempt the reconcile job has given up on (while it is still being confirmed, cash is refused
+        // altogether: DoublePaymentGuardTest).
         $invoiceId = $this->invoice(INVOICE_STATUS_PENDING, ['gateway_id' => self::PLATFORM_GATEWAY, 'payment_id' => 'ws_CO_1', 'payment_status' => ORDER_PAYMENT_STATUS_PENDING]);
         $stk = (int) DB::table('invoices')->where('id', $invoiceId)->value('order_id');
+        DB::table('orders')->where('id', $stk)->update(['created_at' => now()->subHours((int) config('payments.reconcile.give_up_hours', 24) + 3)]);
 
         $this->assertTrue($this->ok($this->setStatus($invoiceId, INVOICE_STATUS_PAID)));
 
