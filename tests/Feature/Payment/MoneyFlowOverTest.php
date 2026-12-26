@@ -150,6 +150,52 @@ class MoneyFlowOverTest extends RentPaymentTestCase
         $this->assertSame(10000, (int) $this->invoiceOf($order)->amount);
     }
 
+    // ── Pass 2 (2026-12-26): the other cells of edit and delete ──
+
+    private function ownerEdits(Order $order): array
+    {
+        DB::table('invoice_types')->insertOrIgnore(['id' => 2, 'name' => 'Water', 'owner_user_id' => self::OWNER]);
+        DB::table('tenants')->where('id', 1)->update(['property_id' => 5, 'unit_id' => 6]);
+        DB::table('invoices')->where('id', $order->invoice_id)->update(['property_id' => 5, 'property_unit_id' => 6]);
+        $this->actingAs(User::find(self::OWNER));
+
+        return app(InvoiceService::class)->store(new Request([
+            'id' => $order->invoice_id, 'property_id' => 5, 'property_unit_id' => 6, 'month' => 'December', 'due_date' => now()->toDateString(),
+            'invoiceItem' => ['id' => [null], 'invoice_type_id' => [2], 'amount' => [500], 'description' => ['Water']],
+        ]))->getData(true);
+    }
+
+    public function test_a_paid_invoice_cannot_be_edited(): void
+    {
+        $order = $this->stkOnTheInvoice(self::CASH_GATEWAY);
+        DB::table('orders')->where('id', $order->id)->update(['payment_status' => ORDER_PAYMENT_STATUS_PAID, 'payment_id' => null]);
+        DB::table('invoices')->where('id', $order->invoice_id)->update(['status' => INVOICE_STATUS_PAID]);
+
+        $result = $this->ownerEdits($order);
+
+        $this->assertFalse($result['status']);
+        $this->assertStringContainsString('Paid invoices cannot be edited', $result['message']);
+        $this->assertSame(10000, (int) $this->invoiceOf($order)->amount);
+    }
+
+    /** A platform payment the reconcile job gave up on: the money may be with us, so the invoice stays as it was. */
+    public function test_a_lost_platform_payment_blocks_editing_and_deleting_the_invoice(): void
+    {
+        (require base_path('database/migrations/2026_12_14_000001_create_payment_reconciliations_table.php'))->up();
+        $order = $this->stkOnTheInvoice();
+        DB::table('orders')->where('id', $order->id)->update(['created_at' => now()->subHours(30)]);   // past the in-flight window
+        DB::table('payment_reconciliations')->insert(['source' => 'rent', 'source_id' => $order->id, 'gateway' => 'mpesa', 'reference' => $order->payment_id,
+            'attempts' => 9, 'last_state' => 'unknown', 'outcome' => 'gave_up', 'created_at' => now(), 'updated_at' => now()]);
+
+        $edit = $this->ownerEdits($order);
+        $this->assertFalse($edit['status']);
+        $this->assertStringContainsString('Centresidence account', $edit['message']);
+        $this->assertFalse($this->ownerDeletes($order->invoice_id)['status']);
+
+        $this->assertSame(10000, (int) $this->invoiceOf($order)->amount);
+        $this->assertNull($this->invoiceOf($order)->deleted_at);
+    }
+
     // ── 4 + 5. The owner's wallet credit ──
 
     public function test_a_failed_wallet_line_leaves_the_balance_untouched(): void

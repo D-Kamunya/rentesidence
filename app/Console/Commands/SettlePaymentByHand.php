@@ -23,19 +23,23 @@ use Illuminate\Support\Facades\Schema;
  *   php artisan payments:settle rent 752 --receipt=QLX4ABC123 --force   # settle it
  *   php artisan payments:settle rent 752 --failed --force         # no money arrived: close the attempt
  *   php artisan payments:settle bundle 12 --receipt=... --force   # a one-PIN bundle, every month in it
+ *   php artisan payments:settle bundle 12 --refunded --force      # a bundle WAITING FOR REVIEW (M-Pesa reported a
+ *                                                                 # different amount) once the tenant was refunded
  *
  * Settling goes through the SAME exactly-once path as an M-Pesa confirmation (RentOrderSettler /
  * RentBundleService): the invoice is marked paid and, for money in the platform's account, the owner's
  * wallet is credited once. Without --force nothing changes (cPanel's terminal can't answer prompts).
  *
  * SAFETY: only a still-pending attempt; a receipt code already on any payment is refused (one payment
- * can't settle two invoices); a bundle M-Pesa reported a different amount for is left to a person.
+ * can't settle two invoices); a bundle M-Pesa reported a different amount for is never settled here: a person
+ * refunds the tenant, then closes it with --refunded (until then its months block cash: InvoicePaymentGuard).
  */
 class SettlePaymentByHand extends Command
 {
     protected $signature = 'payments:settle {kind : rent or bundle} {id : The order or bundle number from the alert}
         {--receipt= : The M-Pesa receipt code from the statement (to settle)}
         {--failed : No money arrived: close the attempt so the tenant can pay again}
+        {--refunded : A bundle waiting for review whose money was refunded to the tenant: close it}
         {--force : Apply; without it the command only reports}';
 
     protected $description = 'Settle (or close) a rent payment the reconcile job gave up on, after checking the M-Pesa statement';
@@ -52,6 +56,11 @@ class SettlePaymentByHand extends Command
 
         $failed  = (bool) $this->option('failed');
         $receipt = strtoupper(trim((string) $this->option('receipt')));
+        if ($this->option('refunded') && ($failed || $receipt !== '' || $kind !== 'bundle')) {
+            $this->error('--refunded is only for a bundle waiting for review, on its own: payments:settle bundle <id> --refunded --force');
+
+            return self::FAILURE;
+        }
         if ($failed && $receipt !== '') {
             $this->error('Give either --receipt (money arrived) or --failed (it did not), not both.');
 
@@ -151,7 +160,10 @@ class SettlePaymentByHand extends Command
         $this->safaricomSays($bundle->payment_id);
 
         if ((int) $bundle->status === PaymentBundle::STATUS_REVIEW) {
-            $this->error('M-Pesa reported KES ' . number_format((float) $bundle->paid_amount, 2) . ' for this bundle, not its total: decide by hand (refund, or settle month by month). This command will not guess.');
+            return $this->option('refunded') ? $this->closeRefundedReview($bundle) : $this->refuseReview($bundle);
+        }
+        if ($this->option('refunded')) {
+            $this->error('This bundle is not waiting for review: --refunded does not apply. Use --receipt or --failed.');
 
             return self::FAILURE;
         }
@@ -197,6 +209,45 @@ class SettlePaymentByHand extends Command
         $this->resolved('bundle', $bundle->id, 'settled', "settled by hand, receipt {$receipt}");
         $this->info("Settled {$settled} month(s)" . ($result && $result['surplus']->isNotEmpty() ? '; ' . $result['surplus']->count() . ' already paid another way (incident raised).' : '.'));
         Log::info('payments:settle bundle', ['bundle_id' => $bundle->id, 'receipt' => $receipt]);
+
+        return self::SUCCESS;
+    }
+
+    private function refuseReview(PaymentBundle $bundle): int
+    {
+        $this->error('M-Pesa reported KES ' . number_format((float) $bundle->paid_amount, 2) . ' (code ' . ($bundle->mpesa_transaction_code ?: '?')
+            . ') for this bundle, not its total of KES ' . number_format((float) $bundle->total, 2) . '. This command will not guess. Refund the tenant, then run: '
+            . "payments:settle bundle {$bundle->id} --refunded --force (its months stay unpaid and can be paid again).");
+
+        return self::FAILURE;
+    }
+
+    /** The tenant was refunded the money of a review bundle: close it and its months, so they can be paid again. */
+    private function closeRefundedReview(PaymentBundle $bundle): int
+    {
+        if (! $this->option('force')) {
+            $this->info('Would close this review bundle as refunded: its ' . $bundle->invoice_count . ' month(s) stay unpaid and can be paid again. Add --force to do it.');
+
+            return self::SUCCESS;
+        }
+        $closed = DB::transaction(function () use ($bundle) {
+            $n = PaymentBundle::where('id', $bundle->id)->where('status', PaymentBundle::STATUS_REVIEW)
+                ->update(['status' => PaymentBundle::STATUS_CANCELLED, 'updated_at' => now()]);
+            if ($n === 1) {
+                Order::where('bundle_id', $bundle->id)->where('payment_status', ORDER_PAYMENT_STATUS_PENDING)
+                    ->update(['payment_status' => ORDER_PAYMENT_STATUS_CANCELLED, 'updated_at' => now()]);
+            }
+
+            return $n === 1;
+        });
+        if (! $closed) {
+            $this->warn('Nothing changed: it was no longer waiting for review.');
+
+            return self::SUCCESS;
+        }
+        $this->resolved('bundle', $bundle->id, 'failed', 'review bundle closed by hand: money refunded to the tenant');
+        $this->info('Closed: the months stay unpaid and the tenant can pay again (or the owner can record cash).');
+        Log::info('payments:settle bundle refunded', ['bundle_id' => $bundle->id]);
 
         return self::SUCCESS;
     }
@@ -270,7 +321,9 @@ class SettlePaymentByHand extends Command
                 ->update(['outcome' => $outcome, 'resolved_at' => now(), 'last_description' => mb_substr($note, 0, 255), 'updated_at' => now()]);
         }
         if (Schema::hasTable('system_incidents')) {
-            SystemIncident::where('dedup_key', SystemIncident::TYPE_PAYMENT_UNCONFIRMED . ':' . $source . ':' . $id)
+            // The give-up alert, and for a bundle the amount-mismatch / surplus alert raised by RentBundleService.
+            SystemIncident::whereIn('dedup_key', array_merge([SystemIncident::TYPE_PAYMENT_UNCONFIRMED . ':' . $source . ':' . $id],
+                    $source === 'bundle' ? [SystemIncident::TYPE_CALLBACK_EXCEPTION . ':bundle:' . $id] : []))
                 ->where('status', '!=', SystemIncident::STATUS_RESOLVED)
                 ->get()
                 ->each(fn (SystemIncident $i) => $i->forceFill([

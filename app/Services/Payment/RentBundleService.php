@@ -137,9 +137,14 @@ class RentBundleService
             $toReview = PaymentBundle::where('id', $bundle->id)->where('status', PaymentBundle::STATUS_PENDING)
                 ->update(['status' => PaymentBundle::STATUS_REVIEW, 'payment_id' => $paymentId, 'mpesa_transaction_code' => $receipt, 'paid_amount' => $paidAmount]);
             if ($toReview === 1) {
+                $ownTill = (int) optional(Gateway::find($bundle->gateway_id))->owner_user_id === (int) $bundle->owner_user_id;
                 $this->incident('One-PIN rent payment amount mismatch', $bundle,
                     'M-Pesa reports KES ' . number_format($paidAmount, 2) . ' paid for a bundle of KES ' . number_format($total, 2)
-                    . ' (code ' . ($receipt ?? '?') . '). Nothing was settled; decide and settle or refund by hand.');
+                    . ' (code ' . ($receipt ?? '?') . '). Nothing was settled. '
+                    . ($ownTill
+                        ? 'The money is in the owner\'s own till: the owner refunds the tenant.'
+                        : 'The money is in the Centresidence account and the owner can\'t record cash on these months meanwhile: refund the tenant.')
+                    . ' Then close it: php artisan payments:settle bundle ' . $bundle->id . ' --refunded --force');
             }
 
             return null;

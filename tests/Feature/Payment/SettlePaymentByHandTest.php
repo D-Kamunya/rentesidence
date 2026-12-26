@@ -167,4 +167,54 @@ class SettlePaymentByHandTest extends RentPaymentTestCase
 
         $this->assertSame(PaymentBundle::STATUS_REVIEW, (int) $bundle->fresh()->status);
     }
+
+    /**
+     * Pass 2 (2026-12-26): a platform bundle waiting for review now blocks cash on its months (the money is in),
+     * so the admin needs a way to close it once the tenant has been refunded: --refunded, report-only until --force.
+     */
+    private function reviewBundle(): array
+    {
+        $a = $this->pendingOrder(3, 'ws_CO_R');
+        $bundle = PaymentBundle::create(['user_id' => 31, 'tenant_id' => 1, 'owner_user_id' => self::OWNER, 'gateway_id' => 3, 'total' => 10000, 'invoice_count' => 1,
+            'status' => PaymentBundle::STATUS_REVIEW, 'paid_amount' => 9000, 'payment_id' => 'ws_CO_R', 'mpesa_transaction_code' => 'QLX4REV001']);
+        DB::table('orders')->where('id', $a->id)->update(['bundle_id' => $bundle->id]);
+        SystemIncident::create(['type' => SystemIncident::TYPE_CALLBACK_EXCEPTION, 'severity' => 'critical', 'title' => 'One-PIN rent payment amount mismatch',
+            'dedup_key' => SystemIncident::TYPE_CALLBACK_EXCEPTION . ':bundle:' . $bundle->id]);
+
+        return [$bundle, $a];
+    }
+
+    public function test_a_review_bundle_is_closed_as_refunded_only_with_force(): void
+    {
+        [$bundle, $month] = $this->reviewBundle();
+
+        $this->artisan('payments:settle', ['kind' => 'bundle', 'id' => $bundle->id, '--refunded' => true])->assertSuccessful();
+        $this->assertSame(PaymentBundle::STATUS_REVIEW, (int) $bundle->fresh()->status);
+        $this->assertSame(ORDER_PAYMENT_STATUS_PENDING, (int) $month->fresh()->payment_status);
+
+        $this->artisan('payments:settle', ['kind' => 'bundle', 'id' => $bundle->id, '--refunded' => true, '--force' => true])->assertSuccessful();
+
+        $this->assertSame(PaymentBundle::STATUS_CANCELLED, (int) $bundle->fresh()->status);
+        $this->assertSame(ORDER_PAYMENT_STATUS_CANCELLED, (int) $month->fresh()->payment_status);
+        $this->assertSame(INVOICE_STATUS_PENDING, (int) DB::table('invoices')->where('id', $month->invoice_id)->value('status'));
+        $this->assertSame(0, $this->walletCredits());
+        $this->assertSame(SystemIncident::STATUS_RESOLVED, SystemIncident::where('type', SystemIncident::TYPE_CALLBACK_EXCEPTION)->sole()->status);
+        // The month no longer blocks the owner: nothing about it is unresolved any more.
+        $this->assertNull(app(\App\Services\Payment\InvoicePaymentGuard::class)->unresolvedPlatformAttempt(\App\Models\Invoice::find($month->invoice_id)));
+    }
+
+    public function test_refunded_is_only_for_a_bundle_waiting_for_review(): void
+    {
+        $a = $this->pendingOrder(3, 'ws_CO_P');
+        $bundle = PaymentBundle::create(['user_id' => 31, 'tenant_id' => 1, 'owner_user_id' => self::OWNER, 'gateway_id' => 3, 'total' => 10000, 'invoice_count' => 1, 'status' => PaymentBundle::STATUS_PENDING, 'payment_id' => 'ws_CO_P']);
+        DB::table('orders')->where('id', $a->id)->update(['bundle_id' => $bundle->id]);
+
+        $this->artisan('payments:settle', ['kind' => 'bundle', 'id' => $bundle->id, '--refunded' => true, '--force' => true])->assertFailed();
+        $single = $this->lostPayment();   // a plain rent order (not in a bundle): --refunded is never for those
+        $this->artisan('payments:settle', ['kind' => 'rent', 'id' => $single->id, '--refunded' => true, '--force' => true])->assertFailed();
+
+        $this->assertSame(PaymentBundle::STATUS_PENDING, (int) $bundle->fresh()->status);
+        $this->assertSame(ORDER_PAYMENT_STATUS_PENDING, (int) $a->fresh()->payment_status);
+        $this->assertSame(ORDER_PAYMENT_STATUS_PENDING, (int) $single->fresh()->payment_status);
+    }
 }

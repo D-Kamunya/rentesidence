@@ -189,6 +189,42 @@ class MoveInPaymentPipelineTest extends TestCase
         $this->svc()->drop($this->owner->id, $app->id);
     }
 
+    /**
+     * Pass 2 (2026-12-26): the drop only waited 10 minutes, but a prompt whose callback was lost is still
+     * confirmed for up to a day (payments:reconcile); dropping meanwhile hard-deleted the invoice the money
+     * was for. The drop now follows the same rule as cash, edit and delete (InvoicePaymentGuard).
+     */
+    public function test_drop_waits_for_a_prompt_still_being_confirmed_hours_later(): void
+    {
+        $app = $this->awaitingSignature();
+        $this->svc()->afterSignature($app->id, 'signed');
+        $invId = $app->fresh()->move_in_invoice_id;
+        DB::table('orders')->insert(['invoice_id' => $invId, 'payment_status' => ORDER_PAYMENT_STATUS_PENDING, 'payment_id' => 'ws_CO_LATE',
+            'created_at' => now()->subHours(3), 'updated_at' => now()->subHours(3)]);
+
+        try {
+            $this->svc()->drop($this->owner->id, $app->id);
+            $this->fail('The drop went ahead while the tenant\'s payment was still being confirmed.');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('still being confirmed', $e->getMessage());
+        }
+        $this->assertNotNull(Invoice::withTrashed()->find($invId));
+    }
+
+    public function test_drop_goes_ahead_once_the_prompt_is_past_the_confirmation_window(): void
+    {
+        $app = $this->awaitingSignature();
+        $this->svc()->afterSignature($app->id, 'signed');
+        $invId = $app->fresh()->move_in_invoice_id;
+        $old = now()->subHours((int) config('payments.reconcile.give_up_hours', 24) + 2);
+        DB::table('orders')->insert(['invoice_id' => $invId, 'payment_status' => ORDER_PAYMENT_STATUS_PENDING, 'payment_id' => 'ws_CO_OLD',
+            'created_at' => $old, 'updated_at' => $old]);
+
+        $this->svc()->drop($this->owner->id, $app->id);
+
+        $this->assertNull(Invoice::withTrashed()->find($invId));
+    }
+
     public function test_owner_can_move_them_in_before_payment_and_the_invoice_stays_open(): void
     {
         $app = $this->awaitingSignature();
