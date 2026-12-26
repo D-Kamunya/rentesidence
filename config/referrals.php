@@ -35,6 +35,9 @@ return [
     // Cash confirms when the referred owner EITHER makes a first paid subscription, OR
     // their cumulative real platform revenue reaches this threshold across the 5 streams
     // (subscription, rent commission, marketplace, utility/infra, financing) — whichever first.
+    // OUR revenue, never the gross money that passed through (LandlordReferralService::
+    // ourRevenueFromOwnerUser; plan price + our rent/shop commission today, tokens and financing
+    // after the financing audit). Keep it above cash_amount so a reward never exceeds what it earned.
     'revenue_threshold' => (float) env('LANDLORD_REFERRAL_REVENUE_THRESHOLD', 1000),
 
     // Hold a confirmed reward this many days before it becomes payable (retention +

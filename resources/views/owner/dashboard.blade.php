@@ -704,7 +704,7 @@
                             <span style="font-size:16px;font-weight:700;color:#111827;display:block;">{{ $pack }}</span>
                             <span style="font-size:10px;color:#9ca3af;display:block;">credits</span>
                             <span style="font-size:11px;font-weight:600;color:#185FA5;display:block;margin-top:2px;">
-                                KSh {{ number_format($pack * $smsPricePerCredit, 2) }}
+                                KSh {{ number_format(mpesaWholeShillings($pack * $smsPricePerCredit), 2) }}
                             </span>
                         </button>
                     @endforeach
@@ -793,6 +793,8 @@
     'use strict';
 
     const pricePerSms = {{ $smsPricePerCredit }};
+    // What M-Pesa charges: whole shillings, rounded up (the server records the same).
+    const mpesaTotal = q => Math.ceil(Math.round(q * pricePerSms * 100) / 100);
     let selectedQty   = 0;
 
     const customQtyEl   = document.getElementById('modalCustomQty');
@@ -806,7 +808,7 @@
         buyBtn.disabled = !valid;
         buyBtn.style.opacity = valid ? '1' : '.5';
         buyBtn.style.cursor  = valid ? 'pointer' : 'not-allowed';
-        const total = (selectedQty * pricePerSms).toFixed(2);
+        const total = mpesaTotal(selectedQty).toFixed(2);
         const amtEl = document.getElementById('modalBuyAmount'); // re-query (button html may have been swapped)
         if (amtEl) amtEl.textContent = selectedQty >= 10 ? 'KSh ' + total : '';
     }
@@ -824,7 +826,7 @@
             this.classList.add('active');
             selectedQty = parseInt(this.dataset.qty);
             customQtyEl.value = selectedQty;
-            customTotalEl.textContent = (selectedQty * pricePerSms).toFixed(2);
+            customTotalEl.textContent = mpesaTotal(selectedQty).toFixed(2);
             updateBuyBtn(); resetConfirm();
         });
     });
@@ -833,7 +835,7 @@
     customQtyEl.addEventListener('focus', function(){ this.select(); }); // avoid fat-fingering an existing value
     customQtyEl.addEventListener('input', function () {
         selectedQty = parseInt(this.value) || 0;
-        customTotalEl.textContent = (selectedQty * pricePerSms).toFixed(2);
+        customTotalEl.textContent = mpesaTotal(selectedQty).toFixed(2);
         document.querySelectorAll('.sms-pack-btn').forEach(b => b.classList.remove('active'));
         updateBuyBtn(); resetConfirm();
     });
@@ -850,7 +852,7 @@
     buyBtn.addEventListener('click', function () {
         if (selectedQty < 10 || phoneEl.value.trim().length < 9) return;
 
-        const total = (selectedQty * pricePerSms).toFixed(2);
+        const total = mpesaTotal(selectedQty).toFixed(2);
 
         // First tap arms an explicit confirmation of the exact total; only the second charges.
         if (!confirming) {

@@ -119,7 +119,7 @@
                             </div>
                             <div class="sc-topup__total">
                                 <label>{{ __('Total') }}</label>
-                                <span id="scTotal">{{ $sym }}{{ rtrim(rtrim(number_format($price * 5, 2), '0'), '.') }}</span>
+                                <span id="scTotal">{{ $sym }}{{ rtrim(rtrim(number_format(mpesaWholeShillings($price * 5), 2), '0'), '.') }}</span>
                             </div>
                             <button type="button" id="scBuyBtn" class="sc-topup__btn">{{ __('Buy credits') }}</button>
                         </div>
@@ -314,7 +314,9 @@
     var sym   = '{{ $sym }}';
     function fmt(n){ return sym + Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
     function qty(){ return Math.max(1, Math.min(1000, parseInt(qtyEl.value || '0', 10) || 0)); }
-    function refresh(){ totalEl.textContent = fmt(qty() * price); }
+    // What M-Pesa charges: whole shillings, rounded up (the server records the same).
+    function charge(q){ return Math.ceil(Math.round(q * price * 100) / 100); }
+    function refresh(){ totalEl.textContent = fmt(charge(qty())); }
     qtyEl.addEventListener('input', function(){ refresh(); resetConfirm(); });
     phoneEl.addEventListener('input', resetConfirm);
     qtyEl.addEventListener('focus', function(){ this.select(); });
@@ -325,7 +327,7 @@
 
     buyBtn.addEventListener('click', function () {
         if (phoneEl.value.trim().length < 9) { toastr.warning('{{ __("Enter the M-Pesa number to charge.") }}'); return; }
-        var total = (qty() * price).toFixed(2);
+        var total = charge(qty()).toFixed(2);
 
         // Two-tap confirm — first tap shows the exact total, second charges.
         if (!confirming) {
