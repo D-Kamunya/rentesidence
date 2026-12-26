@@ -1,4 +1,4 @@
-{{-- Shared header of the two Wallets & Withdrawals tabs. Expects $active = 'owners' | 'affiliates', $sub. --}}
+{{-- Shared header of the two Wallets & Withdrawals tabs. Expects $active = 'owners' | 'affiliates' | 'waiting', $sub. --}}
 <div class="cm-header">
     <div>
         <nav aria-label="breadcrumb">

@@ -144,6 +144,9 @@ class AdminTabsTest extends TestCase
         Schema::create('withdrawal_requests', function ($t) { $t->id(); $t->unsignedBigInteger('owner_wallet_id'); $t->decimal('amount', 14, 2); $t->string('phone')->nullable(); $t->string('status')->default('pending'); $t->timestamp('processed_at')->nullable(); $t->string('mpesa_reference')->nullable(); $t->timestamps(); });
         Schema::create('wallet_transactions', function ($t) { $t->id(); $t->unsignedBigInteger('owner_wallet_id'); foreach (['gross_amount', 'commission_amount', 'net_amount'] as $c) { $t->decimal($c, 14, 2)->nullable(); } $t->string('transaction_source')->default('rent'); $t->decimal('commission_rate', 5, 2)->nullable(); $t->string('type')->nullable(); $t->text('description')->nullable(); $t->timestamps(); });
         Schema::create('affiliates', function ($t) { $t->id(); $t->unsignedBigInteger('user_id'); $t->unsignedBigInteger('recruited_by_affiliate_id')->nullable(); $t->string('referral_code')->nullable(); $t->tinyInteger('status')->default(1); $t->timestamps(); $t->softDeletes(); });
+        // The "Waiting for M-Pesa" tab counts in-flight refunds and referral rewards too (ledger 2026-12-26).
+        Schema::create('product_orders', function ($t) { $t->id(); $t->string('refund_status')->nullable(); $t->softDeletes(); $t->timestamps(); });
+        Schema::create('referral_payouts', function ($t) { $t->id(); $t->string('status')->nullable(); $t->timestamps(); });
         Schema::create('affiliate_withdrawals', function ($t) { $t->id(); $t->unsignedBigInteger('affiliate_id'); $t->decimal('amount', 14, 2)->default(0); $t->string('phone')->nullable(); $t->integer('status')->default(0); $t->string('settlement_method')->nullable(); $t->string('mpesa_reference')->nullable(); $t->text('notes')->nullable(); $t->timestamp('processed_at')->nullable(); $t->timestamps(); });
         Schema::create('affiliate_commission_payments', function ($t) { $t->id(); $t->unsignedBigInteger('affiliate_id'); $t->integer('period_month')->default(1); $t->integer('period_year')->default(2026); foreach (['total_commission_payout', 'new_commission_payout', 'recurring_commission_payout', 'rent_commission_payout', 'marketplace_commission_payout'] as $c) { $t->decimal($c, 14, 2)->default(0); } $t->timestamps(); });
 
@@ -172,6 +175,12 @@ class AdminTabsTest extends TestCase
         $html = app(AffiliateWithdrawalController::class)->adminIndex()->render();
         $this->assertStringContainsString('<a href="' . $affiliates . '" class="adm-tab is-active"', $html);
         $this->assertStringContainsString('<a href="' . $owners . '" class="adm-tab "', $html);
+
+        // Third tab: B2C payouts waiting for M-Pesa, badge = how many (ledger 2026-12-26).
+        $waiting = route('admin.wallet.payouts-waiting');
+        \Illuminate\Support\Facades\DB::table('product_orders')->insert(['refund_status' => REFUND_STATUS_PROCESSING]);
+        $html = app(AffiliateWithdrawalController::class)->adminIndex()->render();
+        $this->assertMatchesRegularExpression('#<a href="' . preg_quote($waiting, '#') . '" class="adm-tab "[^>]*>\\s*Waiting for M-Pesa\\s*(?:<span[^>]*>\\s*)?<span[^>]*data-n="1"#', $html);
     }
 
     // ── Balances list + drawer ───────────────────────────────────────────────

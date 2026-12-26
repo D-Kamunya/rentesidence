@@ -267,9 +267,16 @@ class AffiliateCommissionService
         $months = (int) getOption('RECURRING_COMMISSION_MONTHS', 12);          
         if ($months <= 0) return;
 
-        $paidAt      = $order->updated_at ?? Carbon::now();
-        $periodMonth = (int) $paidAt->format('n');
-        $periodYear  = (int) $paidAt->format('Y');
+        // Booked to the month of RELEASE: that is when we earn our commission (a refund before release
+        // means we earn nothing), so the affiliate's share lands in the same month. Was updated_at, which any
+        // later touch of the order moves. Ledger 2026-12-26.
+        $releasedAt  = $order->settlement_released_at ? Carbon::parse($order->settlement_released_at) : Carbon::now();
+        $periodMonth = (int) $releasedAt->format('n');
+        $periodYear  = (int) $releasedAt->format('Y');
+        // The window is judged at the SALE (when the money arrived), not the release days later: a sale made
+        // inside the window keeps its commission when the buyer confirms after it closes. Orders paid before
+        // paid_at existed use created_at (an STK checkout is paid within minutes). Ledger 2026-12-26.
+        $soldAt = Carbon::parse($order->paid_at ?? $order->created_at ?? Carbon::now());
 
         // Idempotency
         $already = AffiliateCommission::where('affiliate_id', $affiliateId)
@@ -287,7 +294,7 @@ class AffiliateCommissionService
             ->first();
 
         $monthsElapsed = $firstCommission
-            ? Carbon::parse($firstCommission->created_at)->diffInMonths(now())
+            ? Carbon::parse($firstCommission->created_at)->diffInMonths($soldAt)
             : 0;
 
         if ($monthsElapsed >= $months) return;
