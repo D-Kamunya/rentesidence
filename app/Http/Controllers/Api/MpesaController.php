@@ -232,11 +232,19 @@ class MpesaController extends Controller
                         config(['queue.default' => $originalQueueConnection]);
                     }
                 } else {
-                    $pending->update(['status' => 'failed', 'payment_id' => $paymentId]);
+                    // Only a purchase still pending on THIS attempt is closed: a late failure notice must never turn a
+                    // credited purchase into "failed" (the old unconditional write did), the same rule as orders.
+                    $closed = OwnerCreditTransaction::whereKey($pending->id)
+                        ->where('status', 'pending')
+                        ->where('reference', $paymentId)
+                        ->update(['status' => 'failed', 'payment_id' => $paymentId]) === 1;
 
-                    config(['queue.default' => 'sync']);
-                    MpesaTransactionProcessed::dispatch($pending, false);
-                    config(['queue.default' => $originalQueueConnection]);
+                    if ($closed) {
+                        $pending->refresh();
+                        config(['queue.default' => 'sync']);
+                        MpesaTransactionProcessed::dispatch($pending, false);
+                        config(['queue.default' => $originalQueueConnection]);
+                    }
                 }
             }
 

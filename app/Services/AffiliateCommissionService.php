@@ -39,7 +39,10 @@ class AffiliateCommissionService
         if (!$affiliate) return null;
 
         $subscriptionId     = $order->package_id ?? null;
-        $subscriptionAmount = (float) ($order->transaction_amount ?? 0);
+        // The plan's price only. transaction_amount also carries any module-infra bill bundled into the same
+        // payment (cost recovery for equipment, not subscription revenue): commission on it paid 40% of a
+        // pass-through cost (money sweep round 3, 2026-12-27).
+        $subscriptionAmount = max(0.0, round((float) ($order->transaction_amount ?? 0) - (float) ($order->infra_amount ?? 0), 2));
         $ownerRecord = \App\Models\Owner::where('user_id', $order->user_id)->first();
         if (!$ownerRecord) return null;
         $ownerId = $ownerRecord->id;

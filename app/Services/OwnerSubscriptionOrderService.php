@@ -208,80 +208,117 @@ class OwnerSubscriptionOrderService
         }
     }
 
+    /**
+     * Admin confirms (or cancels) a plan payment made by hand: bank slip, cash, or a typed-in M-Pesa code.
+     *
+     * Money sweep round 3 (trusting the wrong fact), 2026-12-27. The screen only offers this on those orders,
+     * but the server took any status for any order:
+     *  - a PAID order could go back to pending or cancelled while its plan stayed active; set back to pending,
+     *    an M-Pesa prompt order was picked up again by payments:reconcile (Safaricom still says paid) and the
+     *    plan was activated a second time, and pending → paid again extended it again for the same payment;
+     *  - an M-Pesa PROMPT order (no typed code) could be marked paid with no receipt at all, or cancelled
+     *    while its prompt was still open (a late payment then had no pending order to land on);
+     *  - one typed-in M-Pesa code could pay for two plans.
+     * Now: a paid order is final; prompt orders are settled or closed only by M-Pesa's answer (callback,
+     * page fallback, reconcile); a typed code must match and must not already pay for something else; and
+     * "paid" goes through SubscriptionOrderSettler, the same activation as every M-Pesa path (affiliate
+     * commission, landlord-referral confirmation and the owner's notice included).
+     */
     public function orderPaymentStatusChange($request)
     {
+        $status = (string) $request->status;
+        if (! in_array($status, [(string) ORDER_PAYMENT_STATUS_PENDING, (string) ORDER_PAYMENT_STATUS_PAID, (string) ORDER_PAYMENT_STATUS_CANCELLED], true)) {
+            return $this->error([], __('Choose Pending, Paid or Cancelled.'));
+        }
+        $status = (int) $status;
+
         DB::beginTransaction();
         try {
+            // Locked first, then read: a double tap's second request sees what the first one did.
+            $order = SubscriptionOrder::where('id', $request->id)->lockForUpdate()->firstOrFail();
 
-            // 🔒 Fetch order with row lock to prevent race conditions
-            if ($request->has('mpesa_transaction_code')) {
-                try {
-                    $order = SubscriptionOrder::where('id', $request->id)
-                        ->where('mpesa_transaction_code', $request->mpesa_transaction_code)
-                        ->lockForUpdate()
-                        ->firstOrFail();
-                } catch (Exception $e) {
-                    DB::rollBack();
-                    $message = __("The submitted Mpesa transaction code does not match the order");
-                    return $this->error([], $message);
-                }
-            } else {
-                $order = SubscriptionOrder::where('id', $request->id)
-                    ->lockForUpdate()
-                    ->firstOrFail();
-            }
-
-            // ✅ Idempotency protection
-            if (
-                $order->payment_status == ORDER_PAYMENT_STATUS_PAID &&
-                $request->status == ORDER_PAYMENT_STATUS_PAID
-            ) {
+            if ((int) $order->payment_status === ORDER_PAYMENT_STATUS_PAID) {
                 DB::rollBack();
-                $message = __("This order has already been processed.");
-                return $this->success([], $message);
+
+                return $status === ORDER_PAYMENT_STATUS_PAID
+                    ? $this->success([], __('This order has already been processed.'))
+                    : $this->error([], __('A paid order can\'t be changed: the plan it paid for is active.'));
             }
 
-            // 🔹 Payment status handling
-            if ($request->status == ORDER_PAYMENT_STATUS_PAID) {
-                $order->payment_status = ORDER_PAYMENT_STATUS_PAID;
-                $order->transaction_id = str_replace("-", "", uuid_create(UUID_TYPE_RANDOM));
-                // Same activation rule as the M-Pesa paths (renewal continues from the current end; a
-                // prorated upgrade keeps the renewal date it was priced against).
-                app(\App\Services\Subscription\PlanChangeService::class)->activate($order);
+            $slug      = (string) \App\Models\Gateway::where('id', $order->gateway_id)->value('slug');
+            $typedCode = strtoupper(trim((string) $order->mpesa_transaction_code));
+            $byHand    = in_array($slug, ['bank', 'cash'], true)
+                || ($slug === 'mpesa' && $typedCode !== '' && empty($order->payment_id));
+            if (! $byHand) {
+                DB::rollBack();
 
-            } elseif ($request->status == ORDER_PAYMENT_STATUS_CANCELLED) {
-                $order->payment_status = ORDER_PAYMENT_STATUS_CANCELLED;
+                return $this->error([], __('This order is paid through an M-Pesa prompt: only M-Pesa\'s answer can mark it paid or close it. It is checked with M-Pesa automatically every few minutes.'));
+            }
+
+            // Marking a typed-code order paid: the admin retypes the code from the statement, and it must not have
+            // paid for anything already. Cancelling one (a wrong or fake code) needs neither.
+            if ($typedCode !== '' && $status === ORDER_PAYMENT_STATUS_PAID) {
+                if (! hash_equals($typedCode, strtoupper(trim((string) $request->input('mpesa_transaction_code'))))) {
+                    DB::rollBack();
+
+                    return $this->error([], __('The submitted Mpesa transaction code does not match the order'));
+                }
+                if ($usedBy = self::paidReceiptInUse($typedCode)) {
+                    DB::rollBack();
+
+                    return $this->error([], __('This M-Pesa code has already paid for :what. One payment can\'t pay twice.', ['what' => $usedBy]));
+                }
+            }
+
+            if ($status === ORDER_PAYMENT_STATUS_PAID) {
+                // The same exactly-once activation as the M-Pesa paths (renewal continues from the current end, a
+                // prorated upgrade keeps its renewal date; commission, referral and the owner's notice inside).
+                app(\App\Services\Payment\SubscriptionOrderSettler::class)->settle($order);
             } else {
-                $order->payment_status = ORDER_PAYMENT_STATUS_PENDING;
+                $order->payment_status = $status;
+                $order->save();
             }
-            $order->save();
             DB::commit();
 
-            // 🔔 Notification — only for successful payment
-            if ($request->status == ORDER_PAYMENT_STATUS_PAID) {
-                $invoiceUrl = route('owner.subscription.index');
-                $title = __("Subscription activated");
-                $body  = __("Your subscription package is now active. Payment received successfully.");
-
-                addNotification(
-                    $title,
-                    $body,
-                    $invoiceUrl,
-                    null,
-                    $order->user_id,
-                    auth()->id()
-                );
-            }
-
-            $message = __(UPDATED_SUCCESSFULLY);
-            return $this->success([], $message);
-
+            return $this->success([], __(UPDATED_SUCCESSFULLY));
         } catch (Exception $e) {
-
             DB::rollBack();
             $message = getErrorMessage($e, $e->getMessage());
+
             return $this->error([], $message);
         }
+    }
+
+    /**
+     * Where a receipt code already paid for something (a PAID record of any kind), or null. Called only for an
+     * order that is not paid itself. Typed-in codes are compared without case or surrounding spaces.
+     */
+    public static function paidReceiptInUse(string $code): ?string
+    {
+        $code = strtoupper(trim($code));
+        if ($code === '') {
+            return null;
+        }
+        $tables = [
+            'orders'              => ['payment_status', ORDER_PAYMENT_STATUS_PAID, 'rent payment'],
+            'payment_bundles'     => ['status', \App\Models\PaymentBundle::STATUS_PAID, 'combined rent payment'],
+            'product_orders'      => ['payment_status', ORDER_PAYMENT_STATUS_PAID, 'shop order'],
+            'subscription_orders' => ['payment_status', ORDER_PAYMENT_STATUS_PAID, 'plan order'],
+        ];
+        foreach ($tables as $table => [$statusColumn, $paid, $label]) {
+            if (! \Illuminate\Support\Facades\Schema::hasTable($table) || ! \Illuminate\Support\Facades\Schema::hasColumn($table, 'mpesa_transaction_code')) {
+                continue;
+            }
+            $hit = DB::table($table)
+                ->whereRaw('UPPER(TRIM(mpesa_transaction_code)) = ?', [$code])
+                ->where($statusColumn, $paid)
+                ->value('id');
+            if ($hit) {
+                return $label . ' #' . $hit;
+            }
+        }
+
+        return null;
     }
 
     public function getAllUserPackageByUser($userId = null)
