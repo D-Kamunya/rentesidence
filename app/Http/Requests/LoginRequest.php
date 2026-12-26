@@ -45,7 +45,7 @@ class LoginRequest extends FormRequest
     {
         return [
             'email.required' => 'Email or Phone field is required.',
-            'g-recaptcha-response' => 'Please check'
+            'g-recaptcha-response.required' => ReCaptcha::missingMessage(),
         ];
     }
 

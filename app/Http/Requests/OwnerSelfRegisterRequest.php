@@ -54,7 +54,7 @@ class OwnerSelfRegisterRequest extends FormRequest
         return [
             'website.prohibited'     => __('Something went wrong. Please try again.'),
             'password.confirmed'     => __('The passwords do not match.'),
-            'g-recaptcha-response.required' => __('Please tick "I\'m not a robot".'),
+            'g-recaptcha-response.required' => ReCaptcha::missingMessage(),
             'email.unique'           => __('An account with this email already exists. Try signing in.'),
         ];
     }
