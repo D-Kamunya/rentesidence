@@ -13,19 +13,48 @@ use Illuminate\Support\Facades\Log;
  */
 class DispatchService
 {
+    /**
+     * The caretaker's dispatch queue: paid, still-open orders not yet delivered, bought by tenants on the
+     * properties this caretaker looks after. One query for the Dispatch page and its menu badge. Empty when
+     * the owner organises dispatch themselves.
+     */
+    public function caretakerQueue(\App\Models\User $caretaker): \Illuminate\Database\Eloquent\Builder
+    {
+        $enabled = (bool) \App\Models\Owner::where('user_id', $caretaker->owner_user_id)->value('caretaker_dispatch_enabled');
+        $tenantUserIds = \App\Models\Tenant::whereIn('property_id', \App\Models\Property::where('maintainer_id', $caretaker->id)->pluck('id'))
+            ->pluck('user_id')->unique();
+
+        return ProductOrder::query()
+            ->when(! $enabled, fn ($q) => $q->whereRaw('1 = 0'))
+            ->whereIn('user_id', $tenantUserIds)
+            ->where('payment_status', PRODUCT_ORDER_STATUS_PAID)
+            ->where('fulfilment_status', '<', FULFILMENT_DELIVERED)
+            ->where('order_status', ORDER_STATUS_PENDING); // not owner-completed, not cancelled
+    }
+
     public function markDispatched(ProductOrder $order, ?int $byUserId = null): array
     {
         if ((int) $order->payment_status !== PRODUCT_ORDER_STATUS_PAID) {
-            return ['ok' => false, 'message' => __('Only a paid order can be dispatched.')];
+            // Paid, then cancelled or a refund asked for: say so, it is not an unpaid order.
+            return ['ok' => false, 'message' => (int) $order->payment_status === PRODUCT_ORDER_STATUS_REFUND_PENDING
+                ? __('This order was cancelled and its refund is being handled, so don\'t dispatch it.')
+                : __('Only a paid order can be dispatched.')];
         }
         if ((int) $order->fulfilment_status >= FULFILMENT_DISPATCHED) {
             return ['ok' => false, 'message' => __('This order is already dispatched.')];
         }
 
-        $order->fulfilment_status = FULFILMENT_DISPATCHED;
-        $order->dispatched_at     = now();
-        $order->dispatched_by     = $byUserId;
-        $order->save();
+        // Checked and written in one step: the owner may have cancelled it (refund queued) since the
+        // caretaker's page loaded, and a stale order must not be marked on its way.
+        $moved = ProductOrder::whereKey($order->id)
+            ->where('payment_status', PRODUCT_ORDER_STATUS_PAID)
+            ->where('order_status', ORDER_STATUS_PENDING)
+            ->where('fulfilment_status', '<', FULFILMENT_DISPATCHED)
+            ->update(['fulfilment_status' => FULFILMENT_DISPATCHED, 'dispatched_at' => now(), 'dispatched_by' => $byUserId, 'updated_at' => now()]) === 1;
+        $order->refresh();
+        if (! $moved) {
+            return ['ok' => false, 'message' => __('This order changed in the meantime (it may have been cancelled). Refresh the page.')];
+        }
 
         $this->notifyTenant(
             $order,
@@ -50,11 +79,23 @@ class DispatchService
             return ['ok' => false, 'message' => __('Only a paid order can be marked delivered. If a refund was requested, wait for it to be decided.')];
         }
 
-        $order->fulfilment_status = FULFILMENT_DELIVERED;
-        $order->delivered_at      = now();
-        $order->dispatched_by     = $order->dispatched_by ?: $byUserId;
-        $order->order_status      = ORDER_STATUS_COMPLETED; // delivery completes the order
-        $order->save();
+        // Checked and written in one step (delivery completes the order): an order the owner cancelled, or
+        // whose buyer asked for a refund, since the page loaded used to be completed over the top of it.
+        $moved = ProductOrder::whereKey($order->id)
+            ->where('payment_status', PRODUCT_ORDER_STATUS_PAID)
+            ->where('order_status', ORDER_STATUS_PENDING)
+            ->where('fulfilment_status', FULFILMENT_DISPATCHED)
+            ->update([
+                'fulfilment_status' => FULFILMENT_DELIVERED,
+                'delivered_at'      => now(),
+                'dispatched_by'     => $order->dispatched_by ?: $byUserId,
+                'order_status'      => ORDER_STATUS_COMPLETED,
+                'updated_at'        => now(),
+            ]) === 1;
+        $order->refresh();
+        if (! $moved) {
+            return ['ok' => false, 'message' => __('This order changed in the meantime (it may have been cancelled or a refund asked for). Refresh the page.')];
+        }
 
         // Escrow: delivery STARTS the return window (delivered_at above); it does NOT release yet.
         // The owner is paid out when the buyer confirms receipt (fast-path) or the window closes

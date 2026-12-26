@@ -29,6 +29,13 @@ class ProductPaymentController extends Controller
 
     public function checkout(CheckoutRequest $request)
     {
+        // Only a tenant buys from the shop. The route only needs a login, and an owner or caretaker carries
+        // the same owner link a tenant does, so either could place an order nobody can see or receive
+        // (the order pages are tenant-only, and a refund would go to their phone).
+        if ((int) auth()->user()->role !== USER_ROLE_TENANT) {
+            return response()->json(['success' => false, 'error' => __('Only tenants can buy from the shop.')], 403);
+        }
+
         // One order, one seller: the buyer's own landlord. The shop page only ever shows that shop, but the
         // product ids are posted by the browser: a cart naming another owner's products (or two shops) used
         // to be accepted, and the whole order was then credited to the FIRST product's owner.

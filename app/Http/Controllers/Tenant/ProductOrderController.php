@@ -100,11 +100,12 @@ class ProductOrderController extends Controller
 
         // Notify owner that tenant has cancelled
         $emailData = (object) [
-            'subject' => __('Order #') . $order->order_id . __(' has been cancelled by the tenant'),
-            'title'   => __('Order Cancellation'),
+            'subject' => __('Order #:id has been cancelled by the tenant', ['id' => $order->order_id]),
+            'title'   => __('Order cancelled'),
+            // The refund is our team's to send; the owner may agree to it, nothing more is needed from them.
             'message' => $order->payment_status === PRODUCT_ORDER_STATUS_REFUND_PENDING
-                ? __('Order #') . $order->order_id . __(' was cancelled after payment. A refund is pending your action.')
-                : __('Order #') . $order->order_id . __(' has been cancelled by the tenant.'),
+                ? __('Order #:id was cancelled after payment. The buyer\'s refund is with our team; you can agree to it on your Product Orders page.', ['id' => $order->order_id])
+                : __('Order #:id has been cancelled by the tenant.', ['id' => $order->order_id]),
         ];
         // Notify the owner (resolve owner user from order items)
         $ownerId = $order->orderItems->first()?->product?->owner_user_id;
@@ -112,7 +113,7 @@ class ProductOrderController extends Controller
             $ownerUser = \App\Models\Owner::find($ownerId)?->user;
             if ($ownerUser) {
                 $notificationData = (object) [
-                    'title' => __('Order Cancelled by Tenant'),
+                    'title' => __('Order cancelled by tenant'),
                     'body'  => $emailData->message,
                     'url'   => route('owner.order.index'),
                 ];
@@ -128,7 +129,7 @@ class ProductOrderController extends Controller
                 'success' => true,
                 'refund_pending' => $order->payment_status === PRODUCT_ORDER_STATUS_REFUND_PENDING,
                 'message' => $order->payment_status === PRODUCT_ORDER_STATUS_REFUND_PENDING
-                    ? __('Order cancelled. A refund request has been sent to the owner.')
+                    ? __('Order cancelled. Your refund is queued: our team will send it to your M-Pesa.')
                     : __('Order cancelled successfully.'),
             ]);
         }
@@ -152,7 +153,7 @@ class ProductOrderController extends Controller
         $refundable = (int) $order->payment_status === ORDER_PAYMENT_STATUS_PAID
             && ! $confirmed
             && (int) $order->order_status !== ORDER_STATUS_CANCELLED
-            && ! in_array($order->refund_status, [REFUND_STATUS_REQUESTED, REFUND_STATUS_PROCESSING, REFUND_STATUS_REFUNDED], true)
+            && ! $order->refundInPlay()
             && (! $completed || $order->withinReturnWindow());
 
         if (! $refundable) {
@@ -200,9 +201,9 @@ class ProductOrderController extends Controller
     {
         $order = ProductOrder::where('user_id', auth()->id())->with('orderItems.product')->findOrFail($id);
 
-        $confirmable = (int) $order->fulfilment_status >= FULFILMENT_DELIVERED
-            && $order->settlement_status === SETTLEMENT_STATUS_HELD
-            && ! in_array($order->refund_status, [REFUND_STATUS_REQUESTED, REFUND_STATUS_PROCESSING, REFUND_STATUS_REFUNDED], true);
+        // A refund that failed is an approved one awaiting the admin's retry: confirming then would pay the
+        // seller and the retry would claw it back (it used to be allowed, and the button showed).
+        $confirmable = $order->canBuyerConfirm(); // the same rule shows the button
 
         if (! $confirmable) {
             $message = __('This order can\'t be confirmed right now.');
@@ -211,23 +212,25 @@ class ProductOrderController extends Controller
                 : redirect()->back()->with('error', $message);
         }
 
-        app(\App\Services\CommissionService::class)->releaseSettlement($order);
-
-        // Tell the OWNER their payment was released (overrideUserId).
-        SendOrderStatusNotificationJob::dispatch(
-            $order,
-            (object) [
-                'subject' => __('Payment released for order #:id', ['id' => $order->order_id]),
-                'title'   => __('Payment released'),
-                'message' => __('The buyer confirmed receipt of order #:id, so its payment has been released to your wallet.', ['id' => $order->order_id]),
-            ],
-            (object) [
-                'title' => __('Payment released'),
-                'body'  => __('Order #:id — the buyer confirmed receipt; payment released to your wallet.', ['id' => $order->order_id]),
-                'url'   => route('owner.order.index'),
-            ],
-            $this->ownerUserId($order),
-        );
+        // Only the tap that actually released the money tells the owner: a double tap (or two devices)
+        // used to send "payment released" once per tap. Every tap still gets the thank-you.
+        $released = app(\App\Services\CommissionService::class)->releaseSettlement($order);
+        if ($released) {
+            SendOrderStatusNotificationJob::dispatch(
+                $order,
+                (object) [
+                    'subject' => __('Payment released for order #:id', ['id' => $order->order_id]),
+                    'title'   => __('Payment released'),
+                    'message' => __('The buyer confirmed receipt of order #:id, so its payment has been released to your wallet.', ['id' => $order->order_id]),
+                ],
+                (object) [
+                    'title' => __('Payment released'),
+                    'body'  => __('Order #:id — the buyer confirmed receipt; payment released to your wallet.', ['id' => $order->order_id]),
+                    'url'   => route('owner.order.index'),
+                ],
+                $this->ownerUserId($order),
+            );
+        }
 
         $message = __('Thank you for confirming receipt.');
         return $request->wantsJson()
