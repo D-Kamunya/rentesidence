@@ -224,10 +224,20 @@ class RentBundleTest extends RentPaymentTestCase
         $this->assertSame(PaymentBundle::STATUS_CANCELLED, (int) $bundle->fresh()->status);
         $this->assertSame(ORDER_PAYMENT_STATUS_CANCELLED, (int) Order::where('bundle_id', $bundle->id)->value('payment_status'));
         $this->assertSame(INVOICE_STATUS_PENDING, $this->invoiceStatus($oct));
-        // …and a "paid" callback arriving after that is ignored.
+        // …and a "paid" callback arriving after that pays nothing automatically (the months may have been paid
+        // another way since), but the money is NOT dropped silently: the bundle goes to review with its receipt
+        // and a critical alert asks for a refund (ledger 2026-12-26).
+        \Illuminate\Support\Facades\Log::spy();
         $this->bundleCallback($bundle, 0, 9000);
         $this->assertSame(INVOICE_STATUS_PENDING, $this->invoiceStatus($oct));
         $this->assertSame(0, $this->walletCredits());
+        $this->assertSame([PaymentBundle::STATUS_REVIEW, 'BND123XYZ', 9000.0], [(int) $bundle->fresh()->status, $bundle->fresh()->mpesa_transaction_code, (float) $bundle->fresh()->paid_amount]);
+        \Illuminate\Support\Facades\Log::shouldHaveReceived('critical')->withArgs(fn ($title) => str_contains($title, 'after the bundle was closed'))->once();
+
+        // A repeat of that callback raises nothing new and changes nothing.
+        $this->bundleCallback($bundle, 0, 9000);
+        \Illuminate\Support\Facades\Log::shouldHaveReceived('critical')->withArgs(fn ($title) => str_contains($title, 'after the bundle was closed'))->once();
+        $this->assertSame(PaymentBundle::STATUS_REVIEW, (int) $bundle->fresh()->status);
     }
 
     public function test_a_forged_bundle_callback_is_refused(): void
