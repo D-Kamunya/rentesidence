@@ -39,6 +39,16 @@ class PaymentController extends Controller
             ->where('tenant_id', auth()->user()->tenant->id)
             ->findOrFail($request->invoice_id);
 
+        // Already paid (a pay page left open while cash was recorded): never start a second payment.
+        // The pay link and the one-PIN bundle refuse paid invoices the same way.
+        if ((int) $invoice->status === INVOICE_STATUS_PAID) {
+            $msg = __('This invoice is already paid.');
+
+            return ($request->expectsJson() || $request->ajax())
+                ? response()->json(['success' => false, 'error' => $msg])
+                : redirect()->back()->with('error', $msg);
+        }
+
         // Nothing to pay: an invoice totalling zero or less is a credit. Refuse before any STK push.
         if ((float) $invoice->amount <= 0) {
             $msg = __('There is nothing to pay on this invoice.');

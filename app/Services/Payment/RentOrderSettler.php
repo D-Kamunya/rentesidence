@@ -30,8 +30,24 @@ class RentOrderSettler
     public function settle(Order $order, ?string $paymentId = null, ?string $mpesaReceipt = null): bool
     {
         $invoice = null;
+        $surplus = false;
 
-        $claimed = DB::transaction(function () use ($order, $paymentId, $mpesaReceipt, &$invoice) {
+        $claimed = DB::transaction(function () use ($order, $paymentId, $mpesaReceipt, &$invoice, &$surplus) {
+            // Lock the invoice first: a hand-recorded payment (InvoicePaymentGuard) locks the same row,
+            // so it and this confirmation can never both win.
+            $locked = Invoice::whereKey($order->invoice_id)->lockForUpdate()->first();
+
+            // Paid some other way meanwhile: never settle the same invoice twice (as the one-PIN bundle
+            // does). The money is received but not applied: the order closes with its receipt for the
+            // record, nobody is credited, and someone is told to refund it.
+            if ($locked && (int) $locked->status === INVOICE_STATUS_PAID && (int) $locked->order_id !== (int) $order->id) {
+                $closed = array_filter(['payment_status' => ORDER_PAYMENT_STATUS_CANCELLED, 'payment_id' => $paymentId,
+                    'mpesa_transaction_code' => $mpesaReceipt, 'updated_at' => now()], fn ($v) => $v !== null);
+                $surplus = Order::where('id', $order->id)->where('payment_status', ORDER_PAYMENT_STATUS_PENDING)->update($closed) === 1;
+
+                return false;
+            }
+
             $changes = [
                 'payment_status' => ORDER_PAYMENT_STATUS_PAID,
                 'transaction_id' => str_replace('-', '', uuid_create()),
@@ -64,6 +80,9 @@ class RentOrderSettler
         });
 
         $order->refresh();
+        if ($surplus) {
+            $this->receivedNotApplied($order);
+        }
         if (! $claimed) {
             return false;
         }
@@ -159,6 +178,49 @@ class RentOrderSettler
             );
         } catch (\Throwable $e) {
             Log::error('Centresidence rent settlement failed', ['order_id' => $order->id, 'error' => $e->getMessage()]);
+        }
+    }
+
+    /**
+     * A payment that landed on an invoice already paid another way. Platform money: the admin refunds
+     * it or issues a credit note. Money in the owner's own till: the owner holds it, so they are told
+     * to refund the tenant too. Never throws.
+     */
+    private function receivedNotApplied(Order $order): void
+    {
+        try {
+            $platform = $order->isPlatformRoutedRent();
+            $invoice  = Invoice::withTrashed()->find($order->invoice_id);
+            $amount   = number_format((float) $order->transaction_amount, 2);
+            $code     = $order->mpesa_transaction_code ?: ($order->payment_id ?: '?');
+
+            app(\App\Services\SystemIncidentService::class)->report(
+                \App\Models\SystemIncident::TYPE_CALLBACK_EXCEPTION,
+                \App\Models\SystemIncident::SEVERITY_CRITICAL,
+                'Rent payment received for an invoice already paid',
+                'Order #' . $order->id . ' (code ' . $code . ', KES ' . $amount . ') paid invoice #' . $order->invoice_id
+                    . ', which was already paid another way. ' . ($platform
+                        ? 'The money is in the platform account and was not applied: refund the tenant or issue a credit note.'
+                        : 'The money went to the owner\'s own till and was not applied; the owner has been asked to refund the tenant.'),
+                ['order_id' => $order->id, 'invoice_id' => $order->invoice_id, 'platform' => $platform],
+                \App\Models\SystemIncident::TYPE_CALLBACK_EXCEPTION . ':rent-surplus:' . $order->id
+            );
+
+            if (! $platform && $invoice) {
+                // The bell hides a null sender (inner join): an admin is the system sender.
+                $systemSender = \App\Models\User::where('role', USER_ROLE_ADMIN)->min('id');
+                addNotification(
+                    __('Rent paid twice'),
+                    __('Invoice :inv was already paid, and the tenant has also paid KES :amt to your till (code :code). Please refund the tenant.',
+                        ['inv' => $invoice->invoice_no, 'amt' => $amount, 'code' => $code]),
+                    route('owner.invoice.index'),
+                    null,
+                    (int) $invoice->owner_user_id,
+                    $systemSender ? (int) $systemSender : null
+                );
+            }
+        } catch (\Throwable $e) {
+            Log::critical('Rent payment on an already-paid invoice could not be reported', ['order_id' => $order->id, 'error' => $e->getMessage()]);
         }
     }
 
