@@ -155,6 +155,67 @@ class TenantMaintainerAccessTest extends TestCase
         $this->assertSame((string) MAINTENANCE_REQUEST_STATUS_COMPLETE, DB::table('maintenance_requests')->where('id', 1)->value('status'));
     }
 
+    /**
+     * Tickets are the TENANT's own, not the unit's (user decision 2026-12-27). Pam (user 33) rented
+     * unit 1 before Tia and left ticket 3 there. Tia must not see, search, open, reply to, re-status or
+     * delete it; the landlord and the caretaker still reach it. Maintenance requests stay unit history.
+     */
+    private function previousTenantLeftATicket(): void
+    {
+        Schema::create('ticket_topics', function ($t) { $t->id(); $t->string('name')->nullable(); $t->softDeletes(); $t->timestamps(); });
+        Schema::create('ticket_replies', function ($t) { $t->id(); $t->string('ticket_id')->nullable(); $t->string('user_id')->nullable(); $t->text('reply')->nullable(); $t->softDeletes(); $t->timestamps(); });
+        Schema::create('file_managers', function ($t) { $t->id(); $t->string('origin_id')->nullable(); $t->string('origin_type')->nullable(); $t->string('folder_name')->nullable(); $t->string('file_name')->nullable(); $t->softDeletes(); $t->timestamps(); });
+        DB::table('ticket_topics')->insert(['id' => 1, 'name' => 'Plumbing']);
+        DB::table('tickets')->update(['topic_id' => 1]);
+        DB::table('users')->insert(['id' => 33, 'first_name' => 'Pam', 'role' => USER_ROLE_TENANT, 'owner_user_id' => 10]);
+        DB::table('tenants')->insert(['id' => 3, 'user_id' => 33, 'owner_user_id' => 10, 'property_id' => 1, 'unit_id' => 1, 'status' => TENANT_STATUS_CLOSE]);
+        DB::table('tickets')->insert(['id' => 3, 'owner_user_id' => 10, 'user_id' => 33, 'property_id' => 1, 'unit_id' => 1, 'topic_id' => 1, 'title' => 'Pam private', 'status' => 1]);
+        // A maintenance request from Pam's time — unit history, stays visible to whoever lives there now.
+        DB::table('maintenance_requests')->insert(['id' => 3, 'owner_user_id' => 10, 'property_id' => 1, 'unit_id' => 1, 'status' => MAINTENANCE_REQUEST_STATUS_COMPLETE]);
+    }
+
+    public function test_a_new_tenant_does_not_get_the_previous_tenants_tickets_on_the_same_unit(): void
+    {
+        $this->previousTenantLeftATicket();
+        $this->as(31);
+        $svc = app(TicketService::class);
+
+        $this->assertSame([1], $svc->getAllByUnitId(1)->pluck('id')->map(fn ($i) => (int) $i)->all(), 'list');
+        $this->assertSame([1], $svc->searchByUnitId(new Request(['search' => '']), 1)->pluck('id')->map(fn ($i) => (int) $i)->all(), 'search');
+
+        try {
+            $svc->getById(3);
+            $this->fail("Pam's ticket opened for Tia");
+        } catch (ModelNotFoundException) {
+            $this->addToAssertionCount(1);
+        }
+        $this->assertSame(1, (int) $svc->getById(1)->id); // positive control: her own opens
+
+        $this->assertTrue($this->failed($svc->reply(new Request(['ticket_id' => 3, 'reply' => 'hi']))), 'reply');
+        $this->assertSame(0, DB::table('ticket_replies')->count());
+        $this->assertTrue($this->failed($svc->statusChange(new Request(['id' => 3, 'status' => 2]))), 'status');
+        $svc->delete(3);
+        $this->assertSame('1', DB::table('tickets')->where('id', 3)->value('status'));
+        $this->assertNull(DB::table('tickets')->where('id', 3)->value('deleted_at'));
+        $this->assertFalse($this->failed($svc->statusChange(new Request(['id' => 1, 'status' => 2])))); // own: still works
+
+        // Maintenance requests stay unit history — Pam's old request still opens for Tia.
+        $this->assertSame(3, (int) app(MaintenanceRequestService::class)->getById(3)->id);
+    }
+
+    public function test_the_landlord_and_caretaker_still_reach_a_previous_tenants_ticket(): void
+    {
+        $this->previousTenantLeftATicket();
+        $svc = app(TicketService::class);
+
+        $this->as(10);
+        $this->assertSame(3, (int) $svc->getById(3)->id);
+        $this->as(41);
+        $this->assertSame(3, (int) $svc->getById(3)->id);
+        $this->assertFalse($this->failed($svc->statusChange(new Request(['id' => 3, 'status' => 2]))));
+        $this->assertSame('2', DB::table('tickets')->where('id', 3)->value('status'));
+    }
+
     public function test_the_landlord_still_reaches_every_ticket_and_request(): void
     {
         $this->as(10);
