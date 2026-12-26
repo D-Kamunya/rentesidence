@@ -65,12 +65,14 @@ class ProductController extends Controller
         // receive the queue — gate the toggle on it (an empty "caretaker handles dispatch" state
         // otherwise claims a dispatch actor that doesn't exist).
         $hasMaintainer = \App\Models\Maintainer::where('owner_user_id', Auth::id())->exists();
+        // The Dispatch queue shows a caretaker only the orders from properties they're assigned to.
+        $caretakerOnProperty = $hasMaintainer && \App\Models\Property::where('owner_user_id', Auth::id())->whereNotNull('maintainer_id')->exists();
 
         // Closed marketplace: why, so the owner isn't left guessing (admin suspension shows its reason).
         $marketplaceBlock = app(\App\Services\OwnerStandingService::class)->marketplaceBlock((int) Auth::id());
 
         // Pass the products and filter values to the view
-        return view('owner.products.index', compact('products', 'type', 'category', 'packageMarkup', 'packageDiscount', 'owner', 'hasMaintainer', 'marketplaceBlock'));
+        return view('owner.products.index', compact('products', 'type', 'category', 'packageMarkup', 'packageDiscount', 'owner', 'hasMaintainer', 'caretakerOnProperty', 'marketplaceBlock'));
     }
 
     // For owners to create a new product/service
