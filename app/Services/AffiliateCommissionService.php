@@ -160,13 +160,17 @@ class AffiliateCommissionService
 
         if ($monthsElapsed >= $months) return;
 
-        // Rate math lives in the product's strategy (rent = 15% of our 1%).
+        // Rate math lives in the product's strategy (rent = 15% of our 1%). The base is the RENT part of
+        // the payment, the same min() our own 1% uses (CommissionService::processRentCommission): on a
+        // deposit or late fee the platform earns nothing, so the affiliate must not either.
+        $rentBase = min((float) $invoice->rentPortion(), (float) $order->transaction_amount);
+
         $product  = ProductRegistry::default();
         $strategy = ProductRegistry::commissionStrategy($product);
         $computed = $strategy->compute(new CommissionEventData(
             product:     $product,
             source:      AFFILIATE_COMMISSION_SOURCE_RENT,
-            grossAmount: (float) $order->transaction_amount,
+            grossAmount: $rentBase,
         ));
 
         if ($computed['commission_amount'] <= 0) return;

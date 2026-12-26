@@ -103,6 +103,8 @@ class Kernel extends ConsoleKernel
         // Invite-a-landlord: confirm rewards for referred owners who crossed the revenue
         // threshold without buying a subscription (the paid-subscription case is instant).
         $schedule->command('referrals:evaluate-revenue')->dailyAt('04:00')->withoutOverlapping();
+        // Nightly books check (money sweep round 4): stored money figures vs their records → System Health.
+        $schedule->command('books:check')->dailyAt('04:30')->withoutOverlapping();
 
         // Rental income tax (Kenya MRI): on the 1st prepare + send last month's report to owners with
         // residential units (auto on); a daily pass reminds owners shortly before the due date.

@@ -1074,12 +1074,30 @@ class InvoiceService
 
     public function paymentStatusChange($request)
     {
+        if (! in_array((string) $request->status, [(string) INVOICE_STATUS_PENDING, (string) INVOICE_STATUS_PAID], true)) {
+            return $this->error([], __('Choose Pending or Paid.'));
+        }
+
         DB::beginTransaction();
         try {
             $invoice        = Invoice::where('owner_user_id', auth()->id())->findOrFail($request->id);
             $order          = Order::find($invoice->order_id);
             $gateway        = Gateway::where(['owner_user_id' => auth()->id(), 'slug' => 'cash', 'status' => ACTIVE])->firstOrFail();
             $gatewayCurrency = GatewayCurrency::where(['owner_user_id' => auth()->id(), 'gateway_id' => $gateway->id, 'currency' => 'KES'])->firstOrFail();
+
+            // A payment to the PLATFORM's account is settled only by its provider's confirmation, which
+            // credits the owner's wallet exactly once. By hand the owner records only money they handled:
+            //  • paid → leave the tenant's waiting attempt alone and record the cash on its own order
+            //    (taking it over made the confirmation find it "already paid": the owner was never credited);
+            //  • back to pending → refused (the reconcile job would then settle it and credit it again).
+            if ($order && $order->isPlatformRoutedRent()) {
+                if ((int) $order->payment_status === ORDER_PAYMENT_STATUS_PAID) {
+                    DB::rollBack();
+
+                    return $this->error([], __('This invoice was paid online to your wallet, so its status cannot be changed by hand.'));
+                }
+                $order = null;
+            }
 
             if (is_null($order)) {
                 $order = Order::create([
