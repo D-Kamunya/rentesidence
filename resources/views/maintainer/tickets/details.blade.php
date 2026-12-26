@@ -7,7 +7,7 @@
         : ($st === TICKET_STATUS_INPROGRESS ? ['prog', __('In progress')]
         : ($st === TICKET_STATUS_RESOLVED ? ['ok', __('Resolved')]
         : ($st === TICKET_STATUS_REOPEN ? ['due', __('Reopened')] : ['muted', __('Closed')])));
-    $roleLabel = fn ($role) => $role == USER_ROLE_OWNER ? __('Owner') : ($role == USER_ROLE_TENANT ? __('Tenant') : ($role == USER_ROLE_MAINTAINER ? __('Maintainer') : ''));
+    $roleLabel = fn ($role) => $role == USER_ROLE_OWNER ? __('Owner') : ($role == USER_ROLE_TENANT ? __('Tenant') : ($role == USER_ROLE_MAINTAINER ? __('Caretaker') : ''));
 @endphp
 
 <div class="main-content">

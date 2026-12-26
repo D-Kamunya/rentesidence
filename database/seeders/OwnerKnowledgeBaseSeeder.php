@@ -417,7 +417,7 @@ class OwnerKnowledgeBaseSeeder extends Seeder
             $this->a('ow-shop', 'ow-dispatch',
                 'Dispatch & deliver an order',
                 'Move a paid order from dispatched to delivered — yourself or via a caretaker.',
-                '<h3>Fulfilment steps</h3><p>A paid order moves <strong>awaiting dispatch → dispatched → delivered</strong>. Delivery completes the order. Your on-site <strong>caretaker (maintainer)</strong> can handle these steps, or you can. Each step notifies the tenant automatically.</p><h3>Who dispatches</h3><p>Use <strong>Product Orders → dispatch settings</strong> to control how dispatch is handled for your shop. Fulfilment never changes the payment status, so money and delivery stay independent.</p>'),
+                '<h3>Fulfilment steps</h3><p>A paid order moves <strong>awaiting dispatch → dispatched → delivered</strong>. Delivery completes the order. Your on-site <strong>caretaker</strong> can handle these steps, or you can. Each step notifies the tenant automatically.</p><h3>Who dispatches</h3><p>Use <strong>Product Orders → dispatch settings</strong> to control how dispatch is handled for your shop. Fulfilment never changes the payment status, so money and delivery stay independent.</p>'),
             $this->a('ow-shop', 'ow-refunds',
                 'Cancellations & refunds',
                 'Cancel an order and confirm a refund when needed.',
@@ -535,9 +535,9 @@ class OwnerKnowledgeBaseSeeder extends Seeder
     {
         return [
             $this->a('ow-maintenance', 'ow-add-maintainer',
-                'Add a caretaker (maintainer)',
+                'Add a caretaker',
                 'Give an on-site person their own login to help run a property.',
-                '<h3>Add a caretaker</h3><ol><li>Go to <strong>Maintenance → Maintainers</strong> and add one.</li><li>Enter their name and contact details and save.</li></ol><p>They get their own login to handle maintenance requests and, if you use the shop, to dispatch and deliver orders on your behalf — without needing your full owner access.</p>'),
+                '<h3>Add a caretaker</h3><ol><li>Go to <strong>Maintenance → Caretakers</strong> and add one.</li><li>Enter their name and contact details and save.</li></ol><p>They get their own login to handle maintenance requests and, if you use the shop, to dispatch and deliver orders on your behalf — without needing your full owner access.</p>'),
             $this->a('ow-maintenance', 'ow-maintenance-requests',
                 'Handle maintenance requests',
                 'Track repairs from reported to resolved.',

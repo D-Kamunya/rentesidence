@@ -205,7 +205,7 @@
                                                                         {{ __('Inactive') }}</option>
                                                                 </select>
                                                                 <small
-                                                                    class="small">{{ __('Sent mail to Owner sign Up, New invoice generate, Subscription payment success, New tenant add, New maintainer add, New contact message etc.') }}</small>
+                                                                    class="small">{{ __('Sent mail to Owner sign Up, New invoice generate, Subscription payment success, New tenant add, New caretaker add, New contact message etc.') }}</small>
                                                             </div>
                                                             <div class="col-md-6 mb-25">
                                                                 <label

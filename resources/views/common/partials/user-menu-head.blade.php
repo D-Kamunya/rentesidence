@@ -6,7 +6,7 @@
     $menuRole = match ((int) ($menuUser->role ?? 0)) {
         USER_ROLE_OWNER       => __('Property owner'),
         USER_ROLE_TENANT      => __('Tenant'),
-        USER_ROLE_MAINTAINER  => __('Maintainer'),
+        USER_ROLE_MAINTAINER  => __('Caretaker'),
         USER_ROLE_ADMIN       => __('Administrator'),
         USER_ROLE_AFFILIATE   => __('Affiliate partner'),
         default               => null,

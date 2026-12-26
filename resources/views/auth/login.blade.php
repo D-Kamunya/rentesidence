@@ -75,7 +75,7 @@
                             <button type="button" id="adminCredentialShow" class="cs-auth__demobtn">Admin</button>
                             <button type="button" id="ownerCredentialShow" class="cs-auth__demobtn">Owner</button>
                             <button type="button" id="tenantCredentialShow" class="cs-auth__demobtn">Tenant</button>
-                            <button type="button" id="maintainerCredentialShow" class="cs-auth__demobtn">Maintainer</button>
+                            <button type="button" id="maintainerCredentialShow" class="cs-auth__demobtn">Caretaker</button>
                         </div>
                     </div>
                 @endif

@@ -797,7 +797,7 @@
                     @endif
                     <li>
                         <svg class="cpm-feat-icon" width="11" height="11" viewBox="0 0 11 11" fill="none"><path d="M2 5.5L4.5 8L9 3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                        {{ $plan->max_maintainer == -1 ? 'Unlimited maintainers' : $plan->max_maintainer . ' maintainers' }}
+                        {{ $plan->max_maintainer == -1 ? 'Unlimited caretakers' : $plan->max_maintainer . ' ' . ($plan->max_maintainer == 1 ? 'caretaker' : 'caretakers') }}
                     </li>
                     <li>
                         <svg class="cpm-feat-icon" width="11" height="11" viewBox="0 0 11 11" fill="none"><path d="M2 5.5L4.5 8L9 3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>

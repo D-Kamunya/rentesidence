@@ -105,7 +105,7 @@ class DashboardController extends Controller
             USER_ROLE_OWNER          => __('Owners'),
             USER_ROLE_TENANT         => __('Tenants'),
             USER_ROLE_AFFILIATE      => __('Affiliates'),
-            USER_ROLE_MAINTAINER     => __('Maintainers'),
+            USER_ROLE_MAINTAINER     => __('Caretakers'),
             USER_ROLE_FINANCE_PARTNER => __('Finance partners'),
         ];
         $monthStart     = now()->startOfMonth();

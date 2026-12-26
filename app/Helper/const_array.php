@@ -813,7 +813,7 @@ function getRoleName($input = null)
         USER_ROLE_ADMIN => 'Admin',
         USER_ROLE_OWNER => 'Owner',
         USER_ROLE_TENANT => 'Tenant',
-        USER_ROLE_MAINTAINER => 'Maintainer',
+        USER_ROLE_MAINTAINER => 'Caretaker',
     ];
 
 

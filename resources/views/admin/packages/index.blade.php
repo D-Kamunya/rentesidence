@@ -132,7 +132,7 @@
                             <div class="row">
                                 <div class="col-md-6 mb-25">
                                     <label
-                                        class="label-text-title color-heading font-medium mb-2">{{ __('Max Maintainer') }}</label>
+                                        class="label-text-title color-heading font-medium mb-2">{{ __('Max Caretakers') }}</label>
                                     <div class="input-group">
                                         <input type="number" min="0" step="any" name="max_maintainer"
                                             class="form-control" placeholder="Unlimited" disabled>
@@ -372,7 +372,7 @@
                             <div class="row">
                                 <div class="col-md-6 mb-25">
                                     <label
-                                        class="label-text-title color-heading font-medium mb-2">{{ __('Max Maintainer') }}</label>
+                                        class="label-text-title color-heading font-medium mb-2">{{ __('Max Caretakers') }}</label>
                                     <div class="input-group">
                                         <input type="number" min="0" step="any" name="max_maintainer"
                                             class="form-control" placeholder="Unlimited" disabled>

@@ -3,7 +3,7 @@ $(document).on('click', '.add', function () {
     selector.find('.is-invalid').removeClass('is-invalid');
     selector.find('.error-message').remove();
     selector.modal('show');
-    selector.find('#addMaintainerModalLabel').html('Add Maintainer');
+    selector.find('#addMaintainerModalLabel').html('Add Caretaker');
     selector.find('form').trigger("reset");
     selector.find('#id').val('');
 });
@@ -17,7 +17,7 @@ function getDataEditRes(response) {
     selector.find('.is-invalid').removeClass('is-invalid');
     selector.find('.error-message').remove();
     selector.modal('show');
-    selector.find('#addMaintainerModalLabel').html('Edit Maintainer')
+    selector.find('#addMaintainerModalLabel').html('Edit Caretaker')
     selector.find('#id').val(response.data.id)
     selector.find('#user_id').val(response.data.user_id)
     selector.find('.image').attr('src', response.data.image)
