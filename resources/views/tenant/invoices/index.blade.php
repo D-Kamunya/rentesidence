@@ -217,6 +217,9 @@
                         $pendingCount = $invoices->where('status', INVOICE_STATUS_PENDING)->count();
                         $overdueCount = $invoices->filter(fn($i) => $i->status != INVOICE_STATUS_PAID && $i->due_date < date('Y-m-d'))->count();
                         $totalOwed    = $invoices->where('status', INVOICE_STATUS_PENDING)->sum('amount');
+                        // M-Pesa charges each invoice in whole shillings (cents rounded up), so paying them by
+                        // M-Pesa can come to a little more than the exact amount owed; say so beside it.
+                        $totalOwedMpesa = $invoices->where('status', INVOICE_STATUS_PENDING)->sum(fn ($i) => mpesaWholeShillings($i->amount));
                     @endphp
 
                     <div class="inv-strip mb-4">
@@ -256,6 +259,9 @@
                                 <div>
                                     <p class="inv-strip__label">Outstanding</p>
                                     <p class="inv-strip__val inv-strip__val--coral">{{ currencyPrice($totalOwed) }}</p>
+                                    @if (round($totalOwedMpesa, 2) != round((float) $totalOwed, 2))
+                                        <p class="inv-strip__sub">{{ __('By M-Pesa: KES :amount', ['amount' => number_format($totalOwedMpesa)]) }}</p>
+                                    @endif
                                 </div>
                             </div>
                         @endif
@@ -482,10 +488,34 @@
                                data-url="{{ route('tenant.invoice.pay.bundle') }}" data-csrf="{{ csrf_token() }}"
                                data-phone="#bundle_mpesa_number" data-account="{{ $bundleAccounts->count() > 1 ? '#bundle_mpesa_account_id' : '' }}"
                                data-button="#portalBundleBtn">
+                            @php
+                                // The facts under the live total: what's unpaid altogether, how late, since when.
+                                $bundleOverdue = $bundleRows->filter(fn ($r) => $r->due_date && $r->due_date < date('Y-m-d'))->count();
+                                $bundleOldest  = $bundleRows->min('due_date');
+                            @endphp
                             <div class="inv-paypanel__head">
-                                <p class="inv-paypanel__eyebrow">{{ __('Pay selected invoices') }}</p>
-                                <p class="inv-paypanel__total" data-cs-bundle-total></p>
-                                <p class="inv-paypanel__count" data-cs-bundle-count></p>
+                                <div>
+                                    <p class="inv-paypanel__eyebrow">{{ __('Pay selected invoices') }}</p>
+                                    <p class="inv-paypanel__total" data-cs-bundle-total></p>
+                                    <p class="inv-paypanel__count" data-cs-bundle-count></p>
+                                </div>
+                                <dl class="inv-paypanel__facts">
+                                    <div>
+                                        <dt>{{ __('All unpaid') }}</dt>
+                                        <dd>KES {{ number_format(\App\Services\Payment\RentBundleService::charge($bundleRows)) }}</dd>
+                                        <dd class="inv-paypanel__factsub">{{ trans_choice(':count invoice|:count invoices', $bundleRows->count(), ['count' => $bundleRows->count()]) }}</dd>
+                                    </div>
+                                    <div>
+                                        <dt>{{ __('Overdue') }}</dt>
+                                        <dd class="{{ $bundleOverdue ? 'is-late' : '' }}">{{ $bundleOverdue ?: __('None') }}</dd>
+                                        <dd class="inv-paypanel__factsub">{{ $bundleOverdue ? trans_choice('invoice past due|invoices past due', $bundleOverdue) : __('all on time') }}</dd>
+                                    </div>
+                                    <div>
+                                        <dt>{{ __('Oldest due') }}</dt>
+                                        <dd>{{ $bundleOldest ? \Carbon\Carbon::parse($bundleOldest)->format('d M') : '-' }}</dd>
+                                        <dd class="inv-paypanel__factsub">{{ $bundleOldest ? \Carbon\Carbon::parse($bundleOldest)->format('Y') : '' }}</dd>
+                                    </div>
+                                </dl>
                             </div>
                             <div class="inv-paypanel__body">
                                 <label for="bundle_mpesa_number">{{ __('M-Pesa number') }}</label>
@@ -507,6 +537,9 @@
                                         data-unit-one="{{ __('1 invoice selected') }}" data-unit="{{ __(':count invoices selected') }}"></button>
                                 <button type="button" class="inv-paypanel__all" data-cs-bundle-select-all>{{ __('Select all unpaid (:amount)', ['amount' => 'KES ' . number_format(\App\Services\Payment\RentBundleService::charge($bundleRows))]) }}</button>
                                 <p class="inv-paypanel__hint">{{ __('One M-Pesa prompt goes to this phone. Enter your PIN once; each invoice gets its own receipt.') }}</p>
+                                @if ($bundleRows->contains(fn ($r) => mpesaWholeShillings($r->amount) != round((float) $r->amount, 2)))
+                                    <p class="inv-paypanel__hint">{{ __('M-Pesa charges whole shillings, so amounts with cents are rounded up to the next shilling.') }}</p>
+                                @endif
                             </div>
                         </aside>
                     @endif
@@ -541,6 +574,13 @@
     .inv-paypanel .inv-paypanel__eyebrow { font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: #BFD8F2; margin: 0 0 6px; }
     .inv-paypanel .inv-paypanel__total { font-size: 26px; font-weight: 800; margin: 0; line-height: 1.15; color: #fff; }
     .inv-paypanel .inv-paypanel__count { font-size: 13px; color: #D6E6F7; margin: 4px 0 0; }
+    .inv-paypanel__facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; margin: 16px 0 0; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.16); }
+    .inv-paypanel__facts > div { padding: 0 10px; border-left: 1px solid rgba(255,255,255,.12); min-width: 0; }
+    .inv-paypanel__facts > div:first-child { padding-left: 0; border-left: 0; }
+    .inv-paypanel__facts dt { font-size: 10.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #9FC2E6; margin: 0 0 4px; }
+    .inv-paypanel__facts dd { font-size: 15px; font-weight: 700; color: #fff; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .inv-paypanel__facts dd.is-late { color: #F6C77E; }
+    .inv-paypanel .inv-paypanel__factsub { font-size: 11.5px; font-weight: 500; color: #C9DCF0; margin-top: 2px; }
     .inv-paypanel__body { padding: 14px 18px 16px; }
     .inv-paypanel__body label { display: block; font-size: 12.5px; font-weight: 600; color: #374151; margin: 0 0 4px; }
     .inv-paypanel__body input, .inv-paypanel__body select { width: 100%; border: 1px solid #D1D5DB; border-radius: 10px; padding: 9px 12px; font-size: 15px; margin-bottom: 10px; }
@@ -557,7 +597,7 @@
     @media (min-width: 768px) and (max-width: 1699.98px) {
         /* Tablet / small laptop: the panel is a compact strip above the table. */
         .inv-paypanel { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); }
-        .inv-paypanel__head { display: flex; flex-direction: column; justify-content: center; }
+        .inv-paypanel__head { display: flex; flex-direction: column; justify-content: space-between; padding: 22px 22px 20px; }
     }
     @media (min-width: 1700px) {
         /* Wide screens: the panel sits beside the table (the sidebar takes ~240px, so not before this). */
@@ -702,6 +742,7 @@
     .inv-strip__val--green { color: #0F6E56; }
     .inv-strip__val--amber { color: #854F0B; }
     .inv-strip__val--coral { color: #993C1D; }
+    .inv-strip__sub { font-size: 12px; color: #6b7280; margin: 4px 0 0; }
 
     /* ── Shared dash card ────────────────────────────────────── */
     .dash-card {

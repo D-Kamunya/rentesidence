@@ -362,6 +362,42 @@ class MarketplaceRecheckPass2Test extends TestCase
         $this->assertSame([$waiting->id], $offered);
     }
 
+    public function test_confirming_an_order_already_confirmed_says_so_and_moves_nothing(): void
+    {
+        // Confirmed in another tab (or released after the return window), then tapped again from a page
+        // still showing the button: the buyer used to read "can't be confirmed right now".
+        $order = $this->order($this->states()['released']);
+        $this->as(20);
+
+        $res = (new TenantOrders)->confirmReceipt(Request::create('/', 'POST', [], [], [], ['HTTP_ACCEPT' => 'application/json']), $order->id);
+
+        $this->assertSame(422, $res->getStatusCode(), 'nothing was done by this tap');
+        $this->assertTrue($res->getData(true)['already_confirmed']);
+        $this->assertStringContainsString('already confirmed', $res->getData(true)['message']);
+        \Illuminate\Support\Facades\Bus::assertNotDispatched(\App\Jobs\SendOrderStatusNotificationJob::class);
+        $this->assertSame(0, DB::table('wallet_transactions')->count());
+
+        // A refusal for another reason is not dressed up as "already confirmed".
+        $failed = $this->order($this->states()['refund_failed']);
+        $res = (new TenantOrders)->confirmReceipt(Request::create('/', 'POST', [], [], [], ['HTTP_ACCEPT' => 'application/json']), $failed->id);
+        $this->assertFalse($res->getData(true)['already_confirmed']);
+    }
+
+    public function test_the_confirm_popup_refreshes_the_page_after_a_confirm_and_shows_a_refusal(): void
+    {
+        // The popup confirmed in the background and left the page under it stale: the order still showed
+        // its Confirm receipt button (user 2026-12-26). A refusal reset the button without a word.
+        $this->order($this->states()['delivered']);
+        $this->as(20);
+
+        $html = view('tenant.partials.confirm-receipt-modal')->render();
+
+        $this->assertStringContainsString('window.location.reload()', $html);
+        $this->assertStringContainsString('res.already_confirmed', $html);
+        $this->assertStringContainsString('showError(row, (res && res.message)', $html);
+        $this->assertStringNotContainsString('&#039;', $html, 'script strings are JSON, not HTML-escaped');
+    }
+
     public function test_only_a_tenant_can_check_out(): void
     {
         foreach ([10 => 'owner', 30 => 'caretaker'] as $userId => $who) {

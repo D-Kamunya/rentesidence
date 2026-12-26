@@ -206,9 +206,14 @@ class ProductOrderController extends Controller
         $confirmable = $order->canBuyerConfirm(); // the same rule shows the button
 
         if (! $confirmable) {
-            $message = __('This order can\'t be confirmed right now.');
+            // Already confirmed (another tab or device, or released after the return window): say so plainly,
+            // so the buyer isn't left thinking something is wrong. Nothing moves either way.
+            $already = $order->settlement_status === SETTLEMENT_STATUS_RELEASED;
+            $message = $already
+                ? __('This order is already confirmed and the seller has been paid.')
+                : __('This order can\'t be confirmed right now.');
             return $request->wantsJson()
-                ? response()->json(['success' => false, 'message' => $message], 422)
+                ? response()->json(['success' => false, 'already_confirmed' => $already, 'message' => $message], 422)
                 : redirect()->back()->with('error', $message);
         }
 
