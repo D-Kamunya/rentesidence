@@ -48,7 +48,7 @@
                                         @elseif($ticket->user->role == USER_ROLE_TENANT)
                                             {{ __('Tenant') }}
                                         @elseif($ticket->user->role == USER_ROLE_MAINTAINER)
-                                            {{ __('Maintainer') }}
+                                            {{ __('Caretaker') }}
                                         @endif
                                     </span>
                                 </div>
@@ -112,7 +112,7 @@
                                                 @elseif ($reply->role == USER_ROLE_TENANT)
                                                     {{ __('Tenant') }}
                                                 @elseif ($reply->role == USER_ROLE_MAINTAINER)
-                                                    {{ __('Maintainer') }}
+                                                    {{ __('Caretaker') }}
                                                 @endif
                                             </span>
                                         </div>

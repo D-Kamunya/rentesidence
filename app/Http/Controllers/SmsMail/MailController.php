@@ -121,7 +121,7 @@ class MailController extends Controller
                             ->pluck('users.email')
                             ->toArray();
                     } else {
-                        throw new Exception(__('Select Maintainer'));
+                        throw new Exception(__('Select Caretaker'));
                     }
                 }
             } elseif ($request->target_audience == TARGET_AUDIENCE_CUSTOM) {

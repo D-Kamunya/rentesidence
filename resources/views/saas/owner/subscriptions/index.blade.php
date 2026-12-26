@@ -689,7 +689,7 @@
                                     @if ($userPlan->max_maintainer == -1)
                                         <div class="sub-usage-row">
                                             <div class="sub-usage-row-head">
-                                                <span class="sub-usage-label">Maintainers</span>
+                                                <span class="sub-usage-label">{{ __('Caretakers') }}</span>
                                                 <span class="sub-usage-count">{{ getExistingMaintainers(auth()->id()) }} / ∞</span>
                                             </div>
                                             <div class="sub-progress"><div class="sub-progress-bar sub-progress-bar--unlim"></div></div>
@@ -698,7 +698,7 @@
                                         @php $usedM = getExistingMaintainers(auth()->id()); $maxM = $userPlan->max_maintainer; $pctM = $maxM > 0 ? min(100, round($usedM/$maxM*100)) : 0; @endphp
                                         <div class="sub-usage-row">
                                             <div class="sub-usage-row-head">
-                                                <span class="sub-usage-label">Maintainers</span>
+                                                <span class="sub-usage-label">{{ __('Caretakers') }}</span>
                                                 <span class="sub-usage-count">{{ $usedM }} / {{ $maxM }}</span>
                                             </div>
                                             <div class="sub-progress">

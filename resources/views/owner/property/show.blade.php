@@ -174,7 +174,7 @@
                             <span class="ps-detail-value">{{ currencyPrice($property->total_late_fee) }}</span>
                         </div>
                         <div class="ps-detail-row">
-                            <span class="ps-detail-label">{{ __('Maintainer Name') }}</span>
+                            <span class="ps-detail-label">{{ __('Caretaker Name') }}</span>
                             <span class="ps-detail-value">{{ $property->first_name }} {{ $property->last_name }}</span>
                         </div>
                     </div>
