@@ -50,6 +50,7 @@
     border:1px solid #E4E9F0; border-radius:12px; padding:12px 14px; }
   .cs-cr__ref { font-size:13.5px; font-weight:700; color:#1F2A37; }
   .cs-cr__items { font-size:12px; color:#8A97A8; margin-top:2px; }
+  .cs-cr__err { font-size:12px; color:#993C1D; margin-top:4px; }
   .cs-cr__confirm { background:#0F6E56; color:#fff; border:none; border-radius:10px; padding:10px 14px;
     font-size:13px; font-weight:700; cursor:pointer; white-space:nowrap; transition:.15s; }
   .cs-cr__confirm:hover { background:#0B5945; }
@@ -65,7 +66,23 @@
     if (!modal) return;
     var token = '{{ csrf_token() }}';
 
-    function closeModal() { modal.style.display = 'none'; }
+    // A confirm changes the page underneath (the order's buttons, the badge): once the popup closes
+    // after one, reload so nothing stale is left on screen (user 2026-12-26).
+    var confirmedAny = false;
+    function closeModal() {
+      modal.style.display = 'none';
+      if (confirmedAny) window.location.reload();
+    }
+    function showError(row, text) {
+      if (!row) return;
+      var note = row.querySelector('.cs-cr__err');
+      if (!note) {
+        note = document.createElement('div');
+        note.className = 'cs-cr__err';
+        row.querySelector('.cs-cr__info').appendChild(note);
+      }
+      note.textContent = text;
+    }
 
     modal.querySelectorAll('[data-cr-dismiss]').forEach(function (el) {
       el.addEventListener('click', closeModal);
@@ -84,17 +101,28 @@
           credentials: 'same-origin'
         }).then(function (r) { return r.json().catch(function () { return {}; }); })
           .then(function (res) {
-            if (res && res.success === false) {
-              btn.disabled = false;
-              btn.textContent = '{{ __('Confirm receipt') }}';
+            if (res && res.already_confirmed) {
+              // Confirmed elsewhere meanwhile: nothing left to do here, so treat it as done.
+              confirmedAny = true;
+              if (row) row.remove();
+              if (!modal.querySelector('[data-cr-row]')) closeModal();
               return;
             }
+            if (!res || res.success !== true) {
+              // Refused (the order changed meanwhile) or an unreadable answer: say so, don't go quiet.
+              btn.disabled = false;
+              btn.textContent = '{{ __('Confirm receipt') }}';
+              showError(row, (res && res.message) || @json(__("That didn't go through. Please try again.")));
+              return;
+            }
+            confirmedAny = true;
             if (row) row.remove();
             btn.textContent = '{{ __('Confirmed') }}';
             if (!modal.querySelector('[data-cr-row]')) closeModal();
           }).catch(function () {
             btn.disabled = false;
             btn.textContent = '{{ __('Confirm receipt') }}';
+            showError(row, @json(__("That didn't go through. Check your connection and try again.")));
           });
       });
     });
