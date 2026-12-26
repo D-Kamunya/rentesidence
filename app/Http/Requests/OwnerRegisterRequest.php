@@ -42,7 +42,7 @@ class OwnerRegisterRequest extends FormRequest
     public function messages()
     {
         return [
-            'g-recaptcha-response' => 'Please check'
+            'g-recaptcha-response.required' => ReCaptcha::missingMessage(),
         ];
     }
 

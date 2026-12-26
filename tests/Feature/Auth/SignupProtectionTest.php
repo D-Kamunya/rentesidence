@@ -174,6 +174,55 @@ class SignupProtectionTest extends TestCase
         $this->post(route('login'), ['email' => 'admin@site.test', 'password' => 'secret12'])->assertSessionDoesntHaveErrors('g-recaptcha-response');
     }
 
+    // ── reCAPTCHA wording: say what to do, and tell "not ticked" from "tick rejected" ──
+
+    private const TICK_IT = 'Please tick "I\'m not a robot".';
+    private const TICK_AGAIN = 'The "I\'m not a robot" check didn\'t go through. Please tick it again.';
+
+    public function test_sign_in_says_to_tick_the_box_when_it_was_left_empty(): void
+    {
+        $this->settings(['GOOGLE_RECAPTCHA_MAIL_STATUS' => 1]);
+        $this->waitingOwner(10, ['email' => 'ann@x.test']);
+
+        $this->post(route('login'), ['email' => 'ann@x.test', 'password' => 'secret12'])
+            ->assertSessionHasErrors(['g-recaptcha-response' => self::TICK_IT]);
+    }
+
+    public function test_sign_in_says_to_tick_again_when_google_rejects_the_tick(): void
+    {
+        $this->settings(['GOOGLE_RECAPTCHA_MAIL_STATUS' => 1]);
+        Http::fake(['www.google.com/*' => Http::response(['success' => false])]);
+        $this->waitingOwner(10, ['email' => 'ann@x.test']);
+
+        $this->post(route('login'), ['email' => 'ann@x.test', 'password' => 'secret12', 'g-recaptcha-response' => 'stale'])
+            ->assertSessionHasErrors(['g-recaptcha-response' => self::TICK_AGAIN]);
+        $this->assertGuest();
+    }
+
+    public function test_sign_up_says_to_tick_again_when_google_rejects_the_tick(): void
+    {
+        $this->settings(['GOOGLE_RECAPTCHA_MAIL_STATUS' => 1]);
+        Http::fake(['www.google.com/*' => Http::response(['success' => false])]);
+
+        $this->signUp()->assertSessionHasErrors(['g-recaptcha-response' => self::TICK_IT]);
+        $this->signUp(['g-recaptcha-response' => 'stale'])->assertSessionHasErrors(['g-recaptcha-response' => self::TICK_AGAIN]);
+    }
+
+    public function test_the_add_owner_form_says_to_tick_again_when_google_rejects_the_tick(): void
+    {
+        $this->settings(['GOOGLE_RECAPTCHA_MAIL_STATUS' => 1]);
+        Http::fake(['www.google.com/*' => Http::response(['success' => false])]);
+        $request = new \App\Http\Requests\OwnerRegisterRequest();
+
+        $v = \Illuminate\Support\Facades\Validator::make(
+            ['first_name' => 'A', 'last_name' => 'B', 'contact_number' => '0712000555', 'email' => 'new@x.test', 'g-recaptcha-response' => 'stale'],
+            $request->rules(),
+            $request->messages()
+        );
+
+        $this->assertSame(self::TICK_AGAIN, $v->errors()->first('g-recaptcha-response'));
+    }
+
     // ── Signing in with a phone number ──────────────────────────────────────────
 
     public function test_a_phone_number_signs_in_however_it_is_typed(): void
