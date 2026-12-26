@@ -177,6 +177,16 @@ class OwnerMarkPaidTest extends TestCase
         $this->assertSame(INVOICE_STATUS_PAID, (int) DB::table('invoices')->where('id', $invoiceId)->value('status'));
     }
 
+    public function test_a_month_paid_in_a_one_pin_bundle_cannot_be_set_back_to_unpaid(): void
+    {
+        $invoiceId = $this->invoice(INVOICE_STATUS_PAID, ['gateway_id' => self::OWN_MPESA_GATEWAY, 'payment_id' => 'ws_CO_BUNDLE', 'bundle_id' => 5,
+            'payment_status' => ORDER_PAYMENT_STATUS_PAID]);
+
+        $this->assertFalse($this->ok($this->setStatus($invoiceId, INVOICE_STATUS_PENDING)));
+
+        $this->assertSame(INVOICE_STATUS_PAID, (int) DB::table('invoices')->where('id', $invoiceId)->value('status'));
+    }
+
     public function test_an_invoice_already_paid_is_not_paid_again(): void
     {
         $invoiceId = $this->invoice(INVOICE_STATUS_PAID, ['gateway_id' => self::OWN_MPESA_GATEWAY, 'payment_status' => ORDER_PAYMENT_STATUS_PAID, 'payment_id' => 'ws_CO_OWN_1', 'transaction_id' => 'orig']);

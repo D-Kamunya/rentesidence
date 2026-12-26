@@ -132,6 +132,99 @@ class DoublePaymentGuardTest extends RentPaymentTestCase
         $this->assertSame(INVOICE_STATUS_PAID, (int) $cash->payment_status);
     }
 
+    // ── Pass 2 (2026-12-26) ──
+
+    /**
+     * A double tap: the second request waited for the first's lock, so the invoice it gets from the lock is
+     * already paid. Shown by the lock handing back the invoice as the first tap left it.
+     */
+    private function firstTapAlreadyRecordedCash(): void
+    {
+        $this->partialMock(\App\Services\Payment\InvoicePaymentGuard::class, function ($m) {
+            $m->shouldReceive('lock')->andReturnUsing(function ($invoice) {
+                $cash = DB::table('orders')->insertGetId(['invoice_id' => $invoice->id, 'gateway_id' => self::CASH_GATEWAY,
+                    'payment_status' => ORDER_PAYMENT_STATUS_PAID, 'amount' => 10000, 'transaction_amount' => 10000]);
+                DB::table('invoices')->where('id', $invoice->id)->update(['status' => INVOICE_STATUS_PAID, 'order_id' => $cash]);
+
+                return \App\Models\Invoice::find($invoice->id);
+            });
+        });
+    }
+
+    private function paidOrdersOn(Order $order): int
+    {
+        return DB::table('orders')->where('invoice_id', $order->invoice_id)->where('payment_status', ORDER_PAYMENT_STATUS_PAID)->count();
+    }
+
+    public function test_a_double_tap_on_the_owners_switch_records_the_cash_once(): void
+    {
+        $order = $this->stkOnTheInvoice();
+        DB::table('orders')->where('id', $order->id)->update(['payment_id' => null]);
+        $this->firstTapAlreadyRecordedCash();
+
+        $this->actingAs(User::find(self::OWNER));
+        $res = app(InvoiceService::class)->paymentStatusChange(new Request(['id' => $order->invoice_id, 'status' => INVOICE_STATUS_PAID]))->getData(true);
+
+        $this->assertFalse((bool) $res['status']);
+        $this->assertStringContainsString('already paid', $res['message']);
+        $this->assertLessThanOrEqual(1, $this->paidOrdersOn($order));   // (the refusal rolls back the staged first tap too)
+    }
+
+    public function test_a_double_tap_on_the_caretakers_confirm_records_the_cash_once(): void
+    {
+        $order = $this->stkOnTheInvoice();
+        DB::table('orders')->where('id', $order->id)->update(['payment_id' => null]);
+        $this->firstTapAlreadyRecordedCash();
+
+        $this->caretakerConfirms($order)->assertStatus(409)->assertJson(['success' => false, 'message' => 'This invoice is already paid.']);
+
+        $this->assertLessThanOrEqual(1, $this->paidOrdersOn($order));
+    }
+
+    /** A month whose one-PIN prompt is out counts as in flight like a single prompt (its order carries the reference). */
+    public function test_a_month_inside_a_bundle_whose_prompt_is_out_blocks_cash(): void
+    {
+        $order = $this->stkOnTheInvoice();
+        $bundle = DB::table('payment_bundles')->insertGetId(['tenant_id' => 1, 'owner_user_id' => self::OWNER, 'status' => \App\Models\PaymentBundle::STATUS_PENDING, 'payment_id' => $order->payment_id]);
+        DB::table('orders')->where('id', $order->id)->update(['bundle_id' => $bundle]);
+
+        $this->assertFalse($this->ownerMarks($order, INVOICE_STATUS_PAID));
+        $this->caretakerConfirms($order)->assertStatus(409);
+
+        $this->assertSame(INVOICE_STATUS_PENDING, (int) $this->invoiceOf($order)->status);
+    }
+
+    /**
+     * A bundle M-Pesa paid for a different amount waits for a person (REVIEW): the money is in. To the platform's
+     * account, cash must stay refused after the day's window too: no give-up is ever recorded for a review bundle,
+     * so before, the owner could record cash a day later while the money sat with us and was never credited.
+     */
+    private function monthInAReviewBundle(int $gateway): Order
+    {
+        $order = $this->stkOnTheInvoice($gateway);
+        $bundle = DB::table('payment_bundles')->insertGetId(['tenant_id' => 1, 'owner_user_id' => self::OWNER, 'status' => \App\Models\PaymentBundle::STATUS_REVIEW, 'payment_id' => $order->payment_id]);
+        DB::table('orders')->where('id', $order->id)->update(['bundle_id' => $bundle, 'created_at' => now()->subHours(30)]);
+
+        return $order->fresh();
+    }
+
+    public function test_a_month_in_a_platform_bundle_waiting_for_review_blocks_cash_after_the_day(): void
+    {
+        $order = $this->monthInAReviewBundle(3);
+
+        $this->assertFalse($this->ownerMarks($order, INVOICE_STATUS_PAID));
+        $this->caretakerConfirms($order)->assertStatus(409);
+
+        $this->assertSame(INVOICE_STATUS_PENDING, (int) $this->invoiceOf($order)->status);
+    }
+
+    public function test_a_month_in_an_own_till_bundle_waiting_for_review_is_the_owners_to_record(): void
+    {
+        $order = $this->monthInAReviewBundle(7);
+
+        $this->assertTrue($this->ownerMarks($order, INVOICE_STATUS_PAID));
+    }
+
     public function test_an_abandoned_attempt_that_never_reached_mpesa_does_not_block_the_owner(): void
     {
         $order = $this->stkOnTheInvoice();

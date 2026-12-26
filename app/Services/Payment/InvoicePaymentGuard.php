@@ -25,6 +25,16 @@ use App\Models\Order;
  */
 class InvoicePaymentGuard
 {
+    /**
+     * Lock the invoice row and return it as it stands NOW. Call inside the caller's transaction, before reading
+     * the invoice's status: a second tap (or a payment settling at the same moment) waits here for the first,
+     * then sees what the first did. Reading the status before the lock let a double tap record cash twice.
+     */
+    public function lock(Invoice $invoice): Invoice
+    {
+        return Invoice::whereKey($invoice->id)->lockForUpdate()->firstOrFail();
+    }
+
     /** Call inside the caller's transaction. The tenant's unconfirmed online attempt, if any. */
     public function lockAndFindAttemptInFlight(Invoice $invoice): ?Order
     {
@@ -54,18 +64,23 @@ class InvoicePaymentGuard
         return null;
     }
 
-    /** A platform-routed attempt on the invoice that the reconcile job gave up on, still unresolved. */
+    /**
+     * A platform-routed attempt on the invoice that is unresolved: one the reconcile job gave up on, or a month
+     * of a one-PIN bundle M-Pesa paid for a different amount (REVIEW: the money is in; the job never asks about
+     * those, so no give-up is ever recorded for them). An admin closes either with payments:settle.
+     */
     public function unresolvedPlatformAttempt(Invoice $invoice): ?Order
     {
-        if (! \Illuminate\Support\Facades\Schema::hasTable('payment_reconciliations')) {
-            return null;
-        }
-        $gaveUp = fn (string $source) => \Illuminate\Support\Facades\DB::table('payment_reconciliations')
-            ->where('source', $source)->where('outcome', 'gave_up')->pluck('source_id')->all();
+        $gaveUp = fn (string $source) => \Illuminate\Support\Facades\Schema::hasTable('payment_reconciliations')
+            ? \Illuminate\Support\Facades\DB::table('payment_reconciliations')->where('source', $source)->where('outcome', 'gave_up')->pluck('source_id')->all()
+            : [];
+        $inReview = \Illuminate\Support\Facades\Schema::hasTable('payment_bundles')
+            ? \Illuminate\Support\Facades\DB::table('payment_bundles')->where('status', \App\Models\PaymentBundle::STATUS_REVIEW)->pluck('id')->all()
+            : [];
 
         return Order::where('invoice_id', $invoice->id)
             ->where('payment_status', ORDER_PAYMENT_STATUS_PENDING)
-            ->where(fn ($q) => $q->whereIn('id', $gaveUp('rent'))->orWhereIn('bundle_id', $gaveUp('bundle')))
+            ->where(fn ($q) => $q->whereIn('id', $gaveUp('rent'))->orWhereIn('bundle_id', array_merge($gaveUp('bundle'), $inReview)))
             ->get()
             ->first(fn (Order $o) => $o->isPlatformRoutedRent());
     }

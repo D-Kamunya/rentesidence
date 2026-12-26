@@ -730,7 +730,12 @@ class TenantApplicationService
                 if ($moveIn && (int) $moveIn->status === INVOICE_STATUS_PAID) {
                     throw new \RuntimeException(__('This applicant has already paid the move-in invoice. Move them in, or refund them before dropping the application.'));
                 }
-                // An STK push in flight would land its callback on a deleted invoice — wait it out.
+                // A prompt still being confirmed (up to a day when its callback is lost), or a lost payment to the
+                // platform's account, would land on a deleted invoice: same rule as cash, edit and delete.
+                if ($moveIn && ($blocked = app(\App\Services\Payment\InvoicePaymentGuard::class)->blockingMessage($moveIn, true))) {
+                    throw new \RuntimeException($blocked);
+                }
+                // A form submitted seconds ago may not have its prompt reference saved yet — wait it out too.
                 if ($moveIn && \App\Models\Order::where('invoice_id', $moveIn->id)
                         ->where('payment_status', ORDER_PAYMENT_STATUS_PENDING)
                         ->where('created_at', '>', now()->subMinutes(10))->exists()) {
