@@ -62,6 +62,9 @@ class OwnerSubscriptionOrderService
                 return currencyPrice($order->total);
             })
             ->addColumn('gateway', function ($order) {
+                if ($order->change_type === \App\Services\Subscription\PlanChangeQuote::GIFT) {
+                    return '<p>' . __('Gift (assigned by admin)') . '</p>';
+                }
                 if ($order->gatewaySlug == 'bank') {
                     return '<a href="' . getFileUrl($order->folder_name, $order->file_name) . '" title="Bank slip download" download>' . $order->gatewayTitle . '</a>';
                 }
@@ -148,6 +151,9 @@ class OwnerSubscriptionOrderService
                 return currencyPrice($order->total);
             })
             ->addColumn('gateway', function ($order) {
+                if ($order->change_type === \App\Services\Subscription\PlanChangeQuote::GIFT) {
+                    return '<p>' . __('Gift (assigned by admin)') . '</p>';
+                }
                 if ($order->gatewaySlug == 'bank') {
                     return '<a href="' . getFileUrl($order->folder_name, $order->file_name) . '" title="Bank slip download" download>' . $order->gatewayTitle . '</a>';
                 }

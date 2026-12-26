@@ -264,15 +264,11 @@ class PackageService
             $gateway  = Gateway::where(['owner_user_id' => $adminUser->id, 'slug' => 'cash'])->firstOrFail();
             $currency = Currency::where('current_currency', 'on')->first()->currency_code;
 
+            // Assign Package is a GIFT: the admin gives the plan, no money changes hands (user, 2026-12-27). The order
+            // records KES 0 and is marked `gift`, so no affiliate commission, no revenue, and no upgrade credit for
+            // the days (PlanChangeService::isGift). Until then it recorded a cash payment at the full list price.
             $price    = 0;
-            $duration = 0;
-            if ($request->duration_type == PACKAGE_DURATION_TYPE_MONTHLY) {
-                $price    = $package->monthly_price;
-                $duration = 30;
-            } else {
-                $price    = $package->yearly_price;
-                $duration = 365;
-            }
+            $duration = $request->duration_type == PACKAGE_DURATION_TYPE_MONTHLY ? 30 : 365;
 
             $order = SubscriptionOrder::create([
                 'user_id'            => $ownerUser->id,
@@ -291,6 +287,7 @@ class PackageService
                 'subtotal'           => $price,
                 'total'              => $price,
                 'transaction_amount' => $price,
+                'change_type'        => \App\Services\Subscription\PlanChangeQuote::GIFT,
             ]);
 
             setUserPackage($order->user_id, $package, $duration, $order->quantity, $order->id);
