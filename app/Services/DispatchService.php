@@ -24,12 +24,26 @@ class DispatchService
         $tenantUserIds = \App\Models\Tenant::whereIn('property_id', \App\Models\Property::where('maintainer_id', $caretaker->id)->pluck('id'))
             ->pluck('user_id')->unique();
 
-        return ProductOrder::query()
+        return self::soldByCaretakersOwner(ProductOrder::query(), $caretaker)
             ->when(! $enabled, fn ($q) => $q->whereRaw('1 = 0'))
             ->whereIn('user_id', $tenantUserIds)
             ->where('payment_status', PRODUCT_ORDER_STATUS_PAID)
             ->where('fulfilment_status', '<', FULFILMENT_DELIVERED)
             ->where('order_status', ORDER_STATUS_PENDING); // not owner-completed, not cancelled
+    }
+
+    /**
+     * Only orders from the caretaker's OWN owner's shop (money sweep round 5, 2026-12-27). The queue picks
+     * orders by "the buyer was ever a tenant on my property": a tenant who later rents elsewhere (or moves
+     * to another of the owner's buildings) keeps the old tenancy row, so another shop's orders would show
+     * up here and could be marked delivered (which starts that seller's payout clock). products.owner_user_id
+     * holds the OWNERS-table id (see Owner\ProductOrderController::markComplete).
+     */
+    public static function soldByCaretakersOwner(\Illuminate\Database\Eloquent\Builder $query, \App\Models\User $caretaker): \Illuminate\Database\Eloquent\Builder
+    {
+        $sellerOwnerId = (int) \App\Models\Owner::where('user_id', (int) $caretaker->owner_user_id)->value('id');
+
+        return $query->whereHas('orderItems.product', fn ($q) => $q->where('owner_user_id', $sellerOwnerId ?: -1));
     }
 
     public function markDispatched(ProductOrder $order, ?int $byUserId = null): array

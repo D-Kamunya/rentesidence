@@ -36,6 +36,10 @@ class SmsController extends Controller
 
     public function index(Request $request)
     {
+        // Owner-only tool, like MailController (the route group only asks for a login).
+        if ((int) auth()->user()->role !== USER_ROLE_OWNER) {
+            abort(403);
+        }
         $data['pageTitle'] = __("Sms");
         $data['subSmsMailActiveClass'] = 'active';
         $data['properties'] = $this->propertyService->getAll();
@@ -49,6 +53,11 @@ class SmsController extends Controller
 
     public function send(SmsSendRequest $request)
     {
+        // Owner-only (money sweep round 5, 2026-12-27): the route group only asks for a login. Every
+        // query below is owner-scoped, so another role found no numbers, but the rule is checked here.
+        if ((int) auth()->user()->role !== USER_ROLE_OWNER) {
+            abort(403);
+        }
         try {
             $numbers = [];
             if ($request->target_audience == TARGET_AUDIENCE_PROPERTY) {
@@ -143,6 +152,12 @@ class SmsController extends Controller
 
     public function testSend(TestSmsRequest $request)
     {
+        // ADMIN ONLY (money sweep round 5, 2026-12-27). Only the admin SMS settings page posts here, but the
+        // route group only asks for a login: any tenant, caretaker or affiliate could text ANY number with
+        // ANY words from the platform's sender id, paid from our SMS account (phishing under our name).
+        if ((int) auth()->user()->role !== USER_ROLE_ADMIN) {
+            abort(403);
+        }
         $provider = $request->provider;
         $sid = getOption('TWILIO_ACCOUNT_SID');
         $token = getOption('TWILIO_AUTH_TOKEN');

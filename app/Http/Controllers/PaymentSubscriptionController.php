@@ -22,6 +22,12 @@ class PaymentSubscriptionController extends Controller
 {
     public function checkout(CheckoutRequest $request)
     {
+        // Only an owner buys a plan (money sweep round 5, 2026-12-27). The route only asks for a login and
+        // the order is opened on auth()->id(): a tenant, caretaker or affiliate could pay for a plan on
+        // their own account (money taken, a package set on a non-owner). Same rule as the shop: tenants only.
+        if ((int) auth()->user()->role !== USER_ROLE_OWNER) {
+            abort(403);
+        }
         DB::beginTransaction();
         try {
             $user = User::where('role', USER_ROLE_ADMIN)->first();
