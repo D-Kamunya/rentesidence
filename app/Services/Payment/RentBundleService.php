@@ -150,33 +150,56 @@ class RentBundleService
             return null;
         }
 
-        $claimed = PaymentBundle::where('id', $bundle->id)->where('status', PaymentBundle::STATUS_PENDING)
-            ->update(['status' => PaymentBundle::STATUS_PAID, 'payment_id' => $paymentId, 'mpesa_transaction_code' => $receipt,
-                'paid_amount' => $paidAmount ?? $total, 'settled_at' => now(), 'updated_at' => now()]);
-        $bundle->refresh();
-        // A repeat callback for a bundle we already claimed still finishes any month a crash left
-        // pending (each month settles at most once); anything else (cancelled, review) is left alone.
-        if ($claimed !== 1 && (int) $bundle->status !== PaymentBundle::STATUS_PAID) {
-            $this->paidAfterClose($bundle, $paymentId, $receipt, $paidAmount ?? $total);
-
-            return null;
-        }
-
+        // ALL-OR-NOTHING (money sweep round 2, pass 2, 2026-12-27): the bundle's claim and every month in it
+        // commit together. The claim used to commit first and the months one by one after it: a crash midway
+        // left the bundle PAID with months still pending, and nothing ever finished them (reconcile only asks
+        // about PENDING bundles), so after a day the owner could record cash on a month the tenant had paid.
+        // Now a failure anywhere rolls the whole bundle back to pending, and the callback or
+        // payments:reconcile settles it again.
         $settler = app(RentOrderSettler::class);
         $settled = collect();
         $surplus = collect();
-        foreach (Order::where('bundle_id', $bundle->id)->where('payment_status', ORDER_PAYMENT_STATUS_PENDING)->orderBy('id')->get() as $order) {
-            $invoice = Invoice::find($order->invoice_id);
-            // Paid some other way meanwhile (or removed): never settle the same month twice.
-            if (! $invoice || ((int) $invoice->status === INVOICE_STATUS_PAID && (int) $invoice->order_id !== (int) $order->id)) {
-                Order::where('id', $order->id)->where('payment_status', ORDER_PAYMENT_STATUS_PENDING)
-                    ->update(['payment_status' => ORDER_PAYMENT_STATUS_CANCELLED, 'payment_id' => $paymentId, 'mpesa_transaction_code' => $receipt]);
-                $surplus->push($order);
-                continue;
-            }
-            if ($settler->settle($order, $paymentId, $receipt)) {
-                $settled->push($order->fresh());
-            }
+        try {
+            $closedBefore = DB::transaction(function () use ($bundle, $paymentId, $receipt, $paidAmount, $total, $settler, $settled, $surplus) {
+                $claimed = PaymentBundle::where('id', $bundle->id)->where('status', PaymentBundle::STATUS_PENDING)
+                    ->update(['status' => PaymentBundle::STATUS_PAID, 'payment_id' => $paymentId, 'mpesa_transaction_code' => $receipt,
+                        'paid_amount' => $paidAmount ?? $total, 'settled_at' => now(), 'updated_at' => now()]);
+                $bundle->refresh();
+                // A repeat callback for a bundle we already claimed still finishes any month left pending
+                // (each month settles at most once); anything else (cancelled, review) is left alone.
+                if ($claimed !== 1 && (int) $bundle->status !== PaymentBundle::STATUS_PAID) {
+                    return true;
+                }
+
+                foreach (Order::where('bundle_id', $bundle->id)->where('payment_status', ORDER_PAYMENT_STATUS_PENDING)->orderBy('id')->get() as $order) {
+                    $invoice = Invoice::find($order->invoice_id);
+                    // Paid some other way meanwhile (or removed): never settle the same month twice.
+                    if (! $invoice || ((int) $invoice->status === INVOICE_STATUS_PAID && (int) $invoice->order_id !== (int) $order->id)) {
+                        Order::where('id', $order->id)->where('payment_status', ORDER_PAYMENT_STATUS_PENDING)
+                            ->update(['payment_status' => ORDER_PAYMENT_STATUS_CANCELLED, 'payment_id' => $paymentId, 'mpesa_transaction_code' => $receipt]);
+                        $surplus->push($order);
+                        continue;
+                    }
+                    if ($settler->settle($order, $paymentId, $receipt)) {
+                        $settled->push($order->fresh());
+                    }
+                }
+
+                return false;
+            });
+        } catch (\Throwable $e) {
+            $bundle->refresh();
+            $this->incident('One-PIN rent payment confirmed but not recorded yet', $bundle,
+                'M-Pesa confirmed bundle #' . $bundle->id . ' (code ' . ($receipt ?? '?') . '), but recording it failed, so nothing was saved: '
+                . 'the months are still unpaid and nobody was credited. payments:reconcile retries it every 5 minutes; if it keeps failing it is '
+                . 'raised as a stuck payment. Cause: ' . $e->getMessage());
+            throw new \App\Exceptions\PaymentNotRecorded($e);
+        }
+
+        if ($closedBefore) {
+            $this->paidAfterClose($bundle, $paymentId, $receipt, $paidAmount ?? $total);
+
+            return null;
         }
 
         if ($surplus->isNotEmpty()) {

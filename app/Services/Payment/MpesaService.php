@@ -72,20 +72,43 @@ class MpesaService extends BasePaymentService
         } catch (\Throwable $e) {
         }
 
-        $response = $this->stkpush(
-            $customerPhoneNumber,
-            $amount,
-            $mpesaAccount,
-            $transaction_desc,
-            $callbackWithParams
-        );
-
-        $result = json_decode((string)$response, true);
-
         $data['success']      = false;
         $data['redirect_url'] = $callbackurl;
         $data['payment_id']   = '';
         $data['message']      = __(SOMETHING_WENT_WRONG);
+        // UNKNOWN = the request may have reached Safaricom (a read timeout, a 5xx, an unreadable answer), so a
+        // prompt may still arrive and be paid. The caller must not close the attempt: the signed callback then
+        // records it (MpesaController::adoptLostReference). Money sweep round 2, pass 2, 2026-12-27. Before, a
+        // timeout threw: the tenant saw an error page and often paid again.
+        $data['unknown']      = false;
+
+        try {
+            $response = $this->stkpush(
+                $customerPhoneNumber,
+                $amount,
+                $mpesaAccount,
+                $transaction_desc,
+                $callbackWithParams
+            );
+        } catch (\Illuminate\Http\Client\ConnectionException $e) {
+            // cURL 6/7 (no DNS / no connection): the request never left, a plain failure. Anything else
+            // (28 = timed out waiting for the answer) may have been received.
+            $neverSent = (bool) preg_match('/cURL error (6|7)\b/', $e->getMessage());
+            $data['unknown'] = ! $neverSent;
+            $data['message'] = $neverSent
+                ? __('We could not reach M-Pesa. Please try again in a minute.')
+                : self::unknownSendMessage();
+
+            return $data;
+        }
+
+        $result = json_decode((string)$response, true);
+        if (! is_array($result) || (method_exists($response, 'status') && $response->status() >= 500)) {
+            $data['unknown'] = true;
+            $data['message'] = self::unknownSendMessage();
+
+            return $data;
+        }
 
         try {
             if (isset($result['ResponseCode']) && $result['ResponseCode'] == DEACTIVATE) {
@@ -101,6 +124,11 @@ class MpesaService extends BasePaymentService
             $data['message'] = $ex->getMessage();
             return $data;
         }
+    }
+
+    public static function unknownSendMessage(): string
+    {
+        return __('We could not confirm that the M-Pesa prompt was sent. Check your phone: if a prompt arrives, approve it and the payment will be recorded. If nothing arrives within a minute, try again.');
     }
 
     public function paymentConfirmation($checkout_id,$payer_id = null)

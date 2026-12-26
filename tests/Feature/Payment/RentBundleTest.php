@@ -283,6 +283,58 @@ class RentBundleTest extends RentPaymentTestCase
             && $req['AccountReference'] === 'RENT');
     }
 
+    // ── The send's answer: refused, never sent, or UNKNOWN (round 2 pass 2, 2026-12-27) ─────────
+
+    private function stkSendGoes(callable $processrequest): void
+    {
+        config(['mpesa.callback_url' => 'https://example.test/api/payment/confirm', 'mpesa.shortcode' => '174379', 'mpesa.passkey' => 'pk']);
+        Http::fake(['*/oauth/*' => Http::response(['access_token' => 't']), '*/processrequest' => $processrequest]);
+    }
+
+    private function payLinkBundle(): \Illuminate\Testing\TestResponse
+    {
+        $oct = $this->unpaid('October', 9000, '2026-10-05', 1, self::OWNER, 'tok-oct');
+        $nov = $this->unpaid('November', 10000, '2026-11-05');
+
+        return $this->postJson('/instant-invoice-pay/tok-oct/bundle', ['mpesa_number' => '0712345678', 'invoice_ids' => [$oct, $nov]]);
+    }
+
+    public function test_a_send_that_timed_out_keeps_the_bundle_open_and_says_so_honestly(): void
+    {
+        $this->stkSendGoes(fn () => throw new \Illuminate\Http\Client\ConnectionException('cURL error 28: Operation timed out after 30001 milliseconds'));
+
+        $r = $this->payLinkBundle();
+
+        // Old code: the timeout threw (error page; tenants paid again). Now: a plain answer, and the bundle stays
+        // open so the signed callback can still record a prompt that did go out.
+        $r->assertOk()->assertJson(['success' => false]);
+        $this->assertStringContainsString('Check your phone', $r->json('error'));
+        $this->assertSame(PaymentBundle::STATUS_PENDING, (int) PaymentBundle::sole()->status);
+    }
+
+    public function test_a_send_answered_with_a_server_error_is_unknown_too(): void
+    {
+        $this->stkSendGoes(fn () => Http::response('<html>Bad gateway</html>', 502));
+
+        $this->assertStringContainsString('Check your phone', $this->payLinkBundle()->json('error'));
+        $this->assertSame(PaymentBundle::STATUS_PENDING, (int) PaymentBundle::sole()->status);
+    }
+
+    public function test_a_send_that_never_left_or_was_refused_closes_the_bundle(): void
+    {
+        $this->stkSendGoes(fn () => throw new \Illuminate\Http\Client\ConnectionException('cURL error 7: Failed to connect'));
+        $r = $this->payLinkBundle();
+        $this->assertStringContainsString('could not reach M-Pesa', $r->json('error'));
+        $this->assertSame(PaymentBundle::STATUS_CANCELLED, (int) PaymentBundle::sole()->status);
+    }
+
+    public function test_a_send_safaricom_refused_closes_the_bundle(): void
+    {
+        $this->stkSendGoes(fn () => Http::response(['errorCode' => '400.002.02', 'errorMessage' => 'Bad Request - Invalid PhoneNumber'], 400));
+        $this->payLinkBundle()->assertJson(['success' => false]);
+        $this->assertSame(PaymentBundle::STATUS_CANCELLED, (int) PaymentBundle::sole()->status);
+    }
+
     // ── Cents: M-Pesa carries whole shillings only (money sweep 2026-12-26) ─────────────────────
 
     public function test_a_pay_link_charges_an_invoice_with_cents_in_whole_shillings_and_records_that_amount(): void

@@ -167,7 +167,11 @@ class ProductPaymentController extends Controller
 
                     // Same exactly-once settler as the callback: whichever arrives first settles,
                     // the other changes nothing.
-                    app(\App\Services\Payment\ProductOrderSettler::class)->settle($order);
+                    try {
+                        app(\App\Services\Payment\ProductOrderSettler::class)->settle($order);
+                    } catch (\App\Exceptions\PaymentNotRecorded $e) {
+                        // Paid but not recorded yet: stays pending for reconcile; "being confirmed" below.
+                    }
                 }
 
                 // Report what the order really is, not what the browser said.

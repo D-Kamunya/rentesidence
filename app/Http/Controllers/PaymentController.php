@@ -495,7 +495,11 @@ class PaymentController extends Controller
                 if ($order && !$isPaid && mpesaStkConfirmed($order->payment_id)) {
                     // Same exactly-once settler as the callback: if the callback already won, this
                     // settles nothing; if this wins, the callback will settle nothing.
-                    app(\App\Services\Payment\RentOrderSettler::class)->settle($order);
+                    try {
+                        app(\App\Services\Payment\RentOrderSettler::class)->settle($order);
+                    } catch (\App\Exceptions\PaymentNotRecorded $e) {
+                        // Paid but not recorded yet: it stays pending for reconcile and says "being confirmed" below.
+                    }
                     $isPaid = (int) $order->fresh()->payment_status === ORDER_PAYMENT_STATUS_PAID;
                 }
 
@@ -653,7 +657,11 @@ class PaymentController extends Controller
         ]);
 
         if (! $responseData['success']) {
-            $bundles->cancel($bundle, null);
+            // A send whose outcome is unknown may still be paid: keep the bundle open so its signed callback can
+            // record it (it only blocks these months for a few minutes). A definite failure closes it.
+            if (empty($responseData['unknown'])) {
+                $bundles->cancel($bundle, null);
+            }
 
             return response()->json(['success' => false, 'error' => $responseData['message']]);
         }
