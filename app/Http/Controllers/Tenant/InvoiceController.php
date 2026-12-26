@@ -337,7 +337,12 @@ class InvoiceController extends Controller
 
     public function instantRentPayShow($token)
     {
-        $invoice = Invoice::where('payment_token', $token)->firstOrFail();
+        $invoice = Invoice::where('payment_token', $token)->first();
+        // A link to an invoice that is gone (cancelled booking, replaced or purged): a plain page that says so,
+        // still a 404, instead of the bare error page.
+        if (! $invoice) {
+            return response()->view('tenant.invoices.link-ended', ['reason' => 'gone'], 404);
+        }
 
         $live   = $invoice->payment_token_expires_at && \Carbon\Carbon::parse($invoice->payment_token_expires_at)->isFuture();
         $closed = optional($invoice->tenant)->status == TENANT_STATUS_CLOSE;
@@ -353,8 +358,9 @@ class InvoiceController extends Controller
                 return view('tenant.invoices.paid-proof', compact('invoice'));
             }
             // An unpaid invoice: a lapsed link is gone; a closed tenancy has no landlord to receive it.
-            abort_if($closed, 410, __('This payment link is no longer active — the tenancy has ended.'));
-            abort(404);
+            return $closed
+                ? response()->view('tenant.invoices.link-ended', ['reason' => 'closed'], 410)
+                : response()->view('tenant.invoices.link-ended', ['reason' => 'gone'], 404);
         }
 
         // "Paying to": the owner's account that serves this property. Transaction-plan rent goes to the

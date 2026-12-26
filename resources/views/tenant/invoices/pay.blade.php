@@ -45,9 +45,10 @@
                                         <span class="invoice-detail-label">{{ __('Invoice No.') }}</span>
                                         <span class="invoice-detail-value">{{ $invoice->invoice_no }}</span>
                                     </div>
+                                    {{-- What it is FOR (was "Name", which only ever showed the owner's invoice prefix, e.g. "OWN"). --}}
                                     <div class="invoice-detail-row">
-                                        <span class="invoice-detail-label">{{ __('Name') }}</span>
-                                        <span class="invoice-detail-value">{{ $invoice->name }}</span>
+                                        <span class="invoice-detail-label">{{ __('For') }}</span>
+                                        <span class="invoice-detail-value">{{ $invoice->month }} @include('partials.invoice-type-pills', ['invoice' => $invoice])</span>
                                     </div>
                                     <div class="invoice-detail-row">
                                         <span class="invoice-detail-label">{{ __('Issue Date') }}</span>
@@ -58,6 +59,8 @@
                                         <span class="invoice-detail-value">{{ $invoice->due_date }}</span>
                                     </div>
                                 </div>
+
+                                @include('partials.invoice-breakdown', ['invoice' => $invoice, 'money' => fn ($v) => currencyPrice($v)])
 
                                 <div class="cart-total-row">
                                     <span class="cart-total-label">{{ __('Amount Due') }}</span>
