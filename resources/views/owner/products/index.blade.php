@@ -50,23 +50,11 @@
                         </div>
 
                         @php
-                            $owner = \App\Models\Owner::where('user_id', Auth::id())->firstOrFail();
-                            $ownerPackage = \App\Models\OwnerPackage::where('user_id', $owner->user_id)
-                                ->where('status', 1)
-                                ->latest()
-                                ->first();
-                            $package = \App\Models\Package::find($ownerPackage?->package_id);
-                            $maxListings = $package?->max_marketplace_listings ?? 0;
-                            $currentListings = \App\Models\Product::where('owner_user_id', $owner->id)->count();
-
-                            // Marketplace listings are NOT capped: we monetise each SALE (a commission
-                            // markup on every order), so more listings = more revenue for us — throttling
-                            // them would cap our own income and paywall a feature that should be generous
-                            // on free. Neutralised in code (like the unit-only-gating decision), not via
-                            // per-package data; max_marketplace_listings stays dormant for a future
-                            // deliberate cap. Server-side never enforced this anyway.
-                            $hasReachedLimit = false;
-                            $isNearLimit     = false;
+                            // The plan's listing cap (0 = unlimited, today's catalogue): the same check the
+                            // server applies on create/save (ProductController::listingCap).
+                            [$maxListings, $currentListings] = \App\Http\Controllers\ProductController::listingCap((int) Auth::id());
+                            $hasReachedLimit = $maxListings > 0 && $currentListings >= $maxListings;
+                            $isNearLimit     = $maxListings > 0 && ! $hasReachedLimit && ($maxListings - $currentListings) <= 2;
                         @endphp
 
                         @if($marketplaceBlock ?? null)

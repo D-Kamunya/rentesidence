@@ -46,6 +46,7 @@ class BooksCheck
         'affiliate_cut'      => [SystemIncident::SEVERITY_WARNING, 'Affiliate cut within the platform\'s commission', 'Affiliate earned more than the platform on a sale'],
         'financing'          => [SystemIncident::SEVERITY_WARNING, 'Financing collections = their transactions', 'Financing collections differ from their transactions'],
         'invoices_paid'      => [SystemIncident::SEVERITY_WARNING, 'Paid invoices = payments received', 'Invoice paid status differs from the payments'],
+        'payouts_waiting'    => [SystemIncident::SEVERITY_CRITICAL, 'No M-Pesa payout waiting over a day', 'M-Pesa payout still unconfirmed after a day'],
     ];
 
     /** The first day the per-record rules judge (rent, shop, tokens, affiliate cut, invoices). */
@@ -454,6 +455,34 @@ class BooksCheck
         }
 
         return $bad;
+    }
+
+    // ── 11. B2C payouts: none still waiting for M-Pesa's answer after a day ───────────────────────
+    // A payout stays "in progress" until M-Pesa's result (or a person with the statement) decides it;
+    // a lost or timed-out answer must not sit there unseen. Fix: php artisan payouts:settle <kind> <id>.
+
+    private function checkPayoutsWaiting(): ?array
+    {
+        $cutoff = now()->subDay();
+        $bad    = [];
+        $tables = [
+            'withdrawal_requests'   => ['owner-withdrawal', 'status', 'processing'],
+            'affiliate_withdrawals' => ['affiliate-withdrawal', 'status', AFFILIATE_WITHDRAWAL_PROCESSING],
+            'product_orders'        => ['refund', 'refund_status', REFUND_STATUS_PROCESSING],
+            'referral_payouts'      => ['referral', 'status', 'processing'],
+        ];
+        $any = false;
+        foreach ($tables as $table => [$kind, $column, $value]) {
+            if (! $this->has($table) || ! Schema::hasColumn($table, $column)) {
+                continue;
+            }
+            $any = true;
+            foreach (DB::table($table)->where($column, $value)->where('updated_at', '<', $cutoff)->pluck('id') as $id) {
+                $bad[] = "{$kind} {$id}";
+            }
+        }
+
+        return $any ? $bad : null;
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────────────────────────

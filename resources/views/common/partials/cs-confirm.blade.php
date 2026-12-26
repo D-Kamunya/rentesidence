@@ -141,16 +141,26 @@
     }
 
     // Declarative: forms — intercept submit, confirm, then submit for real.
+    // The question can sit on the form OR on the submit button that was pressed: the click handler below
+    // leaves submit buttons to this one, so a button-only question used to be skipped altogether (the
+    // tenant's "Confirm receipt", which pays the seller, went through on one tap with no question).
     document.addEventListener('submit', function (e) {
         var form = e.target;
-        if (!(form instanceof HTMLFormElement) || !form.hasAttribute('data-cs-confirm')) return;
+        if (!(form instanceof HTMLFormElement)) return;
+        var submitter = e.submitter || null;
+        var source = form.hasAttribute('data-cs-confirm') ? form
+            : (submitter && submitter.hasAttribute && submitter.hasAttribute('data-cs-confirm') ? submitter : null);
+        if (!source) return;
         if (form.dataset.csConfirmed === '1') { delete form.dataset.csConfirmed; return; } // let it through
         e.preventDefault();
         e.stopImmediatePropagation(); // beat jQuery's delegated submit handler until confirmed
-        window.csConfirm(opts(form)).then(function (ok) {
+        window.csConfirm(opts(source)).then(function (ok) {
             if (!ok) return;
             form.dataset.csConfirmed = '1';
-            if (form.requestSubmit) { form.requestSubmit(); } else { form.submit(); }
+            if (form.requestSubmit) {
+                // keep the pressed button (its name/value) when submitting for real
+                if (submitter && submitter.form === form) { form.requestSubmit(submitter); } else { form.requestSubmit(); }
+            } else { form.submit(); }
         });
     }, true);
 

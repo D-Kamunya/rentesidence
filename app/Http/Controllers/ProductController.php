@@ -79,7 +79,7 @@ class ProductController extends Controller
 
     public function create(SubscriptionService $subscriptionService)
     {
-        if ($blocked = $this->sellingBlockedMessage()) {
+        if ($blocked = $this->sellingBlockedMessage() ?? $this->listingCapMessage()) {
             return redirect()->route('owner.products.index')->with('error', $blocked);
         }
         $currentPlan     = $subscriptionService->getCurrentPlan();
@@ -92,7 +92,7 @@ class ProductController extends Controller
     // Store new product/service
     public function store(Request $request)
     {
-        if ($blocked = $this->sellingBlockedMessage()) {
+        if ($blocked = $this->sellingBlockedMessage() ?? $this->listingCapMessage()) {
             return redirect()->route('owner.products.index')->with('error', $blocked);
         }
         $request->validate([
@@ -271,6 +271,31 @@ class ProductController extends Controller
             ->findOrFail($id);
     
         return view('tenant.products.order.receipt', compact('order'));
+    }
+
+    /**
+     * The plan's listing cap (Package max_marketplace_listings; 0 = unlimited, which every catalogue plan
+     * uses today: we earn on each sale, not per listing). Enforced HERE so an admin setting a cap gets what
+     * the plan card promises ("Up to N listings"). A lapsed owner is held to the Free plan's cap, the
+     * same rule as the commission rate. Returns [cap, used].
+     */
+    public static function listingCap(int $ownerUserId): array
+    {
+        $current = ownerCurrentPackage($ownerUserId);
+        $package = $current ? \App\Models\Package::find($current->package_id) : defaultFreePackage();
+        $ownerId = Owner::where('user_id', $ownerUserId)->value('id');
+
+        return [(int) ($package?->max_marketplace_listings ?? 0), $ownerId ? Product::where('owner_user_id', $ownerId)->count() : 0];
+    }
+
+    /** Adding one more listing only (editing an existing one is never capped). */
+    private function listingCapMessage(): ?string
+    {
+        [$cap, $used] = self::listingCap((int) Auth::id());
+
+        return $cap > 0 && $used >= $cap
+            ? __('Your plan allows :max listings and you have :used. Remove one, or upgrade to add more.', ['max' => $cap, 'used' => $used])
+            : null;
     }
 
     /** Why this owner can't list or edit products right now (suspended or paused), or null. */

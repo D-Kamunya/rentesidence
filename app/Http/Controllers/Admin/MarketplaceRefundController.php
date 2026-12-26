@@ -22,8 +22,10 @@ class MarketplaceRefundController extends Controller
             ->paginate(20);
 
         return view('admin.marketplace.refunds', [
-            'pageTitle' => __('Marketplace Refunds'),
-            'refunds'   => $refunds,
+            'pageTitle'  => __('Marketplace Refunds'),
+            'refunds'    => $refunds,
+            'payoutMode' => b2cPayoutsAutomated() ? 'auto_b2c' : 'manual',
+            'refundTo'   => fn (ProductOrder $o) => app(CommissionService::class)->refundPhone($o),
         ]);
     }
 
@@ -33,6 +35,20 @@ class MarketplaceRefundController extends Controller
         $order = ProductOrder::findOrFail($id);
 
         $result = $commissions->approveAndSendRefund($order);
+
+        return back()->with($result['ok'] ? 'success' : 'error', $result['message']);
+    }
+
+    /**
+     * Manual leg: the admin sent the refund by M-Pesa themselves and records its code. Settles the order
+     * exactly like a confirmed B2C refund. Works whichever way the payout switch is set.
+     */
+    public function markRefunded(\Illuminate\Http\Request $request, $id, CommissionService $commissions)
+    {
+        $request->validate(['mpesa_code' => ['required', 'string', 'max:20']]);
+        $order = ProductOrder::findOrFail($id);
+
+        $result = $commissions->markRefundedByHand($order, (string) $request->input('mpesa_code'));
 
         return back()->with($result['ok'] ? 'success' : 'error', $result['message']);
     }

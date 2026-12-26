@@ -24,10 +24,11 @@ class MoneyMoversInventoryTest extends TestCase
         'Centresidence/Services/RentSettlementService.php'             => [4, ['Centresidence/RentSettlementTest']],
         'Http/Controllers/Admin/ReferralPayoutController.php'          => [1, ['Payment/PayoutExactlyOnceTest']],
         'Http/Controllers/Affiliates/AffiliateWithdrawalController.php' => [1, ['Payment/PayoutExactlyOnceTest']],
-        'Http/Controllers/Api/MpesaController.php'                     => [2, ['Payment/PayoutExactlyOnceTest']],
         'Http/Controllers/Owner/OwnerWalletController.php'             => [5, ['Payment/PayoutExactlyOnceTest', 'Marketplace/WalletWithdrawRaceTest']],
         'Services/AffiliateCommissionService.php'                      => [1, ['Affiliate/PeriodSummaryTest', 'Affiliate/WithdrawalBalanceTest']],
         'Services/CommissionService.php'                               => [7, ['Payment/PayoutExactlyOnceTest', 'Marketplace/EscrowLifecycleTest', 'Payment/RentBundleTest']],
+        // The B2C result/timeout reconcilers (owner + affiliate withdrawals), moved out of MpesaController 2026-12-26.
+        'Services/Payment/B2CPayoutReconciler.php'                     => [2, ['Payment/PayoutExactlyOnceTest', 'Affiliate/WithdrawalBalanceTest']],
     ];
 
     public function test_every_money_mover_is_known_and_has_a_test(): void

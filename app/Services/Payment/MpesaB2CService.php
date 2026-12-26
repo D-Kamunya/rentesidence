@@ -16,44 +16,99 @@ class MpesaB2CService
         $this->consumer_secret = config('mpesa.mpesa_consumer_secret');
     }
 
-    public function send(string $phone, float $amount, string $remarks = 'Owner wallet withdrawal', string $occasion = 'OwnerWithdrawal'): array
+    /** M-Pesa took the request: the money is on its way; the ResultURL will confirm. */
+    public const ACCEPTED = 'accepted';
+    /** M-Pesa answered and refused it: no money moved, safe to try again. */
+    public const REJECTED = 'rejected';
+    /** It never left this server (certificate, credentials, token, no connection): no money moved. */
+    public const NOT_SENT = 'not_sent';
+    /**
+     * We can't tell: the request may have reached M-Pesa (a read timeout, a server error, an answer we
+     * can't read). Money MAY move, so the payout must stay in progress and never be sent again until
+     * the result callback or a person (payouts:settle, after checking the statement) decides it.
+     */
+    public const UNKNOWN = 'unknown';
+
+    /**
+     * Our own id for one payout attempt. It is stored on the payout BEFORE the request goes out and sent
+     * as the OriginatorConversationID (B2C v3 echoes it in the result and timeout callbacks), so a result
+     * can always be matched, even when the answer to the request itself was lost.
+     */
+    public static function newReference(): string
     {
-        // Embed a server-only secret in the callback URLs so B2CResult/B2CTimeout can
-        // authenticate that a result genuinely came from Safaricom (only Safaricom is
-        // given these URLs) — a forged callback can't carry the token. Prevents a
-        // beneficiary from faking a payout failure to restore their reserved balance.
-        $token = b2cCallbackSecret();
+        return (string) \Illuminate\Support\Str::uuid();
+    }
 
-        $payload = [
-            'InitiatorName'      => config('mpesa.initiator_name'),
-            'SecurityCredential' => $this->encryptInitiatorPassword(config('mpesa.initiator_password')),
-            'CommandID'          => 'BusinessPayment',
-            'Amount'             => (int) round($amount),
-            'PartyA'             => config('mpesa.b2c_shortcode') ?: config('mpesa.shortcode'),
-            'PartyB'             => $this->phoneValidator($phone),
-            'Remarks'            => $remarks,
-            'QueueTimeOutURL'    => $this->withCallbackToken(config('mpesa.b2c_timeout_url'), $token),
-            'ResultURL'          => $this->withCallbackToken(config('mpesa.b2c_result_url'), $token),
-            'Occasion'           => $occasion,
+    /**
+     * Send one B2C payment. Never throws. Returns ['outcome' => ACCEPTED|REJECTED|NOT_SENT|UNKNOWN,
+     * 'success' => accepted?, 'message', 'reference', 'response']. 'reference' is what the callbacks will
+     * carry: M-Pesa's OriginatorConversationID when it answered (equal to $reference on v3), otherwise
+     * $reference itself.
+     */
+    public function send(string $phone, float $amount, string $remarks = 'Owner wallet withdrawal', string $occasion = 'OwnerWithdrawal', ?string $reference = null): array
+    {
+        $reference = $reference ?: self::newReference();
+        $answer    = fn (string $outcome, string $message, ?string $ref = null, array $response = []) => [
+            'outcome'   => $outcome,
+            'success'   => $outcome === self::ACCEPTED,
+            'message'   => $message,
+            'reference' => $ref ?: $reference,
+            'response'  => $response,
         ];
 
-        $response = $this->MpesaRequest($this->url . '/mpesa/b2c/v1/paymentrequest', $payload);
+        // Everything that can fail BEFORE the request leaves: nothing was sent.
+        try {
+            // Embed a server-only secret in the callback URLs so B2CResult/B2CTimeout can
+            // authenticate that a result genuinely came from Safaricom (only Safaricom is
+            // given these URLs) — a forged callback can't carry the token. Prevents a
+            // beneficiary from faking a payout failure to restore their reserved balance.
+            $token = b2cCallbackSecret();
 
-        $result  = $response->json() ?? [];
-        $success = $response->successful()
-            && isset($result['ResponseCode'])
-            && (string) $result['ResponseCode'] === '0';
+            $payload = [
+                'OriginatorConversationID' => $reference,
+                'InitiatorName'      => config('mpesa.initiator_name'),
+                'SecurityCredential' => $this->encryptInitiatorPassword(config('mpesa.initiator_password')),
+                'CommandID'          => 'BusinessPayment',
+                'Amount'             => (int) round($amount),
+                'PartyA'             => config('mpesa.b2c_shortcode') ?: config('mpesa.shortcode'),
+                'PartyB'             => $this->phoneValidator($phone),
+                'Remarks'            => $remarks,
+                'QueueTimeOutURL'    => $this->withCallbackToken(config('mpesa.b2c_timeout_url'), $token),
+                'ResultURL'          => $this->withCallbackToken(config('mpesa.b2c_result_url'), $token),
+                'Occasion'           => $occasion,
+            ];
+            $this->generateAccessToken(); // fetched (or read from cache) now, so a token failure means "not sent"
+        } catch (\Throwable $e) {
+            return $answer(self::NOT_SENT, $e->getMessage());
+        }
 
-        return [
-            'success'   => $success,
-            'message'   => $result['ResponseDescription']
-                ?? $result['errorMessage']
-                ?? $response->body(),
-            'reference' => $result['ConversationID']
-                ?? $result['OriginatorConversationID']
-                ?? null,
-            'response'  => $result,
-        ];
+        try {
+            $response = $this->MpesaRequest($this->url . config('mpesa.b2c_path', '/mpesa/b2c/v3/paymentrequest'), $payload);
+        } catch (\Illuminate\Http\Client\ConnectionException $e) {
+            // cURL 6 (host not found) and 7 (could not connect): the request never reached M-Pesa.
+            // Anything else (a timeout while waiting for the answer) may have been received.
+            return preg_match('/cURL error (6|7):/', $e->getMessage())
+                ? $answer(self::NOT_SENT, $e->getMessage())
+                : $answer(self::UNKNOWN, $e->getMessage());
+        } catch (\Throwable $e) {
+            return $answer(self::UNKNOWN, $e->getMessage());
+        }
+
+        $result = $response->json() ?? [];
+        $ref    = $result['OriginatorConversationID'] ?? $result['ConversationID'] ?? null;
+
+        if ($response->successful() && isset($result['ResponseCode']) && (string) $result['ResponseCode'] === '0') {
+            return $answer(self::ACCEPTED, (string) ($result['ResponseDescription'] ?? 'Accepted'), $ref, $result);
+        }
+
+        // A clear refusal: M-Pesa answered with its own error (a 4xx, or a non-zero ResponseCode).
+        $message = (string) ($result['ResponseDescription'] ?? $result['errorMessage'] ?? $response->body());
+        if ($response->clientError() || (isset($result['ResponseCode']) && (string) $result['ResponseCode'] !== '0')) {
+            return $answer(self::REJECTED, $message, null, $result);
+        }
+
+        // A server error or an answer we can't read: M-Pesa may have taken it.
+        return $answer(self::UNKNOWN, 'HTTP ' . $response->status() . ': ' . mb_substr($message, 0, 200), null, $result);
     }
 
     /** Append the callback authenticity token to a B2C Result/Timeout URL. */

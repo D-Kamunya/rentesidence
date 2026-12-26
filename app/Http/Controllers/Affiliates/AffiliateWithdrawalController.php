@@ -184,30 +184,42 @@ class AffiliateWithdrawalController extends Controller
             // Claim it as PROCESSING before sending, so a second click or a second admin can't send
             // the money twice. Sent OUTSIDE a wrapping transaction: an accepted request must never be
             // lost to a rollback (that would pay the affiliate with no record).
-            if (! $withdrawal->claimStatus(AFFILIATE_WITHDRAWAL_PENDING, ['status' => AFFILIATE_WITHDRAWAL_PROCESSING])) {
+            if (! b2cPayoutsAutomated()) {
+                return response()->json(['success' => false, 'error' => __('Payouts are manual right now: pay by M-Pesa, then mark the request paid.')]);
+            }
+
+            // Our reference goes on WITH the claim, before anything is sent, so its result can always be matched.
+            $reference = MpesaB2CService::newReference();
+            if (! $withdrawal->claimStatus(AFFILIATE_WITHDRAWAL_PENDING, [
+                'status'            => AFFILIATE_WITHDRAWAL_PROCESSING,
+                'settlement_method' => 'b2c',
+                'mpesa_reference'   => $reference,
+            ])) {
                 return response()->json(['success' => false, 'error' => __('Already processed.')]);
             }
-            try {
-                $result = app(MpesaB2CService::class)->send($withdrawal->phone, $withdrawal->amount);
-            } catch (\Throwable $e) {
-                $withdrawal->claimStatus(AFFILIATE_WITHDRAWAL_PROCESSING, ['status' => AFFILIATE_WITHDRAWAL_PENDING]);
-                Log::error('Affiliate B2C send threw: ' . $e->getMessage(), ['withdrawal_id' => $withdrawal->id]);
-                return response()->json(['success' => false, 'error' => __('M-Pesa payout could not be initiated. Please try again.')]);
+
+            $result  = app(MpesaB2CService::class)->send($withdrawal->phone, $withdrawal->amount, 'Affiliate withdrawal', 'AffiliateWithdrawal', $reference);
+            $outcome = $result['outcome'] ?? MpesaB2CService::UNKNOWN;
+
+            if (in_array($outcome, [MpesaB2CService::REJECTED, MpesaB2CService::NOT_SENT], true)) {
+                // No money moved — back to PENDING, safe to retry or settle manually.
+                $withdrawal->claimStatus(AFFILIATE_WITHDRAWAL_PROCESSING, ['status' => AFFILIATE_WITHDRAWAL_PENDING, 'settlement_method' => null, 'mpesa_reference' => null]);
+                Log::warning('Affiliate B2C not sent', ['withdrawal_id' => $withdrawal->id, 'outcome' => $outcome, 'message' => $result['message'] ?? null]);
+                return response()->json(['success' => false, 'error' => $outcome === MpesaB2CService::REJECTED
+                    ? __('M-Pesa rejected the payout: ') . ($result['message'] ?? __('unknown error'))
+                    : __('M-Pesa payout could not be initiated. Please try again.')]);
             }
 
-            if (! ($result['success'] ?? false)) {
-                // Rejected up-front — back to PENDING, safe to retry or settle manually.
-                $withdrawal->claimStatus(AFFILIATE_WITHDRAWAL_PROCESSING, ['status' => AFFILIATE_WITHDRAWAL_PENDING]);
-                Log::warning('Affiliate B2C rejected on send', ['withdrawal_id' => $withdrawal->id, 'message' => $result['message'] ?? null]);
-                return response()->json(['success' => false, 'error' => __('M-Pesa rejected the payout: ') . ($result['message'] ?? __('unknown error'))]);
-            }
+            $withdrawal->update(array_filter([
+                'notes'           => $request->notes,
+                'mpesa_reference' => ($result['reference'] ?? null) !== $reference ? ($result['reference'] ?? null) : null,
+            ], fn ($v) => $v !== null));
 
-            // Accepted → in-flight. Store the correlation ref so B2CResult can find it.
-            $withdrawal->update([
-                'settlement_method' => 'b2c',
-                'mpesa_reference'   => $result['reference'] ?? null,
-                'notes'             => $request->notes,
-            ]);
+            if ($outcome === MpesaB2CService::UNKNOWN) {
+                // M-Pesa may have taken it: held in progress (never sent again) until its result or a person decides.
+                app(\App\Services\Payment\B2CPayoutReconciler::class)->markUnconfirmed($withdrawal, 'the answer to the payout request was lost (' . mb_substr((string) ($result['message'] ?? ''), 0, 120) . ')');
+                return response()->json(['success' => false, 'error' => __('M-Pesa did not answer clearly, so we cannot tell whether the money went out. The request is held as in progress and will not be sent again. Check the M-Pesa statement; Incidents explains how to settle it.')]);
+            }
 
             $recipient = $withdrawal->affiliate?->user;
             if ($recipient) {

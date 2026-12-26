@@ -23,33 +23,10 @@ class ProductOrderController extends Controller
 
     public function index(Request $request)
     {
-        if ($request->ajax()) {
-            return $this->productOrderService->getAllProductOrdersData($request);
-        }
-    
+        // One server-rendered page. (The old datatable ajax branches built links to user.product_order.*
+        // routes that never existed, so any ajax call here was a 500; removed with them.)
         $responseData = $this->productOrderService->getAllProductOrders($request);
         return view('tenant.products.order.index')->with($responseData);
-    }
-
-    public function paidProductOrdersIndex(Request $request)
-    {
-        if ($request->ajax()) {
-            return $this->productOrderService->getPaidProductOrdersData($request);
-        }
-    }
-
-    public function pendingProductOrdersIndex(Request $request)
-    {
-        if ($request->ajax()) {
-            return $this->productOrderService->getPendingProductOrdersData($request);
-        }
-    }
-
-    public function bankPendingProductOrders(Request $request)
-    {
-        if ($request->ajax()) {
-            return $this->productOrderService->getBankPendingProductOrdersData($request);
-        }
     }
 
     public function cancel(Request $request, $id)
