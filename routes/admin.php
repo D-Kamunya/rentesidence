@@ -141,6 +141,9 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['auth', 'a
     Route::post('/wallet/withdrawal/{withdrawal}/approve', [OwnerWalletController::class, 'approveWithdrawal'])->name('wallet.withdrawal.approve');
     Route::post('/wallet/withdrawal/{withdrawal}/mark-paid',[OwnerWalletController::class, 'markPaidWithdrawal'])->name('wallet.withdrawal.mark-paid');
     Route::post('/wallet/withdrawal/{withdrawal}/reject',  [OwnerWalletController::class, 'rejectWithdrawal'])->name('wallet.withdrawal.reject');
+    // B2C payouts still waiting for M-Pesa's answer + the hand decision (ledger 2026-12-26).
+    Route::get('/wallet/payouts-waiting', [\App\Http\Controllers\Admin\PayoutsWaitingController::class, 'index'])->name('wallet.payouts-waiting');
+    Route::post('/wallet/payouts-waiting/{kind}/{id}', [\App\Http\Controllers\Admin\PayoutsWaitingController::class, 'settle'])->whereNumber('id')->name('wallet.payouts-waiting.settle');
     Route::post('/wallet/withdrawal-mode',                 [OwnerWalletController::class, 'setWithdrawalMode'])->name('wallet.withdrawal.mode');
     // Affiliate Withdrawals
     Route::get('/affiliate/withdrawals',                          [AffiliateWithdrawalController::class, 'adminIndex'])->name('affiliate.withdrawals');

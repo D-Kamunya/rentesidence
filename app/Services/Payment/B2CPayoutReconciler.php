@@ -130,6 +130,116 @@ class B2CPayoutReconciler
         }
     }
 
+    /**
+     * How long a payout must have been waiting before a person may decide it by hand. M-Pesa normally answers
+     * within a minute. Deciding "not paid" while its answer is still on the way could send the money twice
+     * (a contradiction alert would follow, but the money would already be out). Ledger 2026-12-26.
+     */
+    public const HAND_SETTLE_AFTER_MINUTES = 10;
+
+    /**
+     * A person decides an unconfirmed payout from the M-Pesa statement: $receipt = it went out (the code on
+     * the statement), null = it did not. ONE path for the screen (Admin\PayoutsWaitingController) and the
+     * command (payouts:settle), so both refuse the same things: a payout already decided, one still inside
+     * the wait, a malformed code, or a code already recorded on another payout (one M-Pesa payment can't pay
+     * two records). Applies through resolve(), the same path as M-Pesa's own result.
+     * Returns ['ok' => bool, 'message' => string].
+     */
+    public function settleByHand(Model $payout, ?string $receipt, ?int $byUserId, string $via): array
+    {
+        $receipt = $receipt !== null ? strtoupper(trim($receipt)) : null;
+        if ($receipt !== null && ! preg_match('/^[A-Z0-9]{10}$/', $receipt)) {
+            return ['ok' => false, 'message' => __('":code" doesn\'t look like an M-Pesa receipt code (10 letters and digits).', ['code' => $receipt])];
+        }
+        $payout->refresh();
+        if (! $this->inFlight($payout)) {
+            return ['ok' => false, 'message' => __('This payout already has an outcome; nothing was changed.')];
+        }
+        $waited = $payout->updated_at ? $payout->updated_at->diffInMinutes(now(), true) : PHP_INT_MAX;
+        if ($waited < self::HAND_SETTLE_AFTER_MINUTES) {
+            return ['ok' => false, 'message' => __('Sent :n minutes ago: M-Pesa usually answers within a minute, and deciding it now could pay twice if its answer is still on the way. Try again after :wait minutes.', ['n' => (int) $waited, 'wait' => self::HAND_SETTLE_AFTER_MINUTES])];
+        }
+        if ($receipt !== null && $this->receiptUsedElsewhere($receipt, $payout)) {
+            return ['ok' => false, 'message' => __('M-Pesa code :code is already recorded on another payout.', ['code' => $receipt])];
+        }
+
+        $this->resolve($payout, $receipt !== null, $receipt,
+            $receipt !== null ? 'Settled by hand from the M-Pesa statement' : 'Not on the M-Pesa statement (settled by hand)', 'manual');
+        $payout->refresh();
+        if ($this->inFlight($payout)) {
+            return ['ok' => false, 'message' => __('Nothing changed: it may have been decided at the same moment. Reload to see its state.')];
+        }
+
+        Log::notice('B2C payout settled by hand', ['kind' => $this->kind($payout), 'id' => $payout->getKey(), 'paid' => $receipt !== null, 'receipt' => $receipt, 'by_user_id' => $byUserId, 'via' => $via]);
+        SystemIncident::where('dedup_key', $this->unconfirmedKey($payout))->whereNull('resolved_by')->update(['resolved_by' => $byUserId]);
+
+        return ['ok' => true, 'message' => $receipt !== null
+            ? __(':what #:id marked paid (M-Pesa :code).', ['what' => ucfirst($this->label($payout)), 'id' => $payout->getKey(), 'code' => $receipt])
+            : __(':what #:id marked not paid.', ['what' => ucfirst($this->label($payout)), 'id' => $payout->getKey()])];
+    }
+
+    private function receiptUsedElsewhere(string $receipt, Model $payout): bool
+    {
+        $others = [
+            [WithdrawalRequest::class, 'mpesa_reference'], [WithdrawalRequest::class, 'transaction_id'], [AffiliateWithdrawal::class, 'transaction_id'],
+            [AffiliateWithdrawal::class, 'mpesa_reference'], [ProductOrder::class, 'refund_reference'],
+            [ReferralPayout::class, 'transaction_id'], [ReferralPayout::class, 'mpesa_reference'],
+        ];
+        foreach ($others as [$class, $column]) {
+            $q = $class::where($column, $receipt);
+            if (get_class($payout) === $class) {
+                $q->whereKeyNot($payout->getKey());
+            }
+            if ($q->exists()) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** How many payouts are waiting for M-Pesa (the menu badge): plain counts, no rows loaded. */
+    public function waitingCount(): int
+    {
+        return WithdrawalRequest::where('status', 'processing')->count()
+            + AffiliateWithdrawal::where('status', AFFILIATE_WITHDRAWAL_PROCESSING)->count()
+            + ProductOrder::where('refund_status', REFUND_STATUS_PROCESSING)->count()
+            + ReferralPayout::where('status', ReferralPayout::STATUS_PROCESSING)->count();
+    }
+
+    /**
+     * Every payout waiting for M-Pesa's answer, oldest first, for the admin screen.
+     * Each row: kind, label, payout, who, phone, amount, reference, since, settleable.
+     */
+    public function waiting(): array
+    {
+        $rows = [];
+        $add  = function (Model $p, ?string $who, ?string $phone, float $amount) use (&$rows) {
+            $rows[] = [
+                'kind' => $this->kind($p), 'label' => $this->label($p), 'payout' => $p, 'who' => $who ?: '—',
+                'phone' => $phone ?: '—', 'amount' => $amount, 'reference' => $this->reference($p),
+                'since' => $p->updated_at,
+                'settleable' => ! $p->updated_at || $p->updated_at->diffInMinutes(now(), true) >= self::HAND_SETTLE_AFTER_MINUTES,
+            ];
+        };
+        foreach (WithdrawalRequest::with('wallet.user')->where('status', 'processing')->get() as $p) {
+            $add($p, $p->wallet?->user?->name, $p->phone, (float) $p->amount);
+        }
+        foreach (AffiliateWithdrawal::with('affiliate.user')->where('status', AFFILIATE_WITHDRAWAL_PROCESSING)->get() as $p) {
+            $add($p, $p->affiliate?->user?->name, $p->phone, (float) $p->amount);
+        }
+        $commission = app(\App\Services\CommissionService::class);
+        foreach (ProductOrder::where('refund_status', REFUND_STATUS_PROCESSING)->get() as $p) {
+            $add($p, \App\Models\User::whereKey($p->user_id)->value('first_name') . ' (order ' . $p->order_id . ')', $commission->refundPhone($p), (float) ($p->refund_amount ?: $p->transaction_amount));
+        }
+        foreach (ReferralPayout::where('status', ReferralPayout::STATUS_PROCESSING)->get() as $p) {
+            $add($p, \App\Models\User::whereKey($p->referrer_user_id)->value('first_name'), $p->phone, (float) $p->amount);
+        }
+        usort($rows, fn ($a, $b) => ($a['since']?->timestamp ?? 0) <=> ($b['since']?->timestamp ?? 0));
+
+        return $rows;
+    }
+
     public function reference(Model $payout): ?string
     {
         return $payout instanceof ProductOrder ? $payout->refund_reference : $payout->mpesa_reference;
@@ -155,7 +265,7 @@ class B2CPayoutReconciler
     {
         match (true) {
             $payout instanceof AffiliateWithdrawal => $this->affiliateWithdrawal($payout, $success, $receipt, $resultDesc, $resultCode),
-            $payout instanceof WithdrawalRequest   => $this->ownerWithdrawal($payout, $success, $resultDesc, $resultCode),
+            $payout instanceof WithdrawalRequest   => $this->ownerWithdrawal($payout, $success, $resultDesc, $resultCode, $receipt),
             $payout instanceof ProductOrder        => app(\App\Services\CommissionService::class)->handleRefundResult($payout, $success, $receipt),
             $payout instanceof ReferralPayout      => app(\App\Services\LandlordReferralService::class)->reconcilePayout($payout, $success, $receipt, $resultDesc),
             default                                => null,
@@ -180,7 +290,7 @@ class B2CPayoutReconciler
                 SystemIncident::SEVERITY_CRITICAL,
                 'M-Pesa payout not confirmed (' . $this->label($payout) . ')',
                 ucfirst(str_replace('-', ' ', $kind)) . ' #' . $payout->getKey() . ': ' . $why . '. It may or may not have been paid, so it is held as in progress and cannot be sent again. '
-                    . 'Look for reference ' . $ref . ' on the M-Pesa statement, then run: php artisan payouts:settle ' . $kind . ' ' . $payout->getKey()
+                    . 'Look for reference ' . $ref . ' on the M-Pesa statement, then record what it shows on Wallets & Withdrawals → Waiting for M-Pesa, or run: php artisan payouts:settle ' . $kind . ' ' . $payout->getKey()
                     . ' --paid=RECEIPT --force (it went out) or --failed --force (it did not). A late M-Pesa result settles it on its own.',
                 ['kind' => $kind, 'ref_id' => $payout->getKey(), 'reference' => $ref, 'why' => $why],
                 $this->unconfirmedKey($payout)
@@ -288,7 +398,7 @@ class B2CPayoutReconciler
      * The owner's balance was debited at request time, so a FAILED payout must refund
      * it (mirrors rejectWithdrawal): restore balance + a credit reversal ledger row.
      */
-    private function ownerWithdrawal(WithdrawalRequest $withdrawal, bool $success, $resultDesc, $resultCode): void
+    private function ownerWithdrawal(WithdrawalRequest $withdrawal, bool $success, $resultDesc, $resultCode, ?string $receipt = null): void
     {
         if ($withdrawal->status !== 'processing') {
             return; // already reconciled, or was never in-flight
@@ -297,7 +407,8 @@ class B2CPayoutReconciler
         $recipient = $withdrawal->wallet?->user;
 
         if ($success) {
-            if (! $withdrawal->claimStatus('processing', ['status' => 'approved', 'processed_at' => now()])) {
+            // The M-Pesa receipt is kept: without it a paid owner payout can't be matched to the statement (ledger 2026-12-26).
+            if (! $withdrawal->claimStatus('processing', ['status' => 'approved', 'processed_at' => now(), 'transaction_id' => $receipt])) {
                 return; // another callback settled it first
             }
 
