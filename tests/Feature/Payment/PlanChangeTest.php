@@ -192,6 +192,28 @@ class PlanChangeTest extends RentPaymentTestCase
         $this->assertSame(1, DB::table('subscription_orders')->where('user_id', self::OWNER)->count());
     }
 
+    /** Round 5 pass 1 (2026-12-27): the route only asked for a login, so any role could buy a plan on its own account. */
+    public function test_only_an_owner_can_open_a_plan_checkout(): void
+    {
+        $this->mock(\App\Centresidence\Services\InfraBillPaymentService::class)
+            ->shouldReceive('outstanding')->andReturn(['total' => 0, 'invoices' => collect()]);
+        DB::table('mpesa_accounts')->insert(['id' => 41, 'label' => 'Platform', 'account_type' => 'PAYBILL', 'gateway_id' => 3, 'owner_user_id' => self::PLATFORM, 'paybill' => '111', 'status' => ACTIVE, 'account_name' => 'CS']);
+        config(['settings.centresidence_mpesa_account_id' => 41]);
+        config(['mpesa.callback_url' => 'https://example.test/api/payment/confirm', 'mpesa.shortcode' => '174379', 'mpesa.passkey' => 'pk']);
+        \Illuminate\Support\Facades\Http::fake(['*/oauth/*' => \Illuminate\Support\Facades\Http::response(['access_token' => 't']),
+            '*/processrequest' => \Illuminate\Support\Facades\Http::response(['ResponseCode' => '0', 'CheckoutRequestID' => 'ws_CO_TENANT', 'MerchantRequestID' => 'm1'])]);
+        $form = ['package_id' => self::GROWTH, 'duration_type' => PACKAGE_DURATION_TYPE_MONTHLY, 'quantity' => 1, 'gateway' => 'mpesa', 'currency' => 'KES', 'mpesa_number' => '0712345678'];
+
+        // A tenant (31): refused before anything is opened or any prompt is sent.
+        $this->actingAs(User::find(31))->post(route('payment.subscription.checkout'), $form)->assertForbidden();
+        $this->assertSame(0, DB::table('subscription_orders')->count(), 'old code opened a plan order on the tenant');
+        \Illuminate\Support\Facades\Http::assertNotSent(fn ($r) => str_contains($r->url(), 'processrequest'));
+
+        // Positive control: the owner's same checkout still opens the order and sends the prompt.
+        $this->actingAs(User::find(self::OWNER))->post(route('payment.subscription.checkout'), $form);
+        $this->assertSame(1, DB::table('subscription_orders')->where('user_id', self::OWNER)->count());
+    }
+
     public function test_the_payment_prompt_includes_a_bundled_infrastructure_bill(): void
     {
         // Until 2026-12-14 only the plan was charged, yet the paid order cleared the bundled infra bill.

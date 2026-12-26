@@ -35,6 +35,16 @@ class PaymentController extends Controller
 
     public function checkout(CheckoutRequest $request)
     {
+        // No active landlord relationship → no paying an old balance into a closed tenancy (round 5 pass 2,
+        // 2026-12-27). The pay page, the pay link (410) and the one-PIN bundle already refused; a direct POST here
+        // didn't, so a moved-out tenant could still push money to the defunct account.
+        if (auth()->user()->isOwnerlessTenant()) {
+            $msg = __('This invoice can no longer be paid — your tenancy has ended.');
+            return ($request->expectsJson() || $request->ajax())
+                ? response()->json(['success' => false, 'error' => $msg])
+                : redirect()->route('tenant.invoice.index')->with('error', $msg);
+        }
+
         $invoice = Invoice::where('owner_user_id', auth()->user()->owner_user_id)
             ->where('tenant_id', auth()->user()->tenant->id)
             ->findOrFail($request->invoice_id);

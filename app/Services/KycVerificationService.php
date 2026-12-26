@@ -185,7 +185,13 @@ class KycVerificationService
 
             $kycVerification->tenant_id = auth()->user()->tenant->id ?? $request->tenant_id;
             $kycVerification->owner_user_id = auth()->user()->owner_user_id; // for tenant upload
-            $kycVerification->kyc_config_id = $request->kyc_config_id;
+            // A re-submit keeps the document's own type; only a new upload takes the posted one, and that one
+            // was proved to be this owner's above (money sweep round 5, 2026-12-27: a re-submit could relabel
+            // the tenant's document with any owner's KYC type id).
+            if (! ($kycVerification->exists && $kycVerification->kyc_config_id)) {
+                $kycConfig ??= KycConfig::where('owner_user_id', auth()->user()->owner_user_id)->findOrFail($request->kyc_config_id);
+                $kycVerification->kyc_config_id = $kycConfig->id;
+            }
             $kycVerification->save();
             DB::commit();
             $message = $request->id ? __(UPDATED_SUCCESSFULLY) : __(CREATED_SUCCESSFULLY);
