@@ -121,6 +121,11 @@
                                 <span>{{ $owner->caretaker_dispatch_enabled
                                     ? __('When a tenant buys, your on-site caretaker sees it in their Dispatch queue and delivers it.')
                                     : __('Marketplace orders won\'t appear in any caretaker\'s queue — you\'ll organise delivery yourself.') }}</span>
+                                @if($owner->caretaker_dispatch_enabled && ($hasMaintainer ?? false) && ! ($caretakerOnProperty ?? false))
+                                    {{-- On, but no property has a caretaker: their queue shows orders by property, so it stays empty. --}}
+                                    <span class="dispatch-cfg__warn">{{ __('None of your properties has a caretaker assigned yet, so orders won\'t reach them.') }}
+                                        <a href="{{ route('owner.maintainer.index') }}">{{ __('Assign one') }}</a></span>
+                                @endif
                             </div>
                         </div>
                         @if($owner->caretaker_dispatch_enabled || ($hasMaintainer ?? false))
@@ -135,9 +140,8 @@
                         @else
                             {{-- No caretaker on the account — can't delegate dispatch to a non-existent actor. --}}
                             <div style="text-align:right;">
-                                <button type="button" class="dispatch-cfg__btn" disabled
-                                        style="opacity:.5;cursor:not-allowed;">{{ __('Let my caretaker dispatch') }}</button>
-                                <div style="font-size:11.5px;color:#9ca3af;margin-top:5px;max-width:220px;">{{ __('Add a caretaker (maintainer) to your account first to delegate dispatch.') }}</div>
+                                <a href="{{ route('owner.maintainer.index', ['add' => 1]) }}" class="dispatch-cfg__btn d-inline-block text-decoration-none">{{ __('Add a caretaker') }}</a>
+                                <div style="font-size:11.5px;color:#6b7280;margin-top:5px;max-width:240px;margin-left:auto;">{{ __('Add a caretaker (maintainer) and assign them to your properties, then come back to let them dispatch.') }}</div>
                             </div>
                         @endif
                     </div>
@@ -147,6 +151,8 @@
                         .dispatch-cfg__info i { font-size:22px; color:#185FA5; flex:none; margin-top:1px; }
                         .dispatch-cfg__info strong { display:block; font-size:14px; color:#111827; }
                         .dispatch-cfg__info span { font-size:12.5px; color:#6b7280; line-height:1.5; }
+                        .dispatch-cfg__info .dispatch-cfg__warn { display:block; margin-top:4px; color:#854F0B; }
+                        .dispatch-cfg__warn a { color:#185FA5; font-weight:600; }
                         .dispatch-cfg__btn { background:#fff; color:#185FA5; border:0.5px solid #B5D4F4; border-radius:9px; font-size:13px; font-weight:600; padding:9px 16px; cursor:pointer; white-space:nowrap; }
                         .dispatch-cfg__btn:hover { background:#185FA5; color:#fff; }
                     </style>

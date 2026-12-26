@@ -741,6 +741,28 @@ if (!function_exists('defaultFreePackage')) {
     }
 }
 
+if (!function_exists('marketplaceSavingVsFree')) {
+    /**
+     * How many percentage points less marketplace commission a plan pays than the Free plan.
+     * Our take on a sale = category rate + plan markup - plan discount (CommissionService, 3% floor),
+     * so a plan's saving = (Free's markup - discount) - (its markup - discount). Free shows none:
+     * the gap is the upgrade nudge. Works on any plan row carrying the two columns.
+     */
+    function marketplaceSavingVsFree($plan): float
+    {
+        static $cache = [];   // once per request (keyed by the app instance, so tests never share it)
+        $key = spl_object_id(app());
+        if (! array_key_exists($key, $cache)) {
+            $free        = defaultFreePackage();
+            $cache       = [$key => $free ? (float) $free->commission_markup - (float) $free->commission_discount : 0.0];
+        }
+        $freeNet = $cache[$key];
+        $net = (float) ($plan->commission_markup ?? 0) - (float) ($plan->commission_discount ?? 0);
+
+        return max(0.0, round($freeNet - $net, 2));
+    }
+}
+
 if (!function_exists('grantFreeWelcomeSms')) {
     /**
      * One-time welcome SMS grant for a new FREE-plan owner — a small taste so they can send their

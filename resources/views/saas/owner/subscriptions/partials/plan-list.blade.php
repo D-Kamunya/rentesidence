@@ -605,8 +605,8 @@
                         - Up to {{ $plan->max_marketplace_listings }} Marketplace listings 
                     @endif
 
-                    @if($plan->commission_discount ?? null)
-                        - {{ $plan->commission_discount }}% discount applied
+                    @if(marketplaceSavingVsFree($plan) > 0)
+                        - {{ rtrim(rtrim(number_format(marketplaceSavingVsFree($plan), 2), '0'), '.') }}% less marketplace commission than Free
                     @endif
 
                     - {{ (int) ($plan->monthly_sms_credits ?? 0) }} free SMS
@@ -685,10 +685,8 @@
 
                     - {{ rtrim(rtrim(number_format((float) config('centresidence.billing.transaction_fee_percentage', 1), 2), '0'), '.') }}% per transaction
 
-                    @if(($plan->commission_markup ?? null) || ($plan->commission_discount ?? null))
-                        @if($plan->commission_discount ?? null)
-                            - {{ $plan->commission_discount }}% discount applied
-                        @endif
+                    @if(marketplaceSavingVsFree($plan) > 0)
+                        - {{ rtrim(rtrim(number_format(marketplaceSavingVsFree($plan), 2), '0'), '.') }}% less marketplace commission than Free
                     @endif
                     <b> - No monthly fee </b>
                 </p>
@@ -809,6 +807,12 @@
                         <svg class="cpm-feat-icon" width="11" height="11" viewBox="0 0 11 11" fill="none"><path d="M2 5.5L4.5 8L9 3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
                         {{ $plan->max_auto_invoice == -1 ? 'Unlimited auto-invoices' : $plan->max_auto_invoice . ' auto-invoices' }}
                     </li>
+                    @if(marketplaceSavingVsFree($plan) > 0)
+                    <li>
+                        <svg class="cpm-feat-icon" width="11" height="11" viewBox="0 0 11 11" fill="none"><path d="M2 5.5L4.5 8L9 3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                        {{ rtrim(rtrim(number_format(marketplaceSavingVsFree($plan), 2), '0'), '.') }}% less marketplace commission than Free
+                    </li>
+                    @endif
                     @if($plan->ticket_support == ACTIVE)
                     <li>
                         <svg class="cpm-feat-icon cpm-feat-icon--blue" width="11" height="11" viewBox="0 0 11 11" fill="none"><path d="M2 5.5L4.5 8L9 3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
