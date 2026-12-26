@@ -329,7 +329,7 @@
                                             {{-- SL + pick (unpaid, payable invoices only) --}}
                                             <td class="inv-td" style="color:#9ca3af;font-size:11px;white-space:nowrap;">
                                                 @if (in_array((int) $invoice->id, $payIds, true))
-                                                    <input type="checkbox" class="inv-pick cs-bundle__pick" value="{{ $invoice->id }}" data-amount="{{ (float) $invoice->amount }}" @checked(in_array((int) $invoice->id, $preselect, true))
+                                                    <input type="checkbox" class="inv-pick cs-bundle__pick" value="{{ $invoice->id }}" data-amount="{{ mpesaWholeShillings($invoice->amount) }}" @checked(in_array((int) $invoice->id, $preselect, true))
                                                            aria-label="{{ __('Pay :no', ['no' => $invoice->invoice_no]) }}">
                                                 @endif
                                                 {{ $loop->iteration }}
@@ -505,7 +505,7 @@
                                         data-none="{{ __('Tick invoices to pay') }}"
                                         data-unit-none="{{ __('Nothing selected yet') }}"
                                         data-unit-one="{{ __('1 invoice selected') }}" data-unit="{{ __(':count invoices selected') }}"></button>
-                                <button type="button" class="inv-paypanel__all" data-cs-bundle-select-all>{{ __('Select all unpaid (:amount)', ['amount' => 'KES ' . number_format((float) $bundleRows->sum('amount'))]) }}</button>
+                                <button type="button" class="inv-paypanel__all" data-cs-bundle-select-all>{{ __('Select all unpaid (:amount)', ['amount' => 'KES ' . number_format(\App\Services\Payment\RentBundleService::charge($bundleRows))]) }}</button>
                                 <p class="inv-paypanel__hint">{{ __('One M-Pesa prompt goes to this phone. Enter your PIN once; each invoice gets its own receipt.') }}</p>
                             </div>
                         </aside>
@@ -1173,7 +1173,7 @@
                     @endif
                 </div>
                 <div class="pur-foot">
-                    @php $purDue = isset($bundleRows) ? (float) $bundleRows->sum('amount') : 0; @endphp
+                    @php $purDue = isset($bundleRows) ? \App\Services\Payment\RentBundleService::charge($bundleRows) : 0; @endphp
                     @if (!empty($upcomingRentMonths))
                         <div class="pur-sum">
                             <span class="pur-sum__n" id="purCount">{{ __('No months selected') }}</span>

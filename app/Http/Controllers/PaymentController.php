@@ -722,17 +722,23 @@ class PaymentController extends Controller
         $deposit_slip_id = null,
         $mpesa_transaction_code = null
     ) {
+        // An M-Pesa prompt charges whole shillings (rounded up): the order records what is charged, so
+        // the owner is credited what actually arrives. A typed-in M-Pesa code, bank or cash: as billed.
+        $charge = ($gateway->slug === 'mpesa' && $mpesa_transaction_code === null)
+            ? mpesaWholeShillings($invoice->amount)
+            : (float) $invoice->amount;
+
         return Order::create([
             'user_id'                => auth()->id() ?? $invoice->tenant->user_id,
             'invoice_id'             => $invoice->id,
-            'amount'                 => $invoice->amount,
+            'amount'                 => $charge,
             'system_currency'        => Currency::where('current_currency', 'on')->first()->currency_code,
             'gateway_id'             => $gateway->id,
             'gateway_currency'       => $gatewayCurrency->currency,
             'conversion_rate'        => $gatewayCurrency->conversion_rate,
-            'subtotal'               => $invoice->amount,
-            'total'                  => $invoice->amount,
-            'transaction_amount'     => $invoice->amount * $gatewayCurrency->conversion_rate,
+            'subtotal'               => $charge,
+            'total'                  => $charge,
+            'transaction_amount'     => $charge * $gatewayCurrency->conversion_rate,
             'payment_status'         => INVOICE_STATUS_PENDING,
             'bank_id'                => $bank_id,
             'bank_name'              => $bank_name,

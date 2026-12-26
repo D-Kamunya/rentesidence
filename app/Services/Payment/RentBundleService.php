@@ -60,7 +60,7 @@ class RentBundleService
         }
         $invoices = $ids->map(fn ($id) => $payable[$id])->sortBy(fn ($i) => [$i->due_date, $i->id])->values();
 
-        $total = (float) $invoices->sum('amount');
+        $total = self::charge($invoices);
         $cap   = (float) config('mpesa.stk_max_amount', 250000);
         if ($total > $cap) {
             return __('That comes to KES :total, above the M-Pesa limit of KES :cap for one payment. Pay fewer invoices now and the rest after.', [
@@ -86,25 +86,27 @@ class RentBundleService
                 'owner_user_id'    => $first->owner_user_id,
                 'gateway_id'       => $gateway->id,
                 'mpesa_account_id' => $mpesaAccount->id ?? null,
-                'total'            => round((float) $invoices->sum('amount'), 2),
+                'total'            => self::charge($invoices),
                 'invoice_count'    => $invoices->count(),
                 'status'           => PaymentBundle::STATUS_PENDING,
             ]);
 
             $currency = optional(Currency::where('current_currency', 'on')->first())->currency_code;
             foreach ($invoices as $invoice) {
+                // Each month carries its whole-shilling share, so the months add up to the prompt exactly.
+                $charge = mpesaWholeShillings($invoice->amount);
                 Order::create([
                     'user_id'            => $userId,
                     'invoice_id'         => $invoice->id,
                     'bundle_id'          => $bundle->id,
-                    'amount'             => $invoice->amount,
+                    'amount'             => $charge,
                     'system_currency'    => $currency,
                     'gateway_id'         => $gateway->id,
                     'gateway_currency'   => $gatewayCurrency->currency,
                     'conversion_rate'    => $gatewayCurrency->conversion_rate,
-                    'subtotal'           => $invoice->amount,
-                    'total'              => $invoice->amount,
-                    'transaction_amount' => $invoice->amount * $gatewayCurrency->conversion_rate,
+                    'subtotal'           => $charge,
+                    'total'              => $charge,
+                    'transaction_amount' => $charge * $gatewayCurrency->conversion_rate,
                     'payment_status'     => ORDER_PAYMENT_STATUS_PENDING,
                 ]);
             }
@@ -171,10 +173,17 @@ class RentBundleService
         }
 
         if ($surplus->isNotEmpty()) {
+            // Whose till holds the money decides who can refund it: the platform's (admin) or the owner's own.
+            $ownTill = (int) optional(Gateway::find($bundle->gateway_id))->owner_user_id === (int) $bundle->owner_user_id;
             $this->incident('One-PIN rent payment covered a month already paid', $bundle,
                 'Bundle #' . $bundle->id . ' (code ' . ($receipt ?? '?') . ') included ' . $surplus->count() . ' month(s) already paid another way: '
                 . $surplus->map(fn ($o) => 'invoice #' . $o->invoice_id . ' KES ' . number_format((float) $o->amount, 2))->implode(', ')
-                . '. That money was received but not applied: refund it or issue a credit note.');
+                . ($ownTill
+                    ? '. That money went to the owner\'s own till and was not applied; the owner has been asked to refund the tenant.'
+                    : '. That money was received but not applied: refund it or issue a credit note.'));
+            if ($ownTill) {
+                $this->tellOwnerToRefund($bundle, $surplus, $receipt);
+            }
         }
 
         return ['settled' => $settled, 'surplus' => $surplus];
@@ -196,6 +205,15 @@ class RentBundleService
         });
     }
 
+    /**
+     * What one prompt for these invoices charges: each month rounded up to the whole shilling (M-Pesa
+     * carries no cents), then added. The same sum the months' own orders record.
+     */
+    public static function charge(Collection $invoices): float
+    {
+        return (float) $invoices->sum(fn ($inv) => mpesaWholeShillings($inv->amount));
+    }
+
     /** True while this month sits in a pending bundle started in the last few minutes (single checkout must wait). */
     public static function inPendingBundle(Invoice $invoice): bool
     {
@@ -215,6 +233,28 @@ class RentBundleService
             ->whereNotNull('payment_id')
             ->where('created_at', '>=', now()->subMinutes((int) config('mpesa.bundle_lock_minutes', 3)))
             ->exists();
+    }
+
+    /** The owner holds money for months already paid: only they can give it back. Never throws. */
+    private function tellOwnerToRefund(PaymentBundle $bundle, Collection $surplus, ?string $receipt): void
+    {
+        try {
+            $months = $surplus->map(fn ($o) => optional(Invoice::withTrashed()->find($o->invoice_id))->invoice_no ?? ('#' . $o->invoice_id))->implode(', ');
+            // The bell hides a null sender (inner join): an admin is the system sender.
+            $systemSender = \App\Models\User::where('role', USER_ROLE_ADMIN)->min('id');
+            addNotification(
+                __('Rent paid twice'),
+                __('The tenant\'s combined payment (code :code) also covered :invoices, already paid another way. KES :amt of it is in your till and was not applied. Please refund the tenant.', [
+                    'code' => $receipt ?? '?', 'invoices' => $months, 'amt' => number_format((float) $surplus->sum('amount'), 2),
+                ]),
+                route('owner.invoice.index'),
+                null,
+                (int) $bundle->owner_user_id,
+                $systemSender ? (int) $systemSender : null
+            );
+        } catch (\Throwable $e) {
+            Log::critical('Bundle surplus could not be reported to the owner', ['bundle_id' => $bundle->id, 'error' => $e->getMessage()]);
+        }
     }
 
     private function incident(string $title, PaymentBundle $bundle, string $body): void

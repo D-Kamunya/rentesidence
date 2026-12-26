@@ -37,10 +37,12 @@ class RentOrderSettler
             // so it and this confirmation can never both win.
             $locked = Invoice::whereKey($order->invoice_id)->lockForUpdate()->first();
 
-            // Paid some other way meanwhile: never settle the same invoice twice (as the one-PIN bundle
-            // does). The money is received but not applied: the order closes with its receipt for the
-            // record, nobody is credited, and someone is told to refund it.
-            if ($locked && (int) $locked->status === INVOICE_STATUS_PAID && (int) $locked->order_id !== (int) $order->id) {
+            // Paid some other way meanwhile, or the invoice was deleted while the prompt was out: never
+            // settle it (as the one-PIN bundle does). The money is received but not applied: the order
+            // closes with its receipt for the record, nobody is credited, and someone is told to refund
+            // it. (A deleted invoice used to slip through: the order went paid, the owner was never
+            // credited for money in the platform account, and nobody was told.)
+            if (! $locked || ((int) $locked->status === INVOICE_STATUS_PAID && (int) $locked->order_id !== (int) $order->id)) {
                 $closed = array_filter(['payment_status' => ORDER_PAYMENT_STATUS_CANCELLED, 'payment_id' => $paymentId,
                     'mpesa_transaction_code' => $mpesaReceipt, 'updated_at' => now()], fn ($v) => $v !== null);
                 $surplus = Order::where('id', $order->id)->where('payment_status', ORDER_PAYMENT_STATUS_PENDING)->update($closed) === 1;
@@ -67,14 +69,10 @@ class RentOrderSettler
                 return false;
             }
 
-            $invoice = Invoice::find($order->invoice_id);
-            if ($invoice) {
-                $invoice->status   = INVOICE_STATUS_PAID;
-                $invoice->order_id = $order->id;
-                $invoice->save();
-            } else {
-                Log::warning('RentOrderSettler: invoice not found for a paid order', ['order_id' => $order->id, 'invoice_id' => $order->invoice_id]);
-            }
+            $invoice = $locked;
+            $invoice->status   = INVOICE_STATUS_PAID;
+            $invoice->order_id = $order->id;
+            $invoice->save();
 
             return true;
         });
@@ -94,8 +92,9 @@ class RentOrderSettler
             app(\App\Services\DepositService::class)->recordFromPaidInvoice($invoice);
         }
 
-        if ($invoice && $order->isPlatformRoutedRent()) {
-            $this->creditOwner($order);
+        // Financing and bills are taken out of the owner's credit, so they run only once the credit
+        // exists: deducting after a failed credit drew the wallet down for money never put in it.
+        if ($invoice && $order->isPlatformRoutedRent() && $this->creditOwner($order)) {
             $this->settleCentresidence($order, $invoice);
         }
 
@@ -139,19 +138,26 @@ class RentOrderSettler
         }
     }
 
-    /** The owner's wallet credit (rent less 1%) for money that landed in the platform account. */
-    private function creditOwner(Order $order): void
+    /**
+     * The owner's wallet credit (rent less 1%) for money that landed in the platform account.
+     * True when the order has its credit (now or from before); false when crediting failed.
+     */
+    private function creditOwner(Order $order): bool
     {
         // Belt and braces: the claim already makes this once-only; a pre-existing credit (e.g. from
         // before this settler) must still never be doubled.
         if (WalletTransaction::where('invoice_order_id', $order->id)->exists()) {
-            return;
+            return true;
         }
         try {
             (new \App\Services\CommissionService())->processRentCommission($order);
+
+            return true;
         } catch (\Throwable $e) {
             Log::error('Rent commission failed after settlement', ['order_id' => $order->id, 'error' => $e->getMessage()]);
             $this->incident('Owner wallet credit failed after a rent payment', $order, $e);
+
+            return false;
         }
     }
 
@@ -193,13 +199,14 @@ class RentOrderSettler
             $invoice  = Invoice::withTrashed()->find($order->invoice_id);
             $amount   = number_format((float) $order->transaction_amount, 2);
             $code     = $order->mpesa_transaction_code ?: ($order->payment_id ?: '?');
+            $deleted  = ! $invoice || $invoice->trashed();
 
             app(\App\Services\SystemIncidentService::class)->report(
                 \App\Models\SystemIncident::TYPE_CALLBACK_EXCEPTION,
                 \App\Models\SystemIncident::SEVERITY_CRITICAL,
-                'Rent payment received for an invoice already paid',
+                $deleted ? 'Rent payment received for a deleted invoice' : 'Rent payment received for an invoice already paid',
                 'Order #' . $order->id . ' (code ' . $code . ', KES ' . $amount . ') paid invoice #' . $order->invoice_id
-                    . ', which was already paid another way. ' . ($platform
+                    . ($deleted ? ', which had been deleted. ' : ', which was already paid another way. ') . ($platform
                         ? 'The money is in the platform account and was not applied: refund the tenant or issue a credit note.'
                         : 'The money went to the owner\'s own till and was not applied; the owner has been asked to refund the tenant.'),
                 ['order_id' => $order->id, 'invoice_id' => $order->invoice_id, 'platform' => $platform],
@@ -210,9 +217,12 @@ class RentOrderSettler
                 // The bell hides a null sender (inner join): an admin is the system sender.
                 $systemSender = \App\Models\User::where('role', USER_ROLE_ADMIN)->min('id');
                 addNotification(
-                    __('Rent paid twice'),
-                    __('Invoice :inv was already paid, and the tenant has also paid KES :amt to your till (code :code). Please refund the tenant.',
-                        ['inv' => $invoice->invoice_no, 'amt' => $amount, 'code' => $code]),
+                    $deleted ? __('Rent paid on a deleted invoice') : __('Rent paid twice'),
+                    $deleted
+                        ? __('The tenant paid KES :amt to your till (code :code) for invoice :inv, which you had deleted. Please refund the tenant or apply it to another invoice.',
+                            ['inv' => $invoice->invoice_no, 'amt' => $amount, 'code' => $code])
+                        : __('Invoice :inv was already paid, and the tenant has also paid KES :amt to your till (code :code). Please refund the tenant.',
+                            ['inv' => $invoice->invoice_no, 'amt' => $amount, 'code' => $code]),
                     route('owner.invoice.index'),
                     null,
                     (int) $invoice->owner_user_id,

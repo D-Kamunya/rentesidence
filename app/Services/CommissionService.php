@@ -488,22 +488,24 @@ class CommissionService
         // Get or create wallet
         $wallet = OwnerWallet::forUser($ownerUserId);
 
-        // Credit wallet
-        $wallet->increment('balance', $netAmount);
+        // The balance and its ledger line move together or not at all: a failure between the two used
+        // to leave the wallet credited with no line behind it (books:check "wallet_ledger").
+        $walletTransaction = DB::transaction(function () use ($wallet, $order, $grossAmount, $rate, $commissionAmount, $netAmount, $invoice) {
+            $wallet->increment('balance', $netAmount);
 
-        // Log transaction
-       $walletTransaction = WalletTransaction::create([
-            'owner_wallet_id'    => $wallet->id,
-            'product_order_id'   => null,
-            'invoice_order_id'   => $order->id,
-            'transaction_source' => 'rent',
-            'gross_amount'       => $grossAmount,
-            'commission_rate'    => $rate,
-            'commission_amount'  => $commissionAmount,
-            'net_amount'         => $netAmount,
-            'type'               => 'credit',
-            'description'        => "payment — Invoice #{$invoice->invoice_no}",
-        ]);
+            return WalletTransaction::create([
+                'owner_wallet_id'    => $wallet->id,
+                'product_order_id'   => null,
+                'invoice_order_id'   => $order->id,
+                'transaction_source' => 'rent',
+                'gross_amount'       => $grossAmount,
+                'commission_rate'    => $rate,
+                'commission_amount'  => $commissionAmount,
+                'net_amount'         => $netAmount,
+                'type'               => 'credit',
+                'description'        => "payment — Invoice #{$invoice->invoice_no}",
+            ]);
+        });
 
         // ── Affiliate commission (15% of our 1%) ───────────────────
         try {

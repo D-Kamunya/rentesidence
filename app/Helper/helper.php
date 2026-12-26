@@ -1967,6 +1967,20 @@ if (!function_exists('mpesaStkConfirmed')) {
     }
 }
 
+if (!function_exists('mpesaWholeShillings')) {
+    /**
+     * What M-Pesa will actually charge for an amount: whole shillings, rounded UP so the bill is always
+     * covered (a pro-rated 9,666.67 is charged 9,667). The STK push only carries whole shillings; it
+     * used to drop the cents, so the tenant paid 9,666 while the owner was credited 9,666.67, and a
+     * one-PIN bundle with cents never matched its total. Every M-Pesa rent order records this amount,
+     * so what we credit is what arrived. Money sweep, 2026-12-26.
+     */
+    function mpesaWholeShillings($amount): float
+    {
+        return (float) ceil(round((float) $amount, 2));
+    }
+}
+
 if (!function_exists('maskPhone')) {
     /**
      * Mask a phone number for display on a BEARER (unauthenticated, forwardable)
