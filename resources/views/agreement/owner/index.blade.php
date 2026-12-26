@@ -175,7 +175,7 @@
                 {{-- Custom qty --}}
                 <div class="agc-custom-row">
                     <input type="number" id="bcQty" class="agc-custom-input" min="1" max="1000" value="10" placeholder="{{ __('Custom qty') }}">
-                    <span class="agc-custom-total">{{ __('Total') }}: <span id="bcTotal">{{ currencyPrice($eligibility['price'] * 10) }}</span></span>
+                    <span class="agc-custom-total">{{ __('Total') }}: <span id="bcTotal">{{ currencyPrice(mpesaWholeShillings($eligibility['price'] * 10)) }}</span></span>
                 </div>
 
                 {{-- Phone --}}
@@ -212,7 +212,9 @@
     var packs   = document.querySelectorAll('.agc-pack-btn');
 
     function fmt(n){ return symbol + Number(n).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}); }
-    function recalc(){ var q = Math.max(1, parseInt(qtyEl.value||'0',10)); totalEl.textContent = fmt(q * price); }
+    // What M-Pesa charges: whole shillings, rounded up (the server records the same).
+    function charge(q){ return Math.ceil(Math.round(q * price * 100) / 100); }
+    function recalc(){ var q = Math.max(1, parseInt(qtyEl.value||'0',10)); totalEl.textContent = fmt(charge(q)); }
     function highlight(q){ packs.forEach(function(p){ p.classList.toggle('active', parseInt(p.getAttribute('data-qty'),10) === q); }); }
 
     // Money-safety: the Pay button requires a second, amount-showing confirmation before it
@@ -247,7 +249,7 @@
         // tap actually charges. Prevents an accidental/mis-typed quantity being paid unseen.
         if (!confirming) {
             confirming = true;
-            var totalStr = fmt(qty * price);
+            var totalStr = fmt(charge(qty));
             msgEl.style.color = '#b45309';
             msgEl.textContent = "{{ __('You will pay') }} " + totalStr + " {{ __('for') }} " + qty + " {{ __('credit(s). Tap again to confirm.') }}";
             payBtn.innerHTML = "{{ __('Confirm') }} " + totalStr + " →";
@@ -258,7 +260,7 @@
         clearTimeout(confirmReset); confirming = false;
 
         payBtn.disabled = true; msgEl.style.color = ''; msgEl.textContent = '';
-        showPreloader(fmt(qty * price));
+        showPreloader(fmt(charge(qty)));
 
         fetch(url, {
             method:'POST',

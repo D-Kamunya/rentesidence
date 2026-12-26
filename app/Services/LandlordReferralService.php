@@ -255,13 +255,19 @@ class LandlordReferralService
     }
 
     /**
-     * Real money the owner has moved THROUGH us — the second "real customer" signal, for an
-     * owner who monetizes without ever buying a subscription (e.g. a transaction-mode owner
-     * earning us rent commission). Sums paid subscription orders + the gross of every wallet
-     * CREDIT (rent / marketplace / token net all land here). A phantom owner has neither, so
-     * this can't be farmed. Guarded so it degrades to 0 on a bare/partial schema.
+     * What this owner has EARNED US: the second "real customer" signal, for an owner who monetizes
+     * without ever buying a subscription (e.g. a transaction-mode owner earning us rent commission).
+     * Counts our revenue only: plan payments (the plan's price, without any bundled equipment bill)
+     * plus our commission on rent and shop sales, net of shop refunds.
+     *
+     * It used to add up the GROSS of every wallet credit: KES 1,000 of rent passed through a fake
+     * owner (KES 10 in fees to us) confirmed a KES 500 reward, so the "real customer" bar could be
+     * farmed for 1% of it (money sweep round 3, pass 2, 2026-12-27). Utility tokens are left out
+     * until the financing audit separates our commission from facility deductions on those rows;
+     * leaving a stream out only delays a reward, it never pays one early.
+     * Guarded so it degrades to 0 on a bare/partial schema.
      */
-    public function realMoneyThroughUsForOwnerUser(int $ownerUserId): float
+    public function ourRevenueFromOwnerUser(int $ownerUserId): float
     {
         $total = 0.0;
 
@@ -270,20 +276,22 @@ class LandlordReferralService
                 ->where('user_id', $ownerUserId)
                 ->where('payment_status', ORDER_PAYMENT_STATUS_PAID)
                 ->whereNull('deleted_at')
-                ->sum('amount');
+                ->sum(DB::raw('COALESCE(transaction_amount, 0) - COALESCE(infra_amount, 0)'));
         }
 
         if (Schema::hasTable('owner_wallets') && Schema::hasTable('wallet_transactions')) {
             $walletId = DB::table('owner_wallets')->where('user_id', $ownerUserId)->value('id');
             if ($walletId) {
+                // Shop refunds are 'refund' rows carrying our commission back as a negative amount.
                 $total += (float) DB::table('wallet_transactions')
                     ->where('owner_wallet_id', $walletId)
-                    ->where('type', 'credit')
-                    ->sum('gross_amount');
+                    ->whereIn('transaction_source', ['rent', 'marketplace'])
+                    ->whereIn('type', ['credit', 'refund'])
+                    ->sum('commission_amount');
             }
         }
 
-        return $total;
+        return round($total, 2);
     }
 
     /**
@@ -322,7 +330,7 @@ class LandlordReferralService
                 continue;
             }
 
-            if ($this->realMoneyThroughUsForOwnerUser((int) $ownerUserId) >= $threshold) {
+            if ($this->ourRevenueFromOwnerUser((int) $ownerUserId) >= $threshold) {
                 if ($this->confirmForOwner($ownerId, 'revenue_threshold')) {
                     $confirmed++;
                 }
