@@ -76,9 +76,42 @@ class ProductOrder extends Model
             && $this->created_at->gte(now()->subHours(max(1, (int) config('payments.reconcile.give_up_hours', 24))));
     }
 
+    /**
+     * Is a refund under way or done (asked for, being sent, failed and awaiting the admin's retry, or sent)?
+     * While it is, nothing may pay the seller: a FAILED refund is an approved one that will be retried.
+     */
+    public function refundInPlay(): bool
+    {
+        return in_array($this->refund_status, [REFUND_STATUS_REQUESTED, REFUND_STATUS_PROCESSING, REFUND_STATUS_FAILED, REFUND_STATUS_REFUNDED], true);
+    }
+
+    /**
+     * Can the buyer tap "Confirm receipt" now (which pays the seller)? Delivered, paid, money held, no refund
+     * in play. One rule for the button and the server check; queries use scopeAwaitingBuyerConfirmation.
+     */
+    public function canBuyerConfirm(): bool
+    {
+        return (int) $this->fulfilment_status >= FULFILMENT_DELIVERED
+            && (int) $this->payment_status === ORDER_PAYMENT_STATUS_PAID
+            && $this->settlement_status === SETTLEMENT_STATUS_HELD
+            && ! $this->refundInPlay();
+    }
+
     public static function paymentInFlightMessage(): string
     {
         return __('A payment for this order is still being confirmed. Please wait a few minutes and try again.');
+    }
+
+    /**
+     * Delivered orders waiting for the buyer's "Confirm receipt": paid, money held, no refund asked, sent or
+     * failed. One rule for the button's neighbours: the tenant's menu badge and the confirm-receipt popup.
+     */
+    public function scopeAwaitingBuyerConfirmation($query)
+    {
+        return $query->where('payment_status', PRODUCT_ORDER_STATUS_PAID)
+            ->where('settlement_status', SETTLEMENT_STATUS_HELD)
+            ->where('fulfilment_status', '>=', FULFILMENT_DELIVERED)
+            ->whereNull('refund_status');
     }
 
     public function scopeOrderPending($query)

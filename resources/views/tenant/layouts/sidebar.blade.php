@@ -47,7 +47,7 @@
                 <li class="{{ @$navProductOrdersMMActiveClass }}">
                     <a href="{{ route('tenant.order.index') }}" data-tour="tenant-shop" class="{{ @$navProductOrderActiveClass }}">
                         <i class="ri-bill-line"></i>
-                        <span>{{ __('Product Orders') }}</span>
+                        <span>{{ __('Product Orders') }}@include('partials.nav-count', ['n' => $navBadges['orders_to_confirm'] ?? 0])</span>
                     </a>
                 </li>
                 @if (\Illuminate\Support\Facades\Schema::hasTable('property_modules') &&

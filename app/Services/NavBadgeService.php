@@ -54,8 +54,11 @@ class NavBadgeService
                 if (! $ownerId) {
                     return 0;
                 }
+                // Still open: an order completed or cancelled before the dispatch stage existed kept
+                // fulfilment "none" and was counted for ever (local: 7 shown, 1 waiting).
                 return ProductOrder::whereHas('orderItems.product', fn ($q) => $q->where('owner_user_id', $ownerId))
                     ->where('payment_status', PRODUCT_ORDER_STATUS_PAID)
+                    ->where('order_status', ORDER_STATUS_PENDING)
                     ->where('fulfilment_status', FULFILMENT_NONE)
                     ->count();
             }),
@@ -88,8 +91,22 @@ class NavBadgeService
             'agreements' => $this->safe(fn () => Agreement::where('tenant_user_id', $userId)
                 ->where('status', Agreement::STATUS_SENT)->count()),
 
+            // Delivered shop orders waiting for the tenant's "Confirm receipt" (the seller is paid on it).
+            // Same rule as the confirm-receipt popup (ProductOrder::awaitingBuyerConfirmation).
+            'orders_to_confirm' => $this->safe(fn () => ProductOrder::where('user_id', $userId)
+                ->awaitingBuyerConfirmation()
+                ->count()),
+
             // Support tickets with an unread reply from admin.
             'support' => $this->safe(fn () => app(SupportTicketService::class)->requesterUnreadCount($userId)),
+        ];
+    }
+
+    /** Caretaker sidebar: shop orders in their dispatch queue (the Dispatch page's own query). */
+    public function forMaintainer(\App\Models\User $caretaker): array
+    {
+        return [
+            'dispatch' => $this->safe(fn () => app(DispatchService::class)->caretakerQueue($caretaker)->count()),
         ];
     }
 

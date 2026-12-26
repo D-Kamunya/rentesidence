@@ -23,11 +23,9 @@ class DispatchController extends Controller
         $orders  = collect();
 
         if ($enabled) {
-            $orders = ProductOrder::with(['user', 'orderItems.product'])
-                ->whereIn('user_id', $this->scopedTenantUserIds())
-                ->where('payment_status', PRODUCT_ORDER_STATUS_PAID)
-                ->where('fulfilment_status', '<', FULFILMENT_DELIVERED)
-                ->where('order_status', ORDER_STATUS_PENDING) // exclude owner-completed / cancelled orders
+            // Same query as the menu badge (DispatchService::caretakerQueue).
+            $orders = app(DispatchService::class)->caretakerQueue(auth()->user())
+                ->with(['user', 'orderItems.product'])
                 ->latest()
                 ->paginate(30);
         }

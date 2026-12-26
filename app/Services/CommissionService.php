@@ -134,7 +134,7 @@ class CommissionService
             $now = ProductOrder::whereKey($order->id)->lockForUpdate()->first();
             if (! $now
                 || in_array($now->settlement_status, [SETTLEMENT_STATUS_RELEASED, SETTLEMENT_STATUS_REFUNDED], true)
-                || in_array($now->refund_status, [REFUND_STATUS_REQUESTED, REFUND_STATUS_PROCESSING, REFUND_STATUS_REFUNDED], true)) {
+                || $now->refundInPlay()) { // incl. a FAILED refund: approved, awaiting the admin's retry
                 return null;
             }
 
