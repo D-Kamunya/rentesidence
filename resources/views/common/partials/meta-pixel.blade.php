@@ -3,7 +3,9 @@
      subdomain — and it works regardless of how prod's APP_ENV happens to be set. Loaded on
      the public funnel surfaces (landing, auth/register, marketing, blog), not deep dashboards. --}}
 @php($__pixelHost = request()->getHost())
-@if($__pixelHost === 'centresidence.com' || $__pixelHost === 'www.centresidence.com')
+{{-- Never on a page whose address is a key (pay links, password reset, …): the pixel sends the
+     address to Meta. See App\Support\SecretUrl. --}}
+@if(($__pixelHost === 'centresidence.com' || $__pixelHost === 'www.centresidence.com') && ! \App\Support\SecretUrl::is(request()))
 <!-- Meta Pixel Code -->
 <script>
 !function(f,b,e,v,n,t,s)

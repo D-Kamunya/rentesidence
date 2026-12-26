@@ -17,7 +17,8 @@ use Illuminate\Database\Seeder;
  * ⚠️ DRAFTING STARTING POINT, NOT LEGAL ADVICE. Kenya's Data Protection Act, 2019 (ODPC) applies
  * to this platform (rent-payment behaviour, KYC documents, M-Pesa transactions, metering telemetry).
  * These drafts must be reviewed by qualified counsel / a data-protection officer before they are
- * relied upon, and the [placeholders] filled in (legal name, registration, DPO/registration details).
+ * relied upon. The company's legal name, registration, address and DPO contact go in through Admin →
+ * Settings once known; no [placeholder] may ever show on the public page (see PolicyPublicText).
  */
 class PolicyContentSeeder extends Seeder
 {
@@ -35,6 +36,9 @@ class PolicyContentSeeder extends Seeder
             setOption('cookie_policy', $this->cookie($app, $email));
             setOption('cookie_policy_seed_v1', '1');
         }
+
+        // Drafting notes that reached the public pages (see PolicyPublicText); exact fragments only.
+        PolicyPublicText::tidyStored(['privacy_policy', 'cookie_policy'], $app);
     }
 
     private function h(string $t): string
@@ -57,8 +61,7 @@ class PolicyContentSeeder extends Seeder
     {
         $b = [];
 
-        $b[] = $this->p('<em>Effective date: [to be set on publication]. Version 1.0 (draft — pending legal / data-protection review).</em>');
-        $b[] = $this->p('This Privacy Policy explains how the ' . e($app) . ' platform (the "Platform"), operated by [Company Legal Name], a company registered in the Republic of Kenya [registration no. / registered address] ("' . e($app) . '", "we", "us", "our"), collects, uses, shares and protects personal data. It applies to everyone who uses the Platform — property owners and their agents, tenants, affiliates, finance partners, caretakers and administrators. We are a data controller under the Kenya Data Protection Act, 2019, and are committed to handling your data lawfully, fairly and transparently.');
+        $b[] = $this->p('This Privacy Policy explains how the ' . e($app) . ' platform (the "Platform"), operated by ' . e($app) . ' ("' . e($app) . '", "we", "us", "our"), collects, uses, shares and protects personal data. It applies to everyone who uses the Platform — property owners and their agents, tenants, affiliates, finance partners, caretakers and administrators. We are a data controller under the Kenya Data Protection Act, 2019, and are committed to handling your data lawfully, fairly and transparently.');
 
         $b[] = $this->h('1. Information we collect');
         $b[] = $this->p('We collect only the data we need to run the Platform. Depending on your role, this may include:');
@@ -125,7 +128,7 @@ class PolicyContentSeeder extends Seeder
         $b[] = $this->p('We may update this Privacy Policy from time to time. Material changes will be notified through the Platform. Continued use after an update constitutes acceptance of the revised policy.');
 
         $b[] = $this->h('14. Contact us');
-        $b[] = $this->p('For any privacy question or to exercise your rights, contact us at ' . e($email) . ' or [Company address / Data Protection Officer contact].');
+        $b[] = $this->p('For any privacy question or to exercise your rights, contact us at ' . e($email) . '.');
 
         return implode('', $b);
     }
@@ -135,18 +138,17 @@ class PolicyContentSeeder extends Seeder
     {
         $b = [];
 
-        $b[] = $this->p('<em>Effective date: [to be set on publication]. Version 1.0 (draft — pending legal review).</em>');
         $b[] = $this->p('This Cookie Policy explains how the ' . e($app) . ' platform (the "Platform") uses cookies and similar technologies (such as browser storage and a service worker) when you use it. Read it alongside our <a href="/privacy-policy">Privacy Policy</a>.');
 
         $b[] = $this->h('1. What are cookies and similar technologies?');
         $b[] = $this->p('Cookies are small text files a website stores on your device. "Similar technologies" include <strong>local storage</strong> (small data kept in your browser) and a <strong>service worker</strong> (a script that lets the Platform be installed as an app and show a friendly page when you are offline). Together they let the Platform sign you in, remember your preferences, and work reliably.');
 
         $b[] = $this->h('2. How we use them');
-        $b[] = $this->p('We keep this to the essentials — we do not use cookies to build advertising profiles or sell your data.');
+        $b[] = $this->p(PolicyPublicText::COOKIE_ESSENTIALS);
         $b[] = $this->li([
             '<strong>Strictly necessary</strong> — a session cookie to keep you signed in, and a security token (CSRF) to protect forms you submit. The Platform cannot function without these.',
             '<strong>Functional / preferences</strong> — small conveniences remembered on your device, such as a chosen tab, filter or a dismissed prompt, and (as an installable app) a service worker plus browser storage that enable offline support and the "install app" experience.',
-            '<strong>Analytics</strong> — where enabled, limited, privacy-respecting usage measurement to help us understand and improve how the Platform is used. [Adjust or remove this line to match the analytics actually deployed.]',
+            PolicyPublicText::COOKIE_ADVERTISING,
         ]);
 
         $b[] = $this->h('3. Third-party cookies');

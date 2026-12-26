@@ -26,7 +26,8 @@
                 linear-gradient(180deg,#EFF4FA 0%,#FFFFFF 100%);
             border-bottom:1px solid var(--line);
         }
-        .cspol-head__wrap{max-width:820px; margin:0 auto; padding:64px 24px 40px}
+        /* The public menu (#mainNav) floats over the page, 114px tall (98px on phones): clear it. */
+        .cspol-head__wrap{max-width:820px; margin:0 auto; padding:172px 24px 40px}
         .cspol-eyebrow{
             display:inline-flex; align-items:center; gap:8px; font-size:12px; font-weight:600;
             letter-spacing:.14em; text-transform:uppercase; color:var(--amber); margin-bottom:14px;
@@ -70,7 +71,7 @@
         .cspol-empty{color:var(--stone-500); font-size:15px}
 
         @media (max-width:520px){
-            .cspol-head__wrap{padding:48px 20px 32px}
+            .cspol-head__wrap{padding:136px 20px 32px}
             .cspol-body{padding:32px 20px 64px}
         }
     </style>
