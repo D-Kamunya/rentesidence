@@ -233,4 +233,35 @@ class MpesaCallbackAuthenticityTest extends TestCase
             $this->assertStringNotContainsStringIgnoringCase('management', $ref);
         }
     }
+
+    /**
+     * Money sweep round 3 (2026-12-27): a failure notice arriving after the purchase was credited must not turn it
+     * into "failed" (the old write was unconditional), and only a notice for THIS attempt closes it.
+     */
+    public function test_a_late_failure_notice_never_turns_a_credited_purchase_into_failed(): void
+    {
+        $this->sendCallback(0, self::SECRET);
+        $this->sendCallback(1032, self::SECRET);
+
+        $this->assertSame(3, $this->balance());
+        $this->assertSame('success', OwnerCreditTransaction::find($this->pendingId)->status);
+    }
+
+    /**
+     * Round 3: the buy page's "declined" flag is client-set on a URL. It used to mark the purchase failed, so a
+     * payment that did go through then found no pending purchase and was never credited.
+     */
+    public function test_the_browsers_declined_flag_does_not_close_a_purchase_that_was_paid(): void
+    {
+        $this->actingAs((new \App\Models\User)->forceFill(['id' => self::UID]));
+        app(\App\Http\Controllers\Owner\CreditTopUpController::class)->verify(
+            \Illuminate\Http\Request::create('/owner/agreement/credits/verify', 'GET', ['id' => $this->pendingId, 'callback' => 'true', 'stk_success' => 'false']),
+            'agreement'
+        );
+        $this->assertSame('pending', OwnerCreditTransaction::find($this->pendingId)->status);
+
+        $this->sendCallback(0, self::SECRET);
+
+        $this->assertSame(3, $this->balance());
+    }
 }
