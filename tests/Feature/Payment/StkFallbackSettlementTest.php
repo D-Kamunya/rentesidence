@@ -92,6 +92,30 @@ class StkFallbackSettlementTest extends RentPaymentTestCase
         $this->assertEqualsWithDelta(9900.0, (float) DB::table('owner_wallets')->where('user_id', self::OWNER)->value('balance'), 0.001);
     }
 
+    /**
+     * Round 2 pass 2 (2026-12-27): if recording the payment fails, the payer's page must never say "Payment
+     * failed" (they paid, and would pay again). It says it is being recorded; the order stays pending for
+     * reconcile, and the alert is raised. Both page paths: the Pusher one and the plain verify one.
+     */
+    public function test_rent_a_recording_failure_on_the_payers_page_says_being_recorded_never_failed(): void
+    {
+        \Illuminate\Support\Facades\Schema::hasTable('system_incidents') || \Illuminate\Support\Facades\Schema::create('system_incidents', function ($t) { $t->id(); $t->string('type'); $t->string('severity')->default('warning'); $t->string('status')->default('open'); $t->string('title'); $t->text('message')->nullable(); $t->json('context')->nullable(); $t->string('dedup_key')->nullable(); $t->unsignedInteger('occurrences')->default(1); foreach (['first_seen_at', 'last_seen_at', 'alerted_at', 'resolved_at'] as $c) { $t->timestamp($c)->nullable(); } $t->unsignedBigInteger('acknowledged_by')->nullable(); $t->unsignedBigInteger('resolved_by')->nullable(); $t->timestamps(); });
+        DB::statement("CREATE TRIGGER ledger_fails BEFORE INSERT ON wallet_transactions BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+        $this->safaricomSays(['ResultCode' => '0']);
+
+        foreach (['&callback=1&stk_success=1', ''] as $i => $path) {
+            $order = $this->pendingOrder(3, 'ws_CO_PAGE_' . $i);
+            $r = $this->get('/payment/verify?id=' . $order->id . '&gateway=mpesa' . $path . '&payment_token=tok-ws_CO_PAGE_' . $i);
+
+            $r->assertRedirect();
+            $r->assertSessionMissing('error');
+            $r->assertSessionHas('info');
+            $this->assertSame(ORDER_PAYMENT_STATUS_PENDING, (int) $order->fresh()->payment_status, 'left for reconcile');
+            $this->assertSame(1, \App\Models\SystemIncident::where('title', 'Rent payment confirmed but not recorded yet')->where('context->order_id', $order->id)->count());
+        }
+        $this->assertSame(0, $this->walletCredits());
+    }
+
     public function test_rent_the_page_settles_nothing_while_safaricom_has_not_confirmed(): void
     {
         $this->safaricomSays(['errorCode' => '500.001.1001']);
@@ -149,6 +173,25 @@ class StkFallbackSettlementTest extends RentPaymentTestCase
         Bus::assertDispatchedTimes(SendSellerDispatchAlertJob::class, 1);
     }
 
+    /** Round 2 pass 2: a shop recording failure on the buyer's page says "being recorded", on both page paths. */
+    public function test_marketplace_a_recording_failure_on_the_buyers_page_says_being_recorded_never_failed(): void
+    {
+        \Illuminate\Support\Facades\Schema::hasTable('system_incidents') || \Illuminate\Support\Facades\Schema::create('system_incidents', function ($t) { $t->id(); $t->string('type'); $t->string('severity')->default('warning'); $t->string('status')->default('open'); $t->string('title'); $t->text('message')->nullable(); $t->json('context')->nullable(); $t->string('dedup_key')->nullable(); $t->unsignedInteger('occurrences')->default(1); foreach (['first_seen_at', 'last_seen_at', 'alerted_at', 'resolved_at'] as $c) { $t->timestamp($c)->nullable(); } $t->unsignedBigInteger('acknowledged_by')->nullable(); $t->unsignedBigInteger('resolved_by')->nullable(); $t->timestamps(); });
+        $this->mock(\App\Services\CommissionService::class)->shouldReceive('holdOnPayment')->andThrow(new \RuntimeException('disk full'));
+        $this->safaricomSays(['ResultCode' => '0']);
+
+        foreach (['&callback=1&stk_success=1', ''] as $i => $path) {
+            $order = $this->pendingProductOrder('ws_CO_PROD_P' . $i);
+            $r = $this->actingAs(\App\Models\User::find(31))->get('/payment/products/verify?id=' . $order->id . '&gateway=mpesa' . $path);
+
+            $r->assertRedirect();
+            $r->assertSessionMissing('error');
+            $r->assertSessionHas('info');
+            $this->assertSame(ORDER_PAYMENT_STATUS_PENDING, (int) $order->fresh()->payment_status, 'left for reconcile');
+        }
+        $this->assertSame(2, \App\Models\SystemIncident::where('title', 'Shop payment confirmed but not recorded yet')->count());
+    }
+
     public function test_marketplace_the_browsers_declined_flag_cannot_cancel_a_payment_that_went_through(): void
     {
         $order = $this->pendingProductOrder();
@@ -186,6 +229,46 @@ class StkFallbackSettlementTest extends RentPaymentTestCase
         $this->assertSame(1, $this->activePlansFor(self::OWNER));
         $this->assertSame(1, DB::table('notifications')->where('user_id', self::OWNER)->count());
         $this->assertSame('TSTPAID01', $order->fresh()->mpesa_transaction_code);
+    }
+
+    /** Round 2 pass 2 (2026-12-27): the STK send's answer was lost (no reference stored); the signed callback still activates, once. */
+    public function test_subscription_paid_after_the_send_answer_was_lost_activates_once(): void
+    {
+        $order = $this->pendingSubscriptionOrder();
+        DB::table('subscription_orders')->where('id', $order->id)->update(['payment_id' => null]);
+
+        $this->stkResult('subscription', $order->id, 'ws_CO_SUB_LOST');
+        $this->stkResult('subscription', $order->id, 'ws_CO_SUB_LOST');
+
+        $this->assertSame([ORDER_PAYMENT_STATUS_PAID, 'ws_CO_SUB_LOST'], [(int) $order->fresh()->payment_status, $order->fresh()->payment_id]);
+        $this->assertSame(1, $this->activePlansFor(self::OWNER));
+    }
+
+    /**
+     * Round 2 pass 2: the affiliate commission and the referral reward are booked INSIDE the plan's settlement
+     * (a crash after the commit used to lose them for good), each in its own savepoint, and a failure is
+     * reported while the plan stays active.
+     */
+    public function test_subscription_side_steps_commit_with_the_plan_and_a_failure_is_reported(): void
+    {
+        \Illuminate\Support\Facades\Schema::hasTable('system_incidents') || \Illuminate\Support\Facades\Schema::create('system_incidents', function ($t) { $t->id(); $t->string('type'); $t->string('severity')->default('warning'); $t->string('status')->default('open'); $t->string('title'); $t->text('message')->nullable(); $t->json('context')->nullable(); $t->string('dedup_key')->nullable(); $t->unsignedInteger('occurrences')->default(1); foreach (['first_seen_at', 'last_seen_at', 'alerted_at', 'resolved_at'] as $c) { $t->timestamp($c)->nullable(); } $t->unsignedBigInteger('acknowledged_by')->nullable(); $t->unsignedBigInteger('resolved_by')->nullable(); $t->timestamps(); });
+        $levels = [];
+        $this->mock(\App\Services\AffiliateCommissionService::class)->shouldReceive('handleSubscriptionPayment')->andReturnUsing(function () use (&$levels) {
+            $levels[] = DB::transactionLevel();
+            DB::table('notifications')->insert(['title' => 'half-written commission', 'user_id' => 999]);
+            throw new \RuntimeException('ledger locked');
+        });
+        $this->mock(\App\Services\LandlordReferralService::class)->shouldReceive('confirmForOwnerUser')->andReturnUsing(function () use (&$levels) {
+            $levels[] = DB::transactionLevel();
+        });
+        $order = $this->pendingSubscriptionOrder();
+
+        $this->stkResult('subscription', $order->id, 'ws_CO_SUB_1');
+
+        $this->assertSame([2, 2], $levels, 'both run inside the claim (1) and their own savepoint (2)');
+        $this->assertSame(1, $this->activePlansFor(self::OWNER), 'the plan stands');
+        $this->assertSame(0, DB::table('notifications')->where('user_id', 999)->count(), 'the half-done step was undone');
+        $this->assertSame('Affiliate subscription commission failed after a plan payment', \App\Models\SystemIncident::sole()->title);
     }
 
     public function test_subscription_two_paths_racing_activate_once(): void

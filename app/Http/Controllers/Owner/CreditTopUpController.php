@@ -119,7 +119,11 @@ class CreditTopUpController extends Controller
                 ]);
             }
 
-            $pending->update(['status' => 'failed']);
+            // Unknown send outcome: a prompt may still arrive and be paid, so the purchase stays pending for its
+            // signed callback (round 2 pass 2, 2026-12-27). A definite refusal closes it.
+            if (empty($responseData['unknown'])) {
+                $pending->update(['status' => 'failed']);
+            }
             return response()->json(['success' => false, 'error' => $responseData['message']]);
         } catch (PaymentConfigException $e) {
             // Platform-config gap (central M-Pesa account / currency / pricing not set up). The

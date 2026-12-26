@@ -160,6 +160,38 @@ class PlanChangeTest extends RentPaymentTestCase
         $this->assertEqualsWithDelta(500.0, \App\Http\Controllers\PaymentSubscriptionController::chargeAmount($order), 0.001);
     }
 
+    /** Round 2 pass 2 (2026-12-27): a prompt whose send timed out may still be paid, so its order must survive. */
+    public function test_a_plan_checkout_whose_send_timed_out_keeps_the_order_for_its_callback(): void
+    {
+        $this->onPlan(self::STARTER, 15);
+        $this->mock(\App\Centresidence\Services\InfraBillPaymentService::class)
+            ->shouldReceive('outstanding')->andReturn(['total' => 0, 'invoices' => collect()]);
+        DB::table('mpesa_accounts')->insert(['id' => 41, 'label' => 'Platform', 'account_type' => 'PAYBILL', 'gateway_id' => 3, 'owner_user_id' => self::PLATFORM, 'paybill' => '111', 'status' => ACTIVE, 'account_name' => 'CS']);
+        config(['settings.centresidence_mpesa_account_id' => 41]);
+        config(['mpesa.callback_url' => 'https://example.test/api/payment/confirm', 'mpesa.shortcode' => '174379', 'mpesa.passkey' => 'pk']);
+        $timeout = true;
+        \Illuminate\Support\Facades\Http::fake(['*/oauth/*' => \Illuminate\Support\Facades\Http::response(['access_token' => 't']),
+            '*/processrequest' => function () use (&$timeout) {
+                if ($timeout) {
+                    throw new \Illuminate\Http\Client\ConnectionException('cURL error 28: Operation timed out');
+                }
+
+                return \Illuminate\Support\Facades\Http::response(['errorCode' => '400.002.02', 'errorMessage' => 'Invalid PhoneNumber'], 400);
+            }]);
+        $this->actingAs(User::find(self::OWNER));
+        $checkout = fn () => app(\App\Http\Controllers\PaymentSubscriptionController::class)->checkout(\App\Http\Requests\CheckoutRequest::create('/', 'POST', [
+            'package_id' => self::GROWTH, 'duration_type' => PACKAGE_DURATION_TYPE_MONTHLY, 'quantity' => 1, 'gateway' => 'mpesa', 'currency' => 'KES', 'mpesa_number' => '0712345678',
+        ]));
+
+        $this->assertStringContainsString('Check your phone', $checkout()->getData(true)['error']);
+        // Old code: rolled back, so a paid prompt had no order to land on.
+        $this->assertSame(1, DB::table('subscription_orders')->where('user_id', self::OWNER)->where('payment_status', ORDER_PAYMENT_STATUS_PENDING)->count());
+
+        $timeout = false;   // a definite refusal still leaves nothing behind
+        $checkout();
+        $this->assertSame(1, DB::table('subscription_orders')->where('user_id', self::OWNER)->count());
+    }
+
     public function test_the_payment_prompt_includes_a_bundled_infrastructure_bill(): void
     {
         // Until 2026-12-14 only the plan was charged, yet the paid order cleared the bundled infra bill.

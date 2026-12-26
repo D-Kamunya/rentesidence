@@ -125,6 +125,58 @@ class MpesaCallbackAuthenticityTest extends TestCase
         Http::assertNothingSent();
     }
 
+    /**
+     * Round 2 pass 2 (2026-12-27): the answer to the STK send was lost, so no reference was stored. The signed
+     * callback is the genuine answer for this purchase: it is adopted once and credits. Unsigned, it never is.
+     */
+    public function test_a_signed_callback_for_a_purchase_whose_send_answer_was_lost_credits_once(): void
+    {
+        OwnerCreditTransaction::whereKey($this->pendingId)->update(['reference' => null]);
+        $this->safaricomSays('0');
+
+        $this->sendCallback(0, null);   // unsigned: Safaricom says this CheckoutRequestID is paid, yet it names no purchase of ours
+        $this->assertSame(0, $this->balance());
+        $this->assertNull(OwnerCreditTransaction::find($this->pendingId)->reference);
+
+        $this->sendCallback(0, self::SECRET);
+        $this->sendCallback(0, self::SECRET);   // a repeat changes nothing
+
+        $this->assertSame(3, $this->balance());
+        $this->assertSame([self::CID, 'success'], [OwnerCreditTransaction::find($this->pendingId)->reference, OwnerCreditTransaction::find($this->pendingId)->status]);
+    }
+
+    /** Round 2 pass 2 (2026-12-27): a top-up whose send timed out may still be paid: it stays pending for its callback. */
+    public function test_a_top_up_whose_send_timed_out_stays_pending_and_a_refused_one_fails(): void
+    {
+        Schema::create('users', fn ($t) => [$t->id(), $t->string('role')->nullable(), $t->string('contact_number')->nullable(), $t->unsignedBigInteger('owner_user_id')->nullable(), $t->softDeletes(), $t->timestamps()]);
+        Schema::create('gateways', fn ($t) => [$t->id(), $t->unsignedBigInteger('owner_user_id')->nullable(), $t->string('slug'), $t->tinyInteger('status')->default(1), $t->softDeletes(), $t->timestamps()]);
+        Schema::create('gateway_currencies', fn ($t) => [$t->id(), $t->unsignedBigInteger('owner_user_id')->nullable(), $t->unsignedBigInteger('gateway_id'), $t->string('currency'), $t->decimal('conversion_rate', 10, 2)->default(1), $t->softDeletes(), $t->timestamps()]);
+        Schema::create('mpesa_accounts', fn ($t) => [$t->id(), $t->unsignedBigInteger('owner_user_id')->nullable(), $t->unsignedBigInteger('gateway_id'), $t->string('account_type'), $t->string('paybill')->nullable(), $t->string('till_number')->nullable(), $t->string('account_name')->nullable(), $t->string('passkey')->nullable(), $t->tinyInteger('status')->default(1), $t->softDeletes(), $t->timestamps()]);
+        DB::table('users')->insert([['id' => 1, 'role' => USER_ROLE_ADMIN], ['id' => self::UID, 'role' => USER_ROLE_OWNER]]);
+        DB::table('gateways')->insert(['id' => 3, 'owner_user_id' => 1, 'slug' => 'mpesa']);
+        DB::table('gateway_currencies')->insert(['owner_user_id' => 1, 'gateway_id' => 3, 'currency' => 'KES', 'conversion_rate' => 1]);
+        DB::table('mpesa_accounts')->insert(['id' => 41, 'owner_user_id' => 1, 'gateway_id' => 3, 'account_type' => 'PAYBILL', 'paybill' => '111', 'account_name' => 'CS']);
+        config(['settings.centresidence_mpesa_account_id' => 41, 'mpesa.callback_url' => 'https://example.test/api/payment/confirm', 'mpesa.shortcode' => '174379', 'mpesa.passkey' => 'pk', 'mpesa.environment' => 'sandbox']);
+        $timeout = true;
+        Http::fake(['*/oauth/*' => Http::response(['access_token' => 't']), '*/processrequest' => function () use (&$timeout) {
+            if ($timeout) {
+                throw new \Illuminate\Http\Client\ConnectionException('cURL error 28: Operation timed out');
+            }
+
+            return Http::response(['errorCode' => '400.002.02', 'errorMessage' => 'Invalid PhoneNumber'], 400);
+        }]);
+        $this->actingAs(\App\Models\User::find(self::UID));
+        $buy = fn () => app(\App\Http\Controllers\Owner\CreditTopUpController::class)->checkout(\Illuminate\Http\Request::create('/', 'POST', ['quantity' => 2, 'phone' => '0712345678']), 'agreement');
+
+        $this->assertStringContainsString('Check your phone', $buy()->getData(true)['error']);
+        // Old code: marked failed, so a paid prompt could never be credited.
+        $this->assertSame('pending', OwnerCreditTransaction::latest('id')->first()->status);
+
+        $timeout = false;
+        $buy();
+        $this->assertSame('failed', OwnerCreditTransaction::latest('id')->first()->status);
+    }
+
     /** A push started BEFORE this fix has an unsigned URL — still settles when Safaricom confirms it. */
     public function test_an_unsigned_callback_safaricom_confirms_still_credits(): void
     {

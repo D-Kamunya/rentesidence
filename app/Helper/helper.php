@@ -1327,7 +1327,13 @@ if (!function_exists('handleProductPaymentConfirmation')) {
                 // Exactly-once settler shared with the M-Pesa callback and the browser fallback
                 // (atomic claim; escrow hold, seller alert and buyer notice inside).
                 DB::commit(); // close this helper's transaction; the settler claims on its own
-                app(\App\Services\Payment\ProductOrderSettler::class)->settle($order);
+                try {
+                    app(\App\Services\Payment\ProductOrderSettler::class)->settle($order);
+                } catch (\App\Exceptions\PaymentNotRecorded $e) {
+                    // Paid, not yet recorded: pending for reconcile (round 2 pass 2). Never "Payment failed".
+                    return redirect()->route('tenant.product.order.receipt', $order->id)
+                        ->with('info', __('Your payment was received and is being recorded. This page will update shortly.'));
+                }
 
                 if ($gateway_slug === 'mpesa') {
                     return redirect()->route('tenant.product.order.receipt', $order->id)
@@ -1436,10 +1442,16 @@ if (!function_exists('handlePaymentConfirmation')) {
                 // Exactly-once settlement shared with the M-Pesa callback (atomic claim; routing from
                 // the order's gateway, never the request; deposit, owner credit and Centresidence
                 // settlement inside). If the callback already settled it, nothing happens here.
-                $settledNow = app(\App\Services\Payment\RentOrderSettler::class)->settle($order);
-                $invoice    = \App\Models\Invoice::find($order->invoice_id);
-
+                // Close this helper's own transaction first, so the settler's all-or-nothing settlement (and
+                // its alert if recording fails) commits on its own. A recording failure is NOT a failed payment:
+                // the tenant paid, it stays pending and reconcile records it (round 2 pass 2, 2026-12-27).
                 DB::commit();
+                try {
+                    $settledNow = app(\App\Services\Payment\RentOrderSettler::class)->settle($order);
+                } catch (\App\Exceptions\PaymentNotRecorded $e) {
+                    return redirect($redirect)->with('info', __('Your rent payment was received and is being recorded. Please refresh in a few minutes.'));
+                }
+                $invoice    = \App\Models\Invoice::find($order->invoice_id);
 
                 if (! $settledNow) {
                     // Already settled by the callback: just show the receipt, no second notification.
