@@ -53,6 +53,15 @@ class ProductOrderController extends Controller
     //     }
     // }
 
+    /**
+     * A refused action (wrong state, payment in flight): 422 with the reason. The shared error() answers
+     * HTTP 500, which reads as a crash in the logs and monitoring for what is an ordinary refusal.
+     */
+    private function refuse(string $message)
+    {
+        return response()->json(['status' => false, 'data' => [], 'message' => $message], 422);
+    }
+
     /** Owner toggle: does the on-site caretaker (maintainer) handle marketplace dispatch, or does
      *  the owner organise it themselves? Surfaced on the shop dashboard. Default ON. */
     public function updateDispatchSetting(Request $request)
@@ -82,7 +91,7 @@ class ProductOrderController extends Controller
         })->findOrFail($id);
     
         if ($order->order_status === ORDER_STATUS_COMPLETED) {
-            return $this->error([], __('Order is already completed.'));
+            return $this->refuse(__('Order is already completed.'));
         }
     
         // Only a PAID, still-open order can be delivered, checked and written in one step. Delivery never
@@ -98,7 +107,7 @@ class ProductOrderController extends Controller
             ]) === 1;
         $order->refresh();
         if (! $delivered) {
-            return $this->error([], __('Only a paid order can be marked delivered. The tenant has to pay for it in the app first.'));
+            return $this->refuse(__('Only a paid order can be marked delivered. The tenant has to pay for it in the app first.'));
         }
 
         // Escrow: completing (delivered) STARTS the return window — it does NOT release the money.
@@ -143,13 +152,13 @@ class ProductOrderController extends Controller
         } elseif ((int) $order->payment_status === ORDER_PAYMENT_STATUS_PENDING) {
             // Unpaid: a prompt still out could land on a cancelled order, so wait for it to resolve.
             if ($order->paymentInFlight()) {
-                return $this->error([], ProductOrder::paymentInFlightMessage());
+                return $this->refuse(ProductOrder::paymentInFlightMessage());
             }
             $cancelled = ProductOrder::whereKey($order->id)
                 ->where('payment_status', ORDER_PAYMENT_STATUS_PENDING)
                 ->update(['payment_status' => PRODUCT_ORDER_STATUS_CANCELLED]) === 1;
             if (! $cancelled) {
-                return $this->error([], __('This order\'s payment just came through. Refresh the page to see it.'));
+                return $this->refuse(__('This order\'s payment just came through. Refresh the page to see it.'));
             }
         }
         // (Payment already cancelled, e.g. the tenant cancelled it: the owner is just closing the order.)
@@ -193,7 +202,7 @@ class ProductOrderController extends Controller
             ->update(['refund_seller_agreed_at' => now()]) === 1;
         $order->refresh();
         if (! $agreed) {
-            return $this->error([], $order->refund_seller_agreed_at
+            return $this->refuse($order->refund_seller_agreed_at
                 ? __('You have already agreed to this refund. Our team will send it.')
                 : __('This refund is no longer waiting for a decision.'));
         }

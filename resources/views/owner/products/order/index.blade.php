@@ -427,7 +427,7 @@
                     {{ __('Mark as Delivered / Complete') }}
                 </button>
                 @php $returnWindowDays = (int) getOption('marketplace_return_window_days', 2); @endphp
-                <p class="po-modal__action-hint">{{ __('Marks the order delivered and notifies the buyer. Your payment is released once the buyer confirms receipt, or automatically after :days :unit.', ['days' => $returnWindowDays, 'unit' => $returnWindowDays === 1 ? __('day') : __('days')]) }}</p>
+                <p class="po-modal__action-hint">{{ __('Marks the order delivered and notifies the buyer. Your payment is released once the buyer confirms receipt, or automatically :days :unit after delivery.', ['days' => $returnWindowDays, 'unit' => $returnWindowDays === 1 ? __('day') : __('days')]) }}</p>
                 <p class="po-modal__action-hint" style="color:#0C447C;">{{ __('Tip: ask your buyer to tap "Confirm receipt" once they have their goods — that releases your money right away, no waiting for the window.') }}</p>
             </div>
  
@@ -1054,13 +1054,17 @@
                 } else if (data.settlement === 'refunded') {
                     settleEl.textContent = '{{ __("Refunded to the buyer") }}';
                     settleEl.style.color = '#B42318';
+                } else if (data.settlement === 'held' && payStat === PAY_REFUND) {
+                    settleEl.textContent = '{{ __("Held by the platform while the refund is reviewed. If it is refunded, nothing is taken from your wallet.") }}';
+                    settleEl.style.color = '#B54708';
                 } else if (data.settlement === 'held') {
-                    // Surface the actual return-window length so owners aren't left guessing.
+                    // Surface the actual return-window length so owners aren't left guessing. Only a DELIVERED
+                    // order releases on its own; an undelivered one never does.
                     const days = RETURN_WINDOW_DAYS;
                     const dayWord = days === 1 ? '{{ __("day") }}' : '{{ __("days") }}';
                     settleEl.textContent =
-                        '{{ __("Held by the platform — released to your wallet when the buyer confirms receipt, or automatically after") }} '
-                        + days + ' ' + dayWord + '.';
+                        '{{ __("Held by the platform — released to your wallet when the buyer confirms receipt, or automatically") }} '
+                        + days + ' ' + dayWord + ' {{ __("after delivery.") }}';
                     settleEl.style.color = '#B54708';
                 } else if (payStat === PAY_PAID) {
                     // Paid but not in escrow (recorded manually / legacy) — no platform-held funds to release.
