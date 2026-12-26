@@ -309,9 +309,9 @@ class InvoiceService
                         $html .= $this->bankSlipBtn($invoice);
                     }
                 } elseif ($invoice->status == INVOICE_STATUS_PAID) {
-                    if (in_array($invoice->gatewaySlug, ['cash', 'bank', '', null])) {
+                    // No delete on a paid invoice (it is the payment's record); set it back to pending first.
+                    if (in_array($invoice->gatewaySlug, ['cash', 'bank'], true)) {
                         $html .= $this->payStatusBtn($invoice);
-                        $html .= $this->deleteBtn($invoice, 'allInvoiceDataTable');
                     }
                     if ($invoice->gatewaySlug == 'bank') {
                         $html .= $this->bankSlipBtn($invoice);
@@ -372,9 +372,9 @@ class InvoiceService
             })
             ->addColumn('action', function ($invoice) {
                 $html = $this->viewBtn($invoice);
-                if (in_array($invoice->gatewaySlug, ['cash', 'bank', '', null])) {
+                // No delete on a paid invoice (it is the payment's record); set it back to pending first.
+                if (in_array($invoice->gatewaySlug, ['cash', 'bank'], true)) {
                     $html .= $this->payStatusBtn($invoice);
-                    $html .= $this->deleteBtn($invoice, 'paidInvoiceDataTable');
                 }
                 if ($invoice->gatewaySlug == 'bank') {
                     $html .= $this->bankSlipBtn($invoice);
@@ -707,6 +707,11 @@ class InvoiceService
             if ($invoice->status == INVOICE_STATUS_PAID) {
                 throw new Exception(__('Paid invoices cannot be edited. Please create a new invoice for any additional charges.'));
             }
+            // The tenant's prompt carries the amount it was sent with: changing the invoice under it
+            // would settle the invoice as paid for a different amount than the tenant paid.
+            if ($blocked = app(\App\Services\Payment\InvoicePaymentGuard::class)->blockingMessage($invoice, true)) {
+                throw new Exception($blocked);
+            }
         } else {
             if (!getOwnerLimit(RULES_INVOICE) > 0) {
                 throw new Exception(__('Your Invoice Limit is Finished. Choose or Renew Package Plan'));
@@ -961,7 +966,21 @@ class InvoiceService
     {
         DB::beginTransaction();
         try {
-            Invoice::where('owner_user_id', auth()->id())->findOrFail($id)->delete();
+            $invoice = Invoice::where('owner_user_id', auth()->id())->findOrFail($id);
+            // A paid invoice is the record of money received (the tenant's receipt, the owner's books,
+            // a wallet credit): it stays. A recorded-by-hand payment can be set back to pending first.
+            if ((int) $invoice->status === INVOICE_STATUS_PAID) {
+                DB::rollBack();
+
+                return $this->error([], __('A paid invoice can\'t be deleted: it is the record of the payment. If it was marked paid by mistake, set it back to pending first.'));
+            }
+            // Deleting under the tenant's prompt left their payment with no invoice to settle.
+            if ($blocked = app(\App\Services\Payment\InvoicePaymentGuard::class)->blockingMessage($invoice, true)) {
+                DB::rollBack();
+
+                return $this->error([], $blocked);
+            }
+            $invoice->delete();
             DB::commit();
             return $this->success([], __(DELETED_SUCCESSFULLY));
         } catch (\Exception $e) {
@@ -1080,32 +1099,37 @@ class InvoiceService
 
         DB::beginTransaction();
         try {
-            $invoice        = Invoice::where('owner_user_id', auth()->id())->findOrFail($request->id);
-            $order          = Order::find($invoice->order_id);
-            $gateway        = Gateway::where(['owner_user_id' => auth()->id(), 'slug' => 'cash', 'status' => ACTIVE])->firstOrFail();
+            $invoice = Invoice::where('owner_user_id', auth()->id())->findOrFail($request->id);
+            $order   = Order::find($invoice->order_id);
+            $guard   = app(\App\Services\Payment\InvoicePaymentGuard::class);
+
+            if ((int) $request->status === INVOICE_STATUS_PENDING) {
+                return $this->undoHandRecordedPayment($invoice, $order, $guard);
+            }
+
+            // ── Record a payment the owner received by hand ──
+            if ((int) $invoice->status === INVOICE_STATUS_PAID) {
+                DB::rollBack();
+
+                return $this->error([], __('This invoice is already paid.'));
+            }
+            // No cash while the tenant's online payment is still being confirmed, or while a payment to the
+            // platform's account is unresolved (InvoicePaymentGuard).
+            if ($message = $guard->blockingMessage($invoice)) {
+                DB::rollBack();
+
+                return $this->error([], $message);
+            }
+            $gateway         = Gateway::where(['owner_user_id' => auth()->id(), 'slug' => 'cash', 'status' => ACTIVE])->firstOrFail();
             $gatewayCurrency = GatewayCurrency::where(['owner_user_id' => auth()->id(), 'gateway_id' => $gateway->id, 'currency' => 'KES'])->firstOrFail();
 
             // A payment to the PLATFORM's account is settled only by its provider's confirmation, which
-            // credits the owner's wallet exactly once. By hand the owner records only money they handled:
-            //  • paid → leave the tenant's waiting attempt alone and record the cash on its own order
-            //    (taking it over made the confirmation find it "already paid": the owner was never credited);
-            //  • back to pending → refused (the reconcile job would then settle it and credit it again).
-            // And no cash while the tenant's online payment is still being confirmed (InvoicePaymentGuard).
-            $guard = app(\App\Services\Payment\InvoicePaymentGuard::class);
-            if ((int) $request->status === INVOICE_STATUS_PAID && $guard->lockAndFindAttemptInFlight($invoice)) {
-                DB::rollBack();
-
-                return $this->error([], \App\Services\Payment\InvoicePaymentGuard::attemptInFlightMessage());
+            // credits the owner's wallet exactly once: the cash goes on its own order, never that one
+            // (taking it over made the confirmation find it "already paid": the owner was never credited).
+            $order = $guard->reusableOrder($invoice);
+            if ($order && (int) $order->payment_status === ORDER_PAYMENT_STATUS_CANCELLED) {
+                $order = null;   // an undone payment stays on record; a new one gets its own order
             }
-            if ($order && $order->isPlatformRoutedRent()) {
-                if ((int) $order->payment_status === ORDER_PAYMENT_STATUS_PAID) {
-                    DB::rollBack();
-
-                    return $this->error([], __('This invoice was paid online to your wallet, so its status cannot be changed by hand.'));
-                }
-                $order = null;
-            }
-
             if (is_null($order)) {
                 $order = Order::create([
                     'user_id'            => $invoice->tenant->user->id,
@@ -1127,12 +1151,12 @@ class InvoiceService
                 ]);
             }
 
-            $order->payment_status  = $request->status;
+            $order->payment_status  = ORDER_PAYMENT_STATUS_PAID;
             $order->transaction_id  = str_replace('-', '', uuid_create(UUID_TYPE_RANDOM));
             $order->save();
 
             $invoice->order_id = $order->id;
-            $invoice->status   = $request->status;
+            $invoice->status   = INVOICE_STATUS_PAID;
             $invoice->save();
 
             DB::commit();
@@ -1141,6 +1165,55 @@ class InvoiceService
             DB::rollBack();
             return $this->error([], getErrorMessage($e, $e->getMessage()));
         }
+    }
+
+    /**
+     * Back to pending: a paid invoice stays paid unless the owner or caretaker recorded the payment by
+     * hand (InvoicePaymentGuard::reversalRefusal). The cash record is kept, cancelled, and the tenant is
+     * told, so a payment the tenant made can't quietly disappear from their history. Called inside the
+     * caller's transaction; commits or rolls it back.
+     */
+    private function undoHandRecordedPayment(Invoice $invoice, ?Order $order, \App\Services\Payment\InvoicePaymentGuard $guard)
+    {
+        if ((int) $invoice->status !== INVOICE_STATUS_PAID) {
+            DB::rollBack();
+
+            return $this->success([], __(UPDATED_SUCCESSFULLY));   // already unpaid: nothing to undo
+        }
+        if ($refusal = $guard->reversalRefusal($invoice, $order)) {
+            DB::rollBack();
+
+            return $this->error([], $refusal);
+        }
+
+        $recordedOn = optional($order->updated_at)->format('j M Y');   // before the cancel moves it
+        $order->payment_status = ORDER_PAYMENT_STATUS_CANCELLED;
+        $order->save();
+        $invoice->status   = INVOICE_STATUS_PENDING;
+        $invoice->order_id = null;
+        $invoice->save();
+        DB::commit();
+
+        try {
+            $tenantUserId = optional(optional($invoice->tenant)->user)->id;
+            if ($tenantUserId) {
+                addNotification(
+                    __('Invoice set back to unpaid'),
+                    __('Your landlord set invoice :inv (:month) back to unpaid: the payment of KES :amt recorded on :date was undone. If you did pay it, contact your landlord.', [
+                        'inv' => $invoice->invoice_no, 'month' => $invoice->month,
+                        'amt' => number_format((float) $order->amount, 2), 'date' => $recordedOn,
+                    ]),
+                    route('tenant.invoice.index'),
+                    null,
+                    (int) $tenantUserId,
+                    (int) $invoice->owner_user_id
+                );
+            }
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Tenant notice for an undone payment failed', ['invoice_id' => $invoice->id, 'error' => $e->getMessage()]);
+        }
+
+        return $this->success([], __(UPDATED_SUCCESSFULLY));
     }
 
     public function getInvoiceMonths()

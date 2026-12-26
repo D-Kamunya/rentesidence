@@ -260,7 +260,8 @@ final class PayCardService
     {
         $types = self::typeNames($invoice);
         $what = trim($invoice->month . (count($types) === 1 ? ' ' . mb_strtolower($types[0]) : ''));
-        $amount = number_format((float) $invoice->amount, fmod((float) $invoice->amount, 1) == 0 ? 0 : 2);
+        // The pay button sends an M-Pesa prompt: show what the prompt will charge (whole shillings).
+        $amount = number_format(mpesaWholeShillings($invoice->amount));
 
         return __('Pay :what · KES :amount', ['what' => $what, 'amount' => $amount]);
     }

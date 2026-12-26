@@ -196,8 +196,13 @@ class PaymentReconciler
                 'Started ' . $payment->startedAt->toDateTimeString() . ' via ' . $payment->gateway
                     . '. The provider never confirmed it paid or failed (last answer: ' . $status->state
                     . ($status->code ? ' ' . $status->code : '') . ($status->description ? ', ' . $status->description : '')
-                    . '). Check the provider statement for reference ' . $payment->reference
-                    . '; if the money arrived, mark it paid by hand.',
+                    . '). Check the provider statement for reference ' . $payment->reference . '. '
+                    . (in_array($source->key(), ['rent', 'bundle'], true)
+                        // Settled through the same path as a confirmation, so the owner is credited once.
+                        ? 'If the money arrived: php artisan payments:settle ' . $source->key() . ' ' . $payment->id
+                            . ' --receipt=<M-Pesa code> (it reports first; add --force to settle). If it did not: php artisan payments:settle '
+                            . $source->key() . ' ' . $payment->id . ' --failed --force. Until then the owner cannot record cash on this invoice.'
+                        : 'If the money arrived, mark it paid by hand.'),
                 ['source' => $source->key(), 'source_id' => $payment->id, 'reference' => $payment->reference],
                 SystemIncident::TYPE_PAYMENT_UNCONFIRMED . ':' . $source->key() . ':' . $payment->id
             );

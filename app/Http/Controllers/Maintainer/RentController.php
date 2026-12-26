@@ -157,10 +157,10 @@ class RentController extends Controller
             // Same rules as the owner's switch (InvoicePaymentGuard): no cash while the tenant's online
             // payment is still being confirmed, and never take over an order on the platform's gateway.
             $guard = app(\App\Services\Payment\InvoicePaymentGuard::class);
-            if ($guard->lockAndFindAttemptInFlight($invoice)) {
+            if ($blocked = $guard->blockingMessage($invoice)) {
                 DB::rollBack();
 
-                return response()->json(['success' => false, 'message' => \App\Services\Payment\InvoicePaymentGuard::attemptInFlightMessage()], 409);
+                return response()->json(['success' => false, 'message' => $blocked], 409);
             }
             $order = $guard->reusableOrder($invoice);
             if (is_null($order)) {

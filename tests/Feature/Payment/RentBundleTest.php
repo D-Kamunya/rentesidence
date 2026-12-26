@@ -26,7 +26,7 @@ class RentBundleTest extends RentPaymentTestCase
         parent::setUp();
         (require base_path('database/migrations/2026_12_10_000001_create_payment_bundles_table.php'))->up();
         Schema::table('orders', function ($t) {
-            foreach (['currency' => 'system_currency', 'rate' => 'conversion_rate'] as $col) {
+            foreach (['currency' => 'system_currency', 'rate' => 'conversion_rate', 'bank_id', 'bank_name', 'bank_account_number', 'deposit_by', 'deposit_slip_id'] as $col) {
                 if (! Schema::hasColumn('orders', $col)) {
                     $t->string($col)->nullable();
                 }
@@ -182,6 +182,38 @@ class RentBundleTest extends RentPaymentTestCase
         $this->assertSame(1, $this->walletCredits());   // only November credited
     }
 
+    public function test_a_month_already_paid_in_an_own_till_bundle_asks_the_owner_to_refund(): void
+    {
+        $oct = $this->unpaid('October', 9000, '2026-10-05');
+        $nov = $this->unpaid('November', 10000, '2026-11-05');
+        $svc = app(RentBundleService::class);
+        $bundle = $svc->open($svc->select($this->tenant(), [$oct, $nov]), \App\Models\Gateway::find(7),
+            new \App\Models\GatewayCurrency(['currency' => 'KES', 'conversion_rate' => 1]), \App\Models\MpesaAccount::find(9), 31);
+        $svc->recordPush($bundle, 'ws_CO_BUNDLE_1');
+        $cash = DB::table('orders')->insertGetId(['invoice_id' => $oct, 'user_id' => 31, 'gateway_id' => 7, 'payment_status' => ORDER_PAYMENT_STATUS_PAID, 'amount' => 9000, 'transaction_amount' => 9000]);
+        DB::table('invoices')->where('id', $oct)->update(['status' => INVOICE_STATUS_PAID, 'order_id' => $cash]);
+
+        $this->bundleCallback($bundle->fresh(), 0, 19000);
+
+        // Old code told only the admin, who doesn't hold this money; the owner does.
+        $bell = DB::table('notifications')->where('user_id', self::OWNER)->sole();
+        $this->assertStringContainsString('INV-October', $bell->body);
+        $this->assertStringContainsString('9,000.00', $bell->body);
+    }
+
+    public function test_a_month_already_paid_in_a_platform_bundle_does_not_ask_the_owner_to_refund(): void
+    {
+        $oct = $this->unpaid('October', 9000, '2026-10-05');
+        $nov = $this->unpaid('November', 10000, '2026-11-05');
+        $bundle = $this->openPlatformBundle([$oct, $nov]);
+        $cash = DB::table('orders')->insertGetId(['invoice_id' => $oct, 'user_id' => 31, 'gateway_id' => 7, 'payment_status' => ORDER_PAYMENT_STATUS_PAID, 'amount' => 9000, 'transaction_amount' => 9000]);
+        DB::table('invoices')->where('id', $oct)->update(['status' => INVOICE_STATUS_PAID, 'order_id' => $cash]);
+
+        $this->bundleCallback($bundle, 0, 19000);
+
+        $this->assertSame(0, DB::table('notifications')->where('user_id', self::OWNER)->count());   // the platform holds it: admin refunds
+    }
+
     public function test_a_declined_prompt_closes_the_bundle_and_pays_nothing(): void
     {
         $oct = $this->unpaid('October', 9000, '2026-10-05');
@@ -239,6 +271,38 @@ class RentBundleTest extends RentPaymentTestCase
             && (float) $req['Amount'] === 19000.0
             && str_contains($req['CallBackURL'], 'type=RentBundle')
             && $req['AccountReference'] === 'RENT');
+    }
+
+    // ── Cents: M-Pesa carries whole shillings only (money sweep 2026-12-26) ─────────────────────
+
+    public function test_a_pay_link_charges_an_invoice_with_cents_in_whole_shillings_and_records_that_amount(): void
+    {
+        $this->stkAccepted();
+        $this->unpaid('December', 9666.67, '2026-12-05', 1, self::OWNER, 'tok-dec');   // a pro-rated move-in month
+
+        $this->postJson('/instant-invoice-pay/tok-dec', ['mpesa_number' => '0712345678'])->assertOk()->assertJson(['success' => true]);
+
+        // Old code pushed 9,666 (cents dropped) and recorded 9,666.67: the owner was credited money that never came.
+        Http::assertSent(fn ($req) => str_ends_with($req->url(), '/processrequest') && (float) $req['Amount'] === 9667.0);
+        $order = Order::sole();
+        $this->assertEqualsWithDelta(9667.0, (float) $order->total, 0.001);
+        $this->assertEqualsWithDelta(9667.0, (float) $order->transaction_amount, 0.001);
+    }
+
+    public function test_a_bundle_with_cents_settles_when_mpesa_reports_the_whole_shilling_total(): void
+    {
+        $dec = $this->unpaid('December', 9666.67, '2026-12-05');
+        $jan = $this->unpaid('January', 10000, '2027-01-05');
+        $bundle = $this->openPlatformBundle([$dec, $jan]);
+
+        $this->assertEqualsWithDelta(19667.0, (float) $bundle->total, 0.001);
+        $this->bundleCallback($bundle, 0, 19667);   // what the tenant's phone was asked for and paid
+
+        // Old code expected 19,666.67, so the whole payment went to review and nothing was settled.
+        $this->assertSame(PaymentBundle::STATUS_PAID, (int) $bundle->fresh()->status);
+        $this->assertSame(INVOICE_STATUS_PAID, $this->invoiceStatus($dec));
+        $this->assertSame(INVOICE_STATUS_PAID, $this->invoiceStatus($jan));
+        $this->assertEqualsWithDelta(19667.0, (float) DB::table('wallet_transactions')->sum('gross_amount'), 0.001);   // credited = received
     }
 
     public function test_a_pay_link_cannot_bundle_another_tenants_invoice(): void

@@ -49,6 +49,9 @@ class OwnerMarkPaidTest extends TestCase
             $t->timestamps();
         });
 
+        Schema::create('notifications', function ($t) { $t->id(); foreach (['title', 'body', 'url', 'image', 'user_id', 'sender_id', 'view_status'] as $c) { $t->text($c)->nullable(); } $t->softDeletes(); $t->timestamps(); });
+        Schema::create('tenant_deposits', function ($t) { $t->id(); $t->unsignedBigInteger('invoice_id')->nullable(); $t->string('status')->default('held'); $t->timestamps(); });
+        (require base_path('database/migrations/2026_12_14_000001_create_payment_reconciliations_table.php'))->up();
         DB::table('users')->insert([['id' => 1, 'role' => USER_ROLE_ADMIN], ['id' => self::OWNER, 'role' => USER_ROLE_OWNER], ['id' => 3, 'role' => USER_ROLE_TENANT], ['id' => 4, 'role' => USER_ROLE_OWNER]]);
         DB::table('tenants')->insert(['id' => 1, 'user_id' => 3, 'owner_user_id' => self::OWNER]);
         DB::table('currencies')->insert(['currency_code' => 'KES', 'current_currency' => 'on']);
@@ -132,9 +135,92 @@ class OwnerMarkPaidTest extends TestCase
         $this->assertSame(self::CASH_GATEWAY, (int) $order->gateway_id);
         $this->assertSame(ORDER_PAYMENT_STATUS_PAID, (int) $order->payment_status);
 
+        // Undo (a cash payment recorded by mistake): the record stays, cancelled, and the tenant is told.
         $this->assertTrue($this->ok($this->setStatus($invoiceId, INVOICE_STATUS_PENDING)));
-        $this->assertSame(ORDER_PAYMENT_STATUS_PENDING, (int) DB::table('orders')->where('id', $order->id)->value('payment_status'));
-        $this->assertSame(1, DB::table('orders')->count());   // reused, not a new order each time
+        $this->assertSame(ORDER_PAYMENT_STATUS_CANCELLED, (int) DB::table('orders')->where('id', $order->id)->value('payment_status'));
+        $this->assertSame(INVOICE_STATUS_PENDING, (int) DB::table('invoices')->where('id', $invoiceId)->value('status'));
+        $this->assertNull(DB::table('invoices')->where('id', $invoiceId)->value('order_id'));
+        $this->assertSame(1, DB::table('notifications')->where('user_id', 3)->count());
+
+        // Recording it again is a new payment with its own record.
+        $this->assertTrue($this->ok($this->setStatus($invoiceId, INVOICE_STATUS_PAID)));
+        $this->assertSame(2, DB::table('orders')->count());
+    }
+
+    // ── a paid invoice stays paid (user 2026-12-26: changing it opens a window for fraud) ──
+
+    public function test_an_mpesa_confirmed_payment_to_the_owners_own_till_cannot_be_set_back_to_unpaid(): void
+    {
+        $invoiceId = $this->invoice(INVOICE_STATUS_PAID, ['gateway_id' => self::OWN_MPESA_GATEWAY, 'payment_status' => ORDER_PAYMENT_STATUS_PAID, 'payment_id' => 'ws_CO_OWN_1']);
+
+        // Old code allowed it: the tenant's confirmed payment vanished from their history.
+        $this->assertFalse($this->ok($this->setStatus($invoiceId, INVOICE_STATUS_PENDING)));
+        $this->assertSame(INVOICE_STATUS_PAID, (int) DB::table('invoices')->where('id', $invoiceId)->value('status'));
+        $this->assertSame(ORDER_PAYMENT_STATUS_PAID, (int) DB::table('orders')->value('payment_status'));
+    }
+
+    public function test_an_invoice_settled_from_the_deposit_cannot_be_set_back_to_unpaid(): void
+    {
+        $invoiceId = $this->invoice(INVOICE_STATUS_PAID);   // paid with no order: a deposit settlement applied it
+
+        $this->assertFalse($this->ok($this->setStatus($invoiceId, INVOICE_STATUS_PENDING)));
+        $this->assertSame(INVOICE_STATUS_PAID, (int) DB::table('invoices')->where('id', $invoiceId)->value('status'));
+        $this->assertSame(0, DB::table('orders')->count());
+    }
+
+    public function test_a_cash_payment_whose_deposit_is_on_record_cannot_be_undone(): void
+    {
+        $invoiceId = $this->invoice(INVOICE_STATUS_PAID, ['gateway_id' => self::CASH_GATEWAY, 'payment_status' => ORDER_PAYMENT_STATUS_PAID]);
+        DB::table('tenant_deposits')->insert(['invoice_id' => $invoiceId]);
+
+        $this->assertFalse($this->ok($this->setStatus($invoiceId, INVOICE_STATUS_PENDING)));
+        $this->assertSame(INVOICE_STATUS_PAID, (int) DB::table('invoices')->where('id', $invoiceId)->value('status'));
+    }
+
+    public function test_an_invoice_already_paid_is_not_paid_again(): void
+    {
+        $invoiceId = $this->invoice(INVOICE_STATUS_PAID, ['gateway_id' => self::OWN_MPESA_GATEWAY, 'payment_status' => ORDER_PAYMENT_STATUS_PAID, 'payment_id' => 'ws_CO_OWN_1', 'transaction_id' => 'orig']);
+
+        $this->assertFalse($this->ok($this->setStatus($invoiceId, INVOICE_STATUS_PAID)));
+        $this->assertSame('orig', DB::table('orders')->value('transaction_id'));
+    }
+
+    // ── a platform payment the reconcile job gave up on (decision 2, 2026-12-26) ──
+
+    private function gaveUp(int $gatewayId): int
+    {
+        $invoiceId = $this->invoice(INVOICE_STATUS_PENDING, ['gateway_id' => $gatewayId, 'payment_status' => ORDER_PAYMENT_STATUS_PENDING, 'payment_id' => 'ws_CO_LOST_1']);
+        $orderId = (int) DB::table('invoices')->where('id', $invoiceId)->value('order_id');
+        DB::table('orders')->where('id', $orderId)->update(['created_at' => now()->subHours(30)]);
+        DB::table('payment_reconciliations')->insert(['source' => 'rent', 'source_id' => $orderId, 'gateway' => 'mpesa', 'reference' => 'ws_CO_LOST_1',
+            'attempts' => 9, 'last_state' => 'unknown', 'outcome' => 'gave_up', 'resolved_at' => now(), 'created_at' => now(), 'updated_at' => now()]);
+
+        return $invoiceId;
+    }
+
+    public function test_cash_is_refused_while_a_platform_payment_the_reconcile_job_gave_up_on_is_unresolved(): void
+    {
+        $invoiceId = $this->gaveUp(self::PLATFORM_GATEWAY);
+
+        // Old code recorded cash: if the M-Pesa money had landed, the owner was never credited for it.
+        $this->assertFalse($this->ok($this->setStatus($invoiceId, INVOICE_STATUS_PAID)));
+        $this->assertSame(INVOICE_STATUS_PENDING, (int) DB::table('invoices')->where('id', $invoiceId)->value('status'));
+        $this->assertSame(1, DB::table('orders')->count());
+    }
+
+    public function test_cash_is_allowed_once_the_admin_has_closed_the_lost_platform_payment(): void
+    {
+        $invoiceId = $this->gaveUp(self::PLATFORM_GATEWAY);
+        DB::table('orders')->update(['payment_status' => ORDER_PAYMENT_STATUS_CANCELLED]);   // payments:settle --failed
+
+        $this->assertTrue($this->ok($this->setStatus($invoiceId, INVOICE_STATUS_PAID)));
+    }
+
+    public function test_cash_is_allowed_after_a_lost_payment_to_the_owners_own_till(): void
+    {
+        $invoiceId = $this->gaveUp(self::OWN_MPESA_GATEWAY);   // the owner can read their own statement
+
+        $this->assertTrue($this->ok($this->setStatus($invoiceId, INVOICE_STATUS_PAID)));
     }
 
     public function test_a_payment_to_the_owners_own_till_or_bank_is_still_the_owners_to_confirm(): void
