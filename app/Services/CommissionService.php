@@ -61,11 +61,12 @@ class CommissionService
             if (! $item->product) {
                 continue;
             }
+            [$rate, $affiliateRate] = $this->lineRates($item, $ownerUserId);
             $amount = $item->chargedUnitPrice() * max(1, (int) $item->quantity);
-            $cut    = $amount * $this->effectiveRate($item->product, $ownerUserId) / 100;
+            $cut    = $amount * $rate / 100;
             $charged += $amount;
             $ours    += $cut;
-            $theirs  += $cut * (float) ($item->product->productCategory->affiliate_commission ?? 0);
+            $theirs  += $cut * $affiliateRate;
         }
 
         if ($charged <= 0) {
@@ -78,6 +79,55 @@ class CommissionService
         }
 
         return ['rate' => $ours / $charged * 100, 'affiliate_rate' => $ours > 0 ? $theirs / $ours : 0.0];
+    }
+
+    /**
+     * A line's [our %, the affiliate's % of our commission]: the rates frozen when the payment arrived
+     * (freezeRates), or, for a line paid before rates were frozen, the rates as they are now.
+     */
+    private function lineRates($item, int $ownerUserId): array
+    {
+        if ($item->commission_rate !== null) {
+            return [(float) $item->commission_rate, (float) ($item->affiliate_rate ?? 0)];
+        }
+
+        return [
+            $this->effectiveRate($item->product, $ownerUserId),
+            (float) ($item->product->productCategory->affiliate_commission ?? 0),
+        ];
+    }
+
+    /**
+     * Freeze each line's rates at the moment the payment arrives: the sale's terms. Release can come days
+     * later (confirm receipt, or the return window); by then the owner may have changed plan (or let it
+     * lapse), moved the product to another category, or an admin may have changed a category's rate, and
+     * none of that may change what this sale pays. Lines already frozen are left alone.
+     */
+    public function freezeRates(ProductOrder $order): void
+    {
+        $ownerUserId = $this->sellerUserId($order);
+        if (! $ownerUserId) {
+            return;
+        }
+        $order->loadMissing('orderItems.product.productCategory');
+        foreach ($order->orderItems as $item) {
+            if ($item->commission_rate !== null || ! $item->product) {
+                continue;
+            }
+            $item->forceFill([
+                'commission_rate' => $this->effectiveRate($item->product, $ownerUserId),
+                'affiliate_rate'  => (float) ($item->product->productCategory->affiliate_commission ?? 0),
+            ])->save();
+        }
+    }
+
+    /** users.id of the order's seller (products.owner_user_id holds owners.id). */
+    private function sellerUserId(ProductOrder $order): ?int
+    {
+        $ownerId = $order->orderItems->first()?->product?->owner_user_id;
+        $userId  = $ownerId ? \App\Models\Owner::whereKey($ownerId)->value('user_id') : null;
+
+        return $userId ? (int) $userId : null;
     }
 
     /**
@@ -107,6 +157,13 @@ class CommissionService
     {
         if ($order->settlement_status === null && ! $this->alreadyCredited($order)) {
             $order->forceFill(['settlement_status' => SETTLEMENT_STATUS_HELD])->save();
+
+            // The sale's terms are the ones in force now, when the money arrived.
+            try {
+                $this->freezeRates($order);
+            } catch (\Throwable $e) {
+                Log::error('Marketplace rate freeze failed', ['order_id' => $order->id, 'error' => $e->getMessage()]);
+            }
 
             // Seller-side dispatch alert — fires exactly once here (the null→HELD transition is the
             // single authoritative "paid & awaiting fulfilment" point across every payment path).
@@ -342,8 +399,11 @@ class CommissionService
             return ['ok' => false, 'message' => __('This refund is not awaiting approval.')];
         }
 
-        $buyer = \App\Models\User::find($order->user_id);
-        $phone = $buyer?->contact_number;
+        if (! b2cPayoutsAutomated()) {
+            return ['ok' => false, 'message' => __('Payouts are manual right now: send the refund by M-Pesa, then mark it refunded with the M-Pesa code.')];
+        }
+
+        $phone = $this->refundPhone($order);
         if (empty($phone)) {
             return ['ok' => false, 'message' => __('The buyer has no M-Pesa phone number on file to refund to.')];
         }
@@ -358,38 +418,98 @@ class CommissionService
         }
 
         // Claim it BEFORE sending: a second click (or a decline at the same moment) must not refund twice.
+        // Our reference goes on with the claim, so M-Pesa's result can always be matched to this order.
+        $reference = \App\Services\Payment\MpesaB2CService::newReference();
         $claimed = ProductOrder::whereKey($order->id)
             ->whereIn('refund_status', [REFUND_STATUS_REQUESTED, REFUND_STATUS_FAILED])
-            ->update(['refund_status' => REFUND_STATUS_PROCESSING]) === 1;
+            ->update(['refund_status' => REFUND_STATUS_PROCESSING, 'refund_reference' => $reference, 'refund_amount' => $amount]) === 1;
         $order->refresh();
         if (! $claimed) {
             return ['ok' => false, 'message' => __('This refund is not awaiting approval.')];
         }
 
-        // B2C can throw outright (missing/invalid initiator cert, bad config, network) — not just
-        // return success=false. Guard it so a failure marks the refund FAILED (retryable) and shows
-        // a clean message, instead of a 500. (B2C go-live needs the cert + creds on disk.)
-        try {
-            $result = app(\App\Services\Payment\MpesaB2CService::class)
-                ->send($phone, $amount, 'Marketplace refund #' . $order->order_id, 'MarketplaceRefund');
-        } catch (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::error('Marketplace refund B2C threw: ' . $e->getMessage(), ['order_id' => $order->id]);
-            $order->forceFill(['refund_status' => REFUND_STATUS_FAILED])->save();
-            return ['ok' => false, 'message' => __('The refund payout could not be initiated (M-Pesa B2C is not available right now). It has been marked failed — retry once B2C is configured.')];
+        $b2c     = \App\Services\Payment\MpesaB2CService::class;
+        $result  = app(\App\Services\Payment\MpesaB2CService::class)->send($phone, $amount, 'Marketplace refund #' . $order->order_id, 'MarketplaceRefund', $reference);
+        $outcome = $result['outcome'] ?? $b2c::UNKNOWN;
+
+        if (in_array($outcome, [$b2c::REJECTED, $b2c::NOT_SENT], true)) {
+            // No money moved: FAILED, retryable (or refund by hand).
+            ProductOrder::whereKey($order->id)->where('refund_status', REFUND_STATUS_PROCESSING)
+                ->update(['refund_status' => REFUND_STATUS_FAILED, 'refund_reference' => null]);
+            $order->refresh();
+            Log::warning('Marketplace refund B2C not sent', ['order_id' => $order->id, 'outcome' => $outcome, 'message' => $result['message'] ?? null]);
+
+            return ['ok' => false, 'message' => $outcome === $b2c::REJECTED
+                ? __('M-Pesa rejected the refund: ') . ($result['message'] ?? __('unknown error'))
+                : __('The refund payout could not be initiated (M-Pesa B2C is not available right now). It has been marked failed: retry, or send it by M-Pesa and mark it refunded.')];
         }
 
-        if (! ($result['success'] ?? false)) {
-            $order->forceFill(['refund_status' => REFUND_STATUS_FAILED])->save();
-            return ['ok' => false, 'message' => $result['message'] ?? __('The refund payout could not be initiated.')];
+        if (($result['reference'] ?? null) && $result['reference'] !== $reference) {
+            $order->forceFill(['refund_reference' => $result['reference']])->save();
         }
 
-        $order->forceFill([
-            'refund_status'    => REFUND_STATUS_PROCESSING,
-            'refund_reference' => $result['reference'] ?? null,
-            'refund_amount'    => $amount,
-        ])->save();
+        if ($outcome === $b2c::UNKNOWN) {
+            // M-Pesa may have taken it: held in progress (never sent again) until its result or a person decides.
+            app(\App\Services\Payment\B2CPayoutReconciler::class)->markUnconfirmed($order, 'the answer to the refund request was lost (' . mb_substr((string) ($result['message'] ?? ''), 0, 120) . ')');
+
+            return ['ok' => false, 'message' => __('M-Pesa did not answer clearly, so we cannot tell whether the refund went out. It is held as in progress and will not be sent again. Check the M-Pesa statement; Incidents explains how to settle it.')];
+        }
 
         return ['ok' => true, 'message' => __('Refund payout initiated — awaiting M-Pesa confirmation.')];
+    }
+
+    /**
+     * MANUAL refund leg (the payout switch's default until Safaricom clears B2C): the admin has sent the
+     * buyer's money back by M-Pesa themselves and records the M-Pesa code. Settles exactly like a
+     * confirmed B2C refund (same reversal, same buyer notice, same final state). Works in both modes.
+     * Returns ['ok' => bool, 'message' => string].
+     */
+    public function markRefundedByHand(ProductOrder $order, string $mpesaCode): array
+    {
+        $mpesaCode = strtoupper(trim($mpesaCode));
+        if (! preg_match('/^[A-Z0-9]{10}$/', $mpesaCode)) {
+            return ['ok' => false, 'message' => __('Enter the M-Pesa code of the refund you sent (10 letters and digits).')];
+        }
+        if (! in_array($order->refund_status, [REFUND_STATUS_REQUESTED, REFUND_STATUS_FAILED], true)) {
+            return ['ok' => false, 'message' => __('This refund is not awaiting approval.')];
+        }
+        if (! $this->moneyReceived($order)) {
+            return ['ok' => false, 'message' => __('We have no record of receiving money for this order, so there is nothing to refund. Decline the request, or check the M-Pesa statement first.')];
+        }
+        if (ProductOrder::where('refund_reference', $mpesaCode)->whereKeyNot($order->id)->exists()) {
+            return ['ok' => false, 'message' => __('That M-Pesa code is already recorded on another refund.')];
+        }
+
+        // The same claim the B2C leg makes, so a click here and an Approve (or a second admin) can't both act.
+        $claimed = ProductOrder::whereKey($order->id)
+            ->whereIn('refund_status', [REFUND_STATUS_REQUESTED, REFUND_STATUS_FAILED])
+            ->update([
+                'refund_status'    => REFUND_STATUS_PROCESSING,
+                'refund_reference' => $mpesaCode,
+                'refund_amount'    => (float) $order->transaction_amount,
+            ]) === 1;
+        $order->refresh();
+        if (! $claimed) {
+            return ['ok' => false, 'message' => __('This refund is not awaiting approval.')];
+        }
+
+        $this->handleRefundResult($order, true, $mpesaCode);
+
+        return ['ok' => true, 'message' => __('Refund recorded as sent by hand. The buyer has been told.')];
+    }
+
+    /**
+     * Where a refund goes: the number that paid (the STK prompt went to it and its PIN approved it),
+     * falling back to the buyer's account number for orders placed before it was kept.
+     */
+    public function refundPhone(ProductOrder $order): ?string
+    {
+        $paid = trim((string) ($order->payer_phone ?? ''));
+        if ($paid !== '') {
+            return $paid;
+        }
+
+        return \App\Models\User::whereKey($order->user_id)->value('contact_number') ?: null;
     }
 
     /**

@@ -137,23 +137,38 @@ class ReferralPayoutController extends Controller
 
         // ── B2C: claim it as PROCESSING, then send outside a transaction, so two clicks can't pay twice.
         //    On send-reject it goes back to PENDING (referrals stay reserved) so it can be retried. ──
-        if (! $payout->claimStatus(ReferralPayout::STATUS_PENDING, ['status' => ReferralPayout::STATUS_PROCESSING])) {
+        if (! b2cPayoutsAutomated()) {
+            return back()->with('error', __('Payouts are manual right now: pay by M-Pesa, then record it as settled manually.'));
+        }
+
+        // Our reference goes on WITH the claim, before anything is sent, so its result can always be matched.
+        $reference = MpesaB2CService::newReference();
+        if (! $payout->claimStatus(ReferralPayout::STATUS_PENDING, [
+            'status'            => ReferralPayout::STATUS_PROCESSING,
+            'settlement_method' => 'b2c',
+            'mpesa_reference'   => $reference,
+        ])) {
             return back()->with('error', __('This payout is not awaiting release.'));
         }
-        try {
-            $result = app(MpesaB2CService::class)->send($payout->phone, (float) $payout->amount, 'Referral reward', 'ReferralReward');
-        } catch (\Throwable $e) {
-            $payout->claimStatus(ReferralPayout::STATUS_PROCESSING, ['status' => ReferralPayout::STATUS_PENDING]);
-            Log::error('Referral payout B2C send threw: ' . $e->getMessage(), ['payout_id' => $payout->id]);
-            return back()->with('error', __('M-Pesa payout could not be initiated. Please try again.'));
+
+        $result  = app(MpesaB2CService::class)->send($payout->phone, (float) $payout->amount, 'Referral reward', 'ReferralReward', $reference);
+        $outcome = $result['outcome'] ?? MpesaB2CService::UNKNOWN;
+
+        if (in_array($outcome, [MpesaB2CService::REJECTED, MpesaB2CService::NOT_SENT], true)) {
+            // No money moved: back to PENDING (referrals stay reserved) so it can be retried.
+            $payout->claimStatus(ReferralPayout::STATUS_PROCESSING, ['status' => ReferralPayout::STATUS_PENDING, 'settlement_method' => null, 'mpesa_reference' => null]);
+            Log::warning('Referral payout B2C not sent', ['payout_id' => $payout->id, 'outcome' => $outcome, 'message' => $result['message'] ?? null]);
+            return back()->with('error', $outcome === MpesaB2CService::REJECTED
+                ? __('M-Pesa rejected the payout: ') . ($result['message'] ?? __('unknown error'))
+                : __('M-Pesa payout could not be initiated. Please try again.'));
         }
 
-        if (! ($result['success'] ?? false)) {
-            $payout->claimStatus(ReferralPayout::STATUS_PROCESSING, ['status' => ReferralPayout::STATUS_PENDING]);
-            return back()->with('error', __('M-Pesa rejected the payout: ') . ($result['message'] ?? __('unknown error')));
-        }
+        $this->referrals->markPayoutProcessing($payout, $result['reference'] ?? $reference);
 
-        $this->referrals->markPayoutProcessing($payout, $result['reference'] ?? null);
+        if ($outcome === MpesaB2CService::UNKNOWN) {
+            app(\App\Services\Payment\B2CPayoutReconciler::class)->markUnconfirmed($payout, 'the answer to the payout request was lost (' . mb_substr((string) ($result['message'] ?? ''), 0, 120) . ')');
+            return back()->with('error', __('M-Pesa did not answer clearly, so we cannot tell whether the money went out. The payout is held as in progress and will not be sent again. Check the M-Pesa statement; Incidents explains how to settle it.'));
+        }
 
         return back()->with('success', __('M-Pesa payout initiated — it will confirm once M-Pesa completes the transfer.'));
     }

@@ -141,8 +141,14 @@ class WithdrawalBalanceTest extends AffiliateDatabaseTestCase
         $this->assertSame(AFFILIATE_WITHDRAWAL_PROCESSING, (int) $wd->fresh()->status);
         $this->assertSame(600.0, $this->svc()->getAvailableBalance(1));
 
-        // Genuine (correct token) → reconciled to FAILED, reservation released.
+        // Genuine timeout (correct token) → STILL processing and reserved: a queue timeout does not prove the
+        // money stayed, and releasing it here let the affiliate withdraw it again while M-Pesa could still pay.
         $this->postJson('/api/v1/b2c/timeout?token=' . b2cCallbackSecret(), $body)->assertOk();
+        $this->assertSame(AFFILIATE_WITHDRAWAL_PROCESSING, (int) $wd->fresh()->status);
+        $this->assertSame(600.0, $this->svc()->getAvailableBalance(1));
+
+        // Only a definite failure result releases the reservation.
+        $this->postJson('/api/v1/b2c/result?token=' . b2cCallbackSecret(), $body)->assertOk();
         $this->assertSame(AFFILIATE_WITHDRAWAL_FAILED, (int) $wd->fresh()->status);
         $this->assertSame(1000.0, $this->svc()->getAvailableBalance(1));
     }

@@ -10,7 +10,7 @@ class ProductOrderItem extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['product_order_id', 'product_id', 'quantity', 'unit_price'];
+    protected $fillable = ['product_order_id', 'product_id', 'quantity', 'unit_price', 'commission_rate', 'affiliate_rate'];
 
     /** Includes deleted products: an order keeps the product it was placed for. */
     public function product()

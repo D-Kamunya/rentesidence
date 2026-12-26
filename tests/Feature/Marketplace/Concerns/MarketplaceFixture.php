@@ -30,9 +30,9 @@ trait MarketplaceFixture
         Schema::create('owners', function ($t) { $t->id(); $t->unsignedBigInteger('user_id'); $t->unsignedBigInteger('affiliate_id')->nullable(); $t->boolean('caretaker_dispatch_enabled')->default(false); $t->softDeletes(); $t->timestamps(); });
         Schema::create('product_categories', function ($t) { $t->id(); $t->string('name')->nullable(); $t->decimal('base_commission', 5, 2)->default(0); $t->decimal('affiliate_commission', 5, 2)->default(0); $t->softDeletes(); $t->timestamps(); });
         Schema::create('products', function ($t) { $t->id(); $t->unsignedBigInteger('owner_user_id'); $t->unsignedBigInteger('product_category_id')->nullable(); $t->string('name')->nullable(); $t->decimal('price', 12, 2)->default(0); $t->string('category')->nullable(); $t->string('type')->nullable(); $t->text('images')->nullable(); $t->text('description')->nullable(); $t->softDeletes(); $t->timestamps(); });
-        Schema::create('product_order_items', function ($t) { $t->id(); $t->unsignedBigInteger('product_order_id'); $t->unsignedBigInteger('product_id'); $t->integer('quantity')->default(1); $t->decimal('unit_price', 14, 2)->nullable(); $t->timestamps(); });
+        Schema::create('product_order_items', function ($t) { $t->id(); $t->unsignedBigInteger('product_order_id'); $t->unsignedBigInteger('product_id'); $t->integer('quantity')->default(1); $t->decimal('unit_price', 14, 2)->nullable(); $t->decimal('commission_rate', 6, 3)->nullable(); $t->decimal('affiliate_rate', 6, 3)->nullable(); $t->timestamps(); });
         Schema::create('product_orders', function ($t) {
-            $t->id(); $t->string('order_id')->nullable(); $t->unsignedBigInteger('user_id')->nullable(); $t->unsignedBigInteger('gateway_id')->nullable();
+            $t->id(); $t->string('order_id')->nullable(); $t->unsignedBigInteger('user_id')->nullable(); $t->string('payer_phone')->nullable(); $t->unsignedBigInteger('gateway_id')->nullable();
             foreach (['amount', 'subtotal', 'total', 'transaction_amount', 'refund_amount'] as $c) { $t->decimal($c, 14, 2)->nullable(); }
             $t->decimal('conversion_rate', 8, 2)->default(1);
             foreach (['payment_status', 'order_status', 'fulfilment_status'] as $c) { $t->integer($c)->default(0); }

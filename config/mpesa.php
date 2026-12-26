@@ -79,6 +79,13 @@ return [
     'b2c_timeout_url' => env('MPESA_B2C_TIMEOUT_URL'),
 
     /*-----------------------------------------
+        |B2C request path. v3 takes our own OriginatorConversationID, stored on the payout before the
+        |request leaves, so a result can always be matched even when the answer to the request is lost.
+        |------------------------------------------
+        */
+    'b2c_path' => env('MPESA_B2C_PATH', '/mpesa/b2c/v3/paymentrequest'),
+
+    /*-----------------------------------------
         |Mpesa Lipa Na Mpesa callback url
         |------------------------------------------
         */

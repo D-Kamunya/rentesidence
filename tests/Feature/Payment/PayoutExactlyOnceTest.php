@@ -57,22 +57,27 @@ class PayoutExactlyOnceTest extends TestCase
         Schema::create('currencies', function ($t) { $t->id(); $t->string('currency_code'); $t->string('symbol'); $t->string('currency_placement')->default('before'); $t->string('current_currency')->nullable(); $t->softDeletes(); $t->timestamps(); });
         DB::table('currencies')->insert(['currency_code' => 'KES', 'symbol' => 'KSh', 'current_currency' => 'on']);
         Schema::create('settings', function ($t) { $t->id(); $t->string('option_key')->unique(); $t->text('option_value')->nullable(); $t->timestamps(); });
+        Schema::create('system_incidents', function ($t) { $t->id(); $t->string('type', 40); $t->string('severity', 12)->default('warning'); $t->string('status', 16)->default('open'); $t->string('title'); $t->text('message')->nullable(); $t->json('context')->nullable(); $t->string('dedup_key')->nullable(); $t->unsignedInteger('occurrences')->default(1); foreach (['first_seen_at', 'last_seen_at', 'alerted_at', 'resolved_at'] as $c) { $t->timestamp($c)->nullable(); } $t->unsignedBigInteger('acknowledged_by')->nullable(); $t->unsignedBigInteger('resolved_by')->nullable(); $t->timestamps(); });
 
         $this->b2c = new class extends MpesaB2CService {
             public int $sent = 0;
             public ?string $mode = null;
             public ?\Closure $during = null;
             public function __construct() {}
-            public function send(string $phone, float $amount, string $remarks = '', string $occasion = ''): array
+            public ?string $lastReference = null;
+            public function send(string $phone, float $amount, string $remarks = '', string $occasion = '', ?string $reference = null): array
             {
                 $this->sent++;
+                $this->lastReference = $reference;
                 if ($this->during) { $again = $this->during; $this->during = null; $again(); }
-                if ($this->mode === 'throw') { throw new \RuntimeException('network'); }
+                // refuse = M-Pesa said no; throw = never left this server; unknown = the answer was lost.
+                $outcome = ['refuse' => self::REJECTED, 'throw' => self::NOT_SENT, 'unknown' => self::UNKNOWN][$this->mode] ?? self::ACCEPTED;
 
-                return ['success' => $this->mode !== 'refuse', 'message' => 'x', 'reference' => 'CONV' . $this->sent];
+                return ['outcome' => $outcome, 'success' => $outcome === self::ACCEPTED, 'message' => 'x', 'reference' => $reference];
             }
         };
         $this->app->instance(MpesaB2CService::class, $this->b2c);
+        config(['settings.withdrawal_payout_mode' => 'auto_b2c']);
     }
 
     // ── helpers ──
@@ -109,9 +114,9 @@ class PayoutExactlyOnceTest extends TestCase
 
     private function settle(string $method, ...$args): void
     {
-        $m = new \ReflectionMethod(MpesaController::class, $method);
+        $m = new \ReflectionMethod(\App\Services\Payment\B2CPayoutReconciler::class, ['reconcileOwnerB2C' => 'ownerWithdrawal', 'reconcileAffiliateB2C' => 'affiliateWithdrawal'][$method]);
         $m->setAccessible(true);
-        $m->invoke(app(MpesaController::class), ...$args);
+        $m->invoke(app(\App\Services\Payment\B2CPayoutReconciler::class), ...$args);
     }
 
     private function assertWallet(OwnerWallet $wallet, float $earned, float $paid, float $inProgress): void
@@ -160,7 +165,10 @@ class PayoutExactlyOnceTest extends TestCase
         $this->assertTrue((new OwnerWalletController)->approveWithdrawal($a)->getData()->success);
 
         $this->assertSame(1, $this->b2c->sent);
-        $this->assertSame(['processing', 'CONV1'], [$a->fresh()->status, $a->fresh()->mpesa_reference]);
+        // The reference was stored with the claim, before sending, and is the one M-Pesa was given.
+        $this->assertSame('processing', $a->fresh()->status);
+        $this->assertNotNull($this->b2c->lastReference);
+        $this->assertSame($this->b2c->lastReference, $a->fresh()->mpesa_reference);
     }
 
     /** @dataProvider failures */
@@ -419,6 +427,31 @@ class PayoutExactlyOnceTest extends TestCase
         $this->assertSame([$id, $paidAt], [(int) LandlordReferral::first()->payout_id, (string) LandlordReferral::first()->paid_at]);
     }
 
+    /**
+     * M-Pesa's result can come back before the sender has finished handling its own "accepted" answer.
+     * Whatever the sender writes after the send must not undo a payout the result already settled.
+     */
+    public function test_a_result_that_beats_the_senders_own_answer_is_not_undone(): void
+    {
+        $paid = fn ($ref) => fn () => $this->postJson('/api/v1/b2c/result?token=' . b2cCallbackSecret(), ['Result' => ['OriginatorConversationID' => $this->b2c->lastReference, 'ResultCode' => 0, 'TransactionID' => $ref]])->assertOk();
+
+        [, $r] = $this->referralPayout('pending');
+        $this->b2c->during = $paid('QWE1000001');
+        app(\App\Http\Controllers\Admin\ReferralPayoutController::class)->approvePayout($this->request(['method' => 'b2c']), $r);
+        $this->assertSame(ReferralPayout::STATUS_PAID, $r->fresh()->status, 'referral reward');
+
+        $this->wallet();
+        [$o] = $this->ask(300);
+        $this->b2c->during = $paid('QWE1000002');
+        (new OwnerWalletController)->approveWithdrawal($o);
+        $this->assertSame('approved', $o->fresh()->status, 'owner withdrawal');
+
+        [$a] = $this->affiliateAsk();
+        $this->b2c->during = $paid('QWE1000003');
+        (new AffiliateWithdrawalController)->approve($this->request(['method' => 'b2c']), $a);
+        $this->assertSame(AFFILIATE_WITHDRAWAL_APPROVED, (int) $a->fresh()->status, 'affiliate withdrawal');
+    }
+
     public function test_a_referral_reward_is_sent_once(): void
     {
         [, $a, $b] = $this->referralPayout('pending');
@@ -429,6 +462,272 @@ class PayoutExactlyOnceTest extends TestCase
 
         $this->assertSame(1, $this->b2c->sent);
         $this->assertSame(ReferralPayout::STATUS_PROCESSING, $a->fresh()->status);
+    }
+
+    // ── Money sweep round 2 (2026-12-26): only a DEFINITE answer moves a B2C payout ──
+
+    /** One in-flight payout of every kind, each with its own reference. Returns [kind => model]. */
+    private function inFlightPayouts(): array
+    {
+        $wallet = $this->wallet();
+        [$owner] = $this->ask(300);
+        $owner->update(['status' => 'processing', 'mpesa_reference' => 'REF-OWNER']);
+        [$affiliate] = $this->affiliateAsk(AFFILIATE_WITHDRAWAL_PROCESSING);
+        $affiliate->update(['mpesa_reference' => 'REF-AFF']);
+        $buyer = User::create(['first_name' => 'B', 'contact_number' => '0712000222']);
+        $refund = ProductOrder::create(['order_id' => 'O9', 'user_id' => $buyer->id, 'transaction_amount' => 500, 'settlement_status' => SETTLEMENT_STATUS_HELD, 'refund_status' => REFUND_STATUS_PROCESSING, 'refund_reference' => 'REF-REFUND']);
+        [, $referral] = $this->referralPayout('processing');
+        $referral->update(['mpesa_reference' => 'REF-REFERRAL']);
+
+        return ['wallet' => $wallet, 'owner-withdrawal' => $owner, 'affiliate-withdrawal' => $affiliate, 'refund' => $refund, 'referral' => $referral];
+    }
+
+    private function inFlight($payout): bool
+    {
+        return app(\App\Services\Payment\B2CPayoutReconciler::class)->inFlight($payout->fresh());
+    }
+
+    public function test_a_queue_timeout_fails_nothing_and_raises_an_alert(): void
+    {
+        $p = $this->inFlightPayouts();
+        foreach (['REF-OWNER', 'REF-AFF', 'REF-REFUND', 'REF-REFERRAL'] as $ref) {
+            $this->postJson('/api/v1/b2c/timeout?token=' . b2cCallbackSecret(), ['Result' => ['OriginatorConversationID' => $ref, 'ResultCode' => 1]])->assertOk();
+        }
+
+        foreach (['owner-withdrawal', 'affiliate-withdrawal', 'refund', 'referral'] as $kind) {
+            $this->assertTrue($this->inFlight($p[$kind]), "{$kind} must stay in progress after a timeout");
+            $this->assertSame(1, \App\Models\SystemIncident::where('dedup_key', "payout_failure:unconfirmed:{$kind}:" . $p[$kind]->id)->where('severity', 'critical')->count(), $kind);
+        }
+        // The owner's money stays out (still in progress), nothing returned, no refund row.
+        $this->assertWallet($p['wallet'], 990.0, 0.0, 300.0);
+        $this->assertSame(0, WalletTransaction::where('description', 'like', 'Refund%')->count());
+        // A refund still in progress can't be approved again.
+        $this->assertFalse(app(CommissionService::class)->approveAndSendRefund($p['refund']->fresh())['ok']);
+        $this->assertSame(0, $this->b2c->sent);
+        // Its referral rewards stay reserved.
+        $this->assertSame($p['referral']->id, (int) LandlordReferral::first()->payout_id);
+    }
+
+    public function test_a_late_result_after_a_timeout_still_settles_it_once_and_clears_the_alert(): void
+    {
+        $p = $this->inFlightPayouts();
+        $token = '?token=' . b2cCallbackSecret();
+        $this->postJson('/api/v1/b2c/timeout' . $token, ['Result' => ['OriginatorConversationID' => 'REF-OWNER']])->assertOk();
+        $this->postJson('/api/v1/b2c/result' . $token, ['Result' => ['ConversationID' => 'AG_X', 'OriginatorConversationID' => 'REF-OWNER', 'ResultCode' => 0, 'TransactionID' => 'QWE1234567']])->assertOk();
+        $this->postJson('/api/v1/b2c/result' . $token, ['Result' => ['OriginatorConversationID' => 'REF-OWNER', 'ResultCode' => 1]])->assertOk(); // a stray late failure
+
+        $this->assertSame('approved', $p['owner-withdrawal']->fresh()->status);
+        $this->assertWallet($p['wallet'], 990.0, 300.0, 0.0);
+        $this->assertSame('resolved', \App\Models\SystemIncident::where('dedup_key', 'payout_failure:unconfirmed:owner-withdrawal:' . $p['owner-withdrawal']->id)->value('status'));
+    }
+
+    public function test_a_send_whose_answer_was_lost_is_held_and_never_sent_again(): void
+    {
+        $wallet = $this->wallet();
+        $this->b2c->mode = 'unknown';
+
+        [$a, $b] = $this->ask(300);
+        $this->assertFalse((new OwnerWalletController)->approveWithdrawal($a)->getData()->success);
+        $this->assertSame(['processing', $this->b2c->lastReference], [$a->fresh()->status, $a->fresh()->mpesa_reference]);
+        $this->assertFalse((new OwnerWalletController)->approveWithdrawal($b->fresh())->getData()->success);
+        $this->assertFalse((new OwnerWalletController)->rejectWithdrawal($b->fresh())->getData()->success);
+        $this->assertWallet($wallet, 990.0, 0.0, 300.0);
+
+        $c = new AffiliateWithdrawalController;
+        [$aw] = $this->affiliateAsk();
+        $this->assertFalse($c->approve($this->request(['method' => 'b2c']), $aw)->getData()->success);
+        $this->assertSame([AFFILIATE_WITHDRAWAL_PROCESSING, $this->b2c->lastReference], [(int) $aw->fresh()->status, $aw->fresh()->mpesa_reference]);
+        $this->assertFalse($c->approve($this->request(['method' => 'b2c']), $aw->fresh())->getData()->success);
+
+        $buyer = User::create(['first_name' => 'B', 'contact_number' => '0712000222']);
+        $order = ProductOrder::create(['order_id' => 'O7', 'user_id' => $buyer->id, 'transaction_amount' => 500, 'settlement_status' => SETTLEMENT_STATUS_HELD, 'refund_status' => REFUND_STATUS_REQUESTED]);
+        $this->assertFalse(app(CommissionService::class)->approveAndSendRefund($order)['ok']);
+        $this->assertSame([REFUND_STATUS_PROCESSING, $this->b2c->lastReference], [$order->fresh()->refund_status, $order->fresh()->refund_reference]);
+        $this->assertFalse(app(CommissionService::class)->approveAndSendRefund($order->fresh())['ok']);
+        $this->assertFalse(app(CommissionService::class)->markRefundedByHand($order->fresh(), 'QWE1234567')['ok']);
+
+        [, $r] = $this->referralPayout('pending');
+        app(\App\Http\Controllers\Admin\ReferralPayoutController::class)->approvePayout($this->request(['method' => 'b2c']), $r);
+        $this->assertSame([ReferralPayout::STATUS_PROCESSING, $this->b2c->lastReference], [$r->fresh()->status, $r->fresh()->mpesa_reference]);
+
+        $this->assertSame(4, $this->b2c->sent, 'each payout sent exactly once');
+        $this->assertSame(4, \App\Models\SystemIncident::where('dedup_key', 'like', 'payout_failure:unconfirmed:%')->count());
+    }
+
+    public function test_a_payout_mpesa_refused_frees_its_reference(): void
+    {
+        $this->wallet();
+        $this->b2c->mode = 'refuse';
+        [$a] = $this->ask(300);
+        (new OwnerWalletController)->approveWithdrawal($a);
+        $this->assertSame(['pending', null], [$a->fresh()->status, $a->fresh()->mpesa_reference]);
+
+        $buyer = User::create(['first_name' => 'B', 'contact_number' => '0712000222']);
+        $order = ProductOrder::create(['order_id' => 'O8', 'user_id' => $buyer->id, 'transaction_amount' => 500, 'settlement_status' => SETTLEMENT_STATUS_HELD, 'refund_status' => REFUND_STATUS_REQUESTED]);
+        app(CommissionService::class)->approveAndSendRefund($order);
+        $this->assertSame([REFUND_STATUS_FAILED, null], [$order->fresh()->refund_status, $order->fresh()->refund_reference]);
+    }
+
+    public function test_manual_mode_never_sends_money_by_b2c(): void
+    {
+        config(['settings.withdrawal_payout_mode' => 'manual']);
+        $this->wallet();
+        [$a] = $this->ask(300);
+        $this->assertFalse((new OwnerWalletController)->approveWithdrawal($a)->getData()->success);
+        [$aw] = $this->affiliateAsk();
+        $this->assertFalse((new AffiliateWithdrawalController)->approve($this->request(['method' => 'b2c']), $aw)->getData()->success);
+        $buyer = User::create(['first_name' => 'B', 'contact_number' => '0712000222']);
+        $order = ProductOrder::create(['order_id' => 'O6', 'user_id' => $buyer->id, 'transaction_amount' => 500, 'settlement_status' => SETTLEMENT_STATUS_HELD, 'refund_status' => REFUND_STATUS_REQUESTED]);
+        $this->assertFalse(app(CommissionService::class)->approveAndSendRefund($order)['ok']);
+        [, $r] = $this->referralPayout('pending');
+        app(\App\Http\Controllers\Admin\ReferralPayoutController::class)->approvePayout($this->request(['method' => 'b2c']), $r);
+
+        $this->assertSame(0, $this->b2c->sent);
+        $this->assertSame(['pending', AFFILIATE_WITHDRAWAL_PENDING, REFUND_STATUS_REQUESTED, ReferralPayout::STATUS_PENDING],
+            [$a->fresh()->status, (int) $aw->fresh()->status, $order->fresh()->refund_status, $r->fresh()->status]);
+
+        // The manual legs still work.
+        $this->assertTrue((new OwnerWalletController)->markPaidWithdrawal($this->request(['mpesa_reference' => 'QWE1234567']), $a->fresh())->getData()->success);
+        $this->assertTrue((new AffiliateWithdrawalController)->approve($this->request(['method' => 'manual', 'notes' => 'QWE1234568']), $aw->fresh())->getData()->success);
+        $this->assertTrue(app(CommissionService::class)->markRefundedByHand($order->fresh(), 'QWE1234569')['ok']);
+    }
+
+    public function test_a_refund_sent_by_hand_settles_like_a_confirmed_one(): void
+    {
+        config(['settings.withdrawal_payout_mode' => 'manual']);
+        $svc = app(CommissionService::class);
+        $buyer = User::create(['first_name' => 'B', 'contact_number' => '0712000222']);
+        $id = ProductOrder::create(['order_id' => 'O5', 'user_id' => $buyer->id, 'transaction_amount' => 500, 'settlement_status' => SETTLEMENT_STATUS_HELD, 'refund_status' => REFUND_STATUS_FAILED])->id;
+        [$a, $b] = [ProductOrder::find($id), ProductOrder::find($id)];
+
+        $this->assertFalse($svc->markRefundedByHand($a, 'not-a-code')['ok']);
+        Queue::fake();
+        $this->assertTrue($svc->markRefundedByHand($a, 'qwe1234567')['ok']);
+        $this->assertFalse($svc->markRefundedByHand($b, 'QWE1234567')['ok'], 'a second click records nothing');
+
+        $o = ProductOrder::find($id);
+        $this->assertSame([REFUND_STATUS_REFUNDED, SETTLEMENT_STATUS_REFUNDED, 'QWE1234567', 500.0], [$o->refund_status, $o->settlement_status, $o->refund_reference, (float) $o->refund_amount]);
+        Queue::assertPushed(\App\Jobs\SendOrderStatusNotificationJob::class, 1);
+        $this->assertSame(0, WalletTransaction::count(), 'held, never credited: nothing to reverse');
+
+        // The same M-Pesa code can't close a second refund; an order we never got money for can't be refunded.
+        $other = ProductOrder::create(['order_id' => 'O4', 'user_id' => $buyer->id, 'transaction_amount' => 500, 'settlement_status' => SETTLEMENT_STATUS_HELD, 'refund_status' => REFUND_STATUS_REQUESTED]);
+        $this->assertFalse($svc->markRefundedByHand($other, 'QWE1234567')['ok']);
+        $never = ProductOrder::create(['order_id' => 'O3b', 'user_id' => $buyer->id, 'transaction_amount' => 500, 'payment_status' => ORDER_PAYMENT_STATUS_PAID, 'refund_status' => REFUND_STATUS_REQUESTED]);
+        $this->assertFalse($svc->markRefundedByHand($never, 'QWE7654321')['ok']);
+        $this->assertSame(REFUND_STATUS_REQUESTED, $never->fresh()->refund_status);
+    }
+
+    public function test_payouts_settle_decides_an_unconfirmed_payout_by_hand(): void
+    {
+        $p = $this->inFlightPayouts();
+        $owner = $p['owner-withdrawal'];
+
+        $this->artisan('payouts:settle', ['kind' => 'owner-withdrawal', 'id' => $owner->id, '--failed' => true])->assertExitCode(0);
+        $this->assertTrue($this->inFlight($owner), 'without --force nothing changes');
+        $this->artisan('payouts:settle', ['kind' => 'owner-withdrawal', 'id' => $owner->id, '--paid' => 'bad'])->assertExitCode(1);
+        $this->artisan('payouts:settle', ['kind' => 'nonsense', 'id' => 1])->assertExitCode(1);
+
+        $this->artisan('payouts:settle', ['kind' => 'owner-withdrawal', 'id' => $owner->id, '--failed' => true, '--force' => true])->assertExitCode(0);
+        $this->assertSame('failed', $owner->fresh()->status);
+        $this->assertWallet($p['wallet'], 990.0, 0.0, 0.0);
+        $this->artisan('payouts:settle', ['kind' => 'owner-withdrawal', 'id' => $owner->id, '--failed' => true, '--force' => true])->assertExitCode(1);
+        $this->assertSame(1, WalletTransaction::where('description', 'like', 'Refund%')->count(), 'refunded once');
+
+        Queue::fake();
+        $this->artisan('payouts:settle', ['kind' => 'refund', 'id' => $p['refund']->id, '--paid' => 'QWE1234567', '--force' => true])->assertExitCode(0);
+        $this->assertSame([REFUND_STATUS_REFUNDED, 'QWE1234567'], [$p['refund']->fresh()->refund_status, $p['refund']->fresh()->refund_reference]);
+        $this->artisan('payouts:settle', ['kind' => 'affiliate-withdrawal', 'id' => $p['affiliate-withdrawal']->id, '--paid' => 'QWE1234568', '--force' => true])->assertExitCode(0);
+        $this->assertSame(AFFILIATE_WITHDRAWAL_APPROVED, (int) $p['affiliate-withdrawal']->fresh()->status);
+        $this->artisan('payouts:settle', ['kind' => 'referral', 'id' => $p['referral']->id, '--failed' => true, '--force' => true])->assertExitCode(0);
+        $this->assertSame([ReferralPayout::STATUS_FAILED, null], [$p['referral']->fresh()->status, LandlordReferral::first()->payout_id]);
+    }
+
+    public function test_the_books_check_lists_a_payout_waiting_over_a_day(): void
+    {
+        $p = $this->inFlightPayouts();
+        $rule = fn () => collect(app(\App\Services\Ops\BooksCheck::class)->run('2000-01-01'))->firstWhere('rule', 'payouts_waiting');
+        $this->assertSame('ok', $rule()['status']);
+
+        $this->travel(25)->hours();
+        $this->assertSame('mismatch', $rule()['status']);
+        $this->assertEqualsCanonicalizing(["owner-withdrawal {$p['owner-withdrawal']->id}", "affiliate-withdrawal {$p['affiliate-withdrawal']->id}", "refund {$p['refund']->id}", "referral {$p['referral']->id}"], $rule()['ids']);
+    }
+
+    public function test_a_late_timeout_on_a_decided_payout_raises_no_alert(): void
+    {
+        $p = $this->inFlightPayouts();
+        $token = '?token=' . b2cCallbackSecret();
+        $this->postJson('/api/v1/b2c/result' . $token, ['Result' => ['OriginatorConversationID' => 'REF-OWNER', 'ResultCode' => 0, 'TransactionID' => 'QWE1234567']])->assertOk();
+        $this->postJson('/api/v1/b2c/timeout' . $token, ['Result' => ['OriginatorConversationID' => 'REF-OWNER']])->assertOk();
+
+        $this->assertSame('approved', $p['owner-withdrawal']->fresh()->status);
+        $this->assertSame(0, \App\Models\SystemIncident::count());
+    }
+
+    /** The reference is on the row WHILE M-Pesa is being asked, so a crash before its answer still leaves it matchable. */
+    public function test_every_sender_stores_its_reference_before_the_request_leaves(): void
+    {
+        $seen = [];
+        $peek = function ($model, $column) use (&$seen) {
+            return function () use ($model, $column, &$seen) { $seen[] = [$model->fresh()->{$column}, $this->b2c->lastReference]; };
+        };
+
+        $this->wallet();
+        [$a] = $this->ask(300);
+        $this->b2c->during = $peek($a, 'mpesa_reference');
+        (new OwnerWalletController)->approveWithdrawal($a);
+
+        [$aw] = $this->affiliateAsk();
+        $this->b2c->during = $peek($aw, 'mpesa_reference');
+        (new AffiliateWithdrawalController)->approve($this->request(['method' => 'b2c']), $aw);
+
+        $buyer = User::create(['first_name' => 'B', 'contact_number' => '0712000222']);
+        $order = ProductOrder::create(['order_id' => 'O10', 'user_id' => $buyer->id, 'transaction_amount' => 500, 'settlement_status' => SETTLEMENT_STATUS_HELD, 'refund_status' => REFUND_STATUS_REQUESTED]);
+        $this->b2c->during = $peek($order, 'refund_reference');
+        app(CommissionService::class)->approveAndSendRefund($order);
+
+        [, $r] = $this->referralPayout('pending');
+        $this->b2c->during = $peek($r, 'mpesa_reference');
+        app(\App\Http\Controllers\Admin\ReferralPayoutController::class)->approvePayout($this->request(['method' => 'b2c']), $r);
+
+        $this->assertCount(4, $seen);
+        foreach ($seen as [$stored, $sent]) {
+            $this->assertNotNull($sent);
+            $this->assertSame($sent, $stored);
+        }
+    }
+
+    public function test_a_result_contradicting_a_decided_payout_is_loud_and_a_repeat_is_not(): void
+    {
+        $p = $this->inFlightPayouts();
+        $token = '?token=' . b2cCallbackSecret();
+        // A person wrongly closed the owner's payout as not sent: the balance went back.
+        $this->artisan('payouts:settle', ['kind' => 'owner-withdrawal', 'id' => $p['owner-withdrawal']->id, '--failed' => true, '--force' => true]);
+        // ...then M-Pesa confirms it WAS paid.
+        $this->postJson('/api/v1/b2c/result' . $token, ['Result' => ['OriginatorConversationID' => 'REF-OWNER', 'ResultCode' => 0, 'TransactionID' => 'QWE1234567']])->assertOk();
+
+        $alert = \App\Models\SystemIncident::where('dedup_key', 'payout_failure:contradiction:owner-withdrawal:' . $p['owner-withdrawal']->id)->first();
+        $this->assertNotNull($alert);
+        $this->assertSame('critical', $alert->severity);
+        $this->assertStringContainsString('QWE1234567', $alert->message);
+        $this->assertSame('failed', $p['owner-withdrawal']->fresh()->status, 'the books are not rewritten by a callback: a person corrects them');
+
+        // The same answer twice is just a repeat.
+        $this->postJson('/api/v1/b2c/result' . $token, ['Result' => ['OriginatorConversationID' => 'REF-AFF', 'ResultCode' => 0, 'TransactionID' => 'QWE1234568']])->assertOk();
+        $this->postJson('/api/v1/b2c/result' . $token, ['Result' => ['OriginatorConversationID' => 'REF-AFF', 'ResultCode' => 0, 'TransactionID' => 'QWE1234568']])->assertOk();
+        $this->assertSame(0, \App\Models\SystemIncident::where('dedup_key', 'like', 'payout_failure:contradiction:affiliate-withdrawal:%')->count());
+    }
+
+    public function test_a_payment_out_that_matches_no_record_is_loud(): void
+    {
+        $token = '?token=' . b2cCallbackSecret();
+        $this->postJson('/api/v1/b2c/result' . $token, ['Result' => ['OriginatorConversationID' => 'GONE-1', 'ResultCode' => 1]])->assertOk();
+        $this->assertSame(0, \App\Models\SystemIncident::count(), 'an unmatched failure moved no money');
+
+        $this->postJson('/api/v1/b2c/result' . $token, ['Result' => ['OriginatorConversationID' => 'GONE-2', 'ResultCode' => 0, 'TransactionID' => 'QWE7777777']])->assertOk();
+        $alert = \App\Models\SystemIncident::sole();
+        $this->assertSame(['critical', true], [$alert->severity, str_contains($alert->message, 'QWE7777777')]);
     }
 
     private function referralPayout(string $status): array

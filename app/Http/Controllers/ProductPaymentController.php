@@ -105,6 +105,9 @@ class ProductPaymentController extends Controller
 
             if ($responseData['success']) {
                 $order->payment_id = $responseData['payment_id'];
+                // The number the prompt went to (same fallback as MpesaService): its PIN approves the payment,
+                // so a refund goes back to it, not to whatever number is on the buyer's account.
+                $order->payer_phone = $paymentData['mpesaNumber'] ?? auth()->user()->contact_number;
                 $order->save();
 
                 $url           = $responseData['redirect_url']
