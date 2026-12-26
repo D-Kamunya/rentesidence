@@ -33,6 +33,11 @@ class SecurityHeaders
         // Referrer: never leak a full URL (incl. one-time pay tokens in the path) to a
         // third-party origin — send only the origin cross-site, the full path same-site.
         $headers->set('Referrer-Policy', 'strict-origin-when-cross-origin', false);
+        // A page whose address is a key (pay link, password reset, …) hands no referrer at all, not
+        // even to our own next page: scripts there (the Meta Pixel) read document.referrer.
+        if (\App\Support\SecretUrl::is($request)) {
+            $headers->set('Referrer-Policy', 'no-referrer');
+        }
 
         // Turn off powerful features the app doesn't use, so an injected script can't
         // reach for them.
