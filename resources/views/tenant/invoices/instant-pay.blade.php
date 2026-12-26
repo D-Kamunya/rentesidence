@@ -240,6 +240,9 @@
                                     KES {{ number_format($invoice->amount, 2) }}
                                 </div>
                             </div>
+                            @if ($invoice->status != 1 && mpesaWholeShillings($invoice->amount) != round((float) $invoice->amount, 2))
+                                <p class="small text-muted text-end mb-2">{{ __('By M-Pesa: KES :amount (M-Pesa charges whole shillings, so the cents are rounded up).', ['amount' => number_format(mpesaWholeShillings($invoice->amount))]) }}</p>
+                            @endif
 
                             <hr class="opacity-50">
 

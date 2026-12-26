@@ -75,7 +75,7 @@ class InvoiceTableBundleTest extends TestCase
     public function test_the_pay_link_list_starts_unticked_too(): void
     {
         $partial = file_get_contents(resource_path('views/tenant/invoices/partials/pay-bundle.blade.php'));
-        $this->assertMatchesRegularExpression('/<input type="checkbox" class="cs-bundle__pick".{0,120}?\$row->amount \}\}">/', $partial); // no `checked`
+        $this->assertMatchesRegularExpression('/<input type="checkbox" class="cs-bundle__pick".{0,120}?\$row->amount\)? \}\}">/', $partial); // no `checked`
         $this->assertStringContainsString('data-cs-bundle-select-all', $partial);
     }
 }

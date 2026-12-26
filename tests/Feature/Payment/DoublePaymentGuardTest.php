@@ -106,6 +106,19 @@ class DoublePaymentGuardTest extends RentPaymentTestCase
         $this->assertSame(INVOICE_STATUS_PENDING, (int) $order->fresh()->payment_status);   // still never taken over
     }
 
+    public function test_the_caretaker_cannot_confirm_cash_while_a_lost_platform_payment_is_unresolved(): void
+    {
+        (require base_path('database/migrations/2026_12_14_000001_create_payment_reconciliations_table.php'))->up();
+        $order = $this->stkOnTheInvoice();
+        DB::table('orders')->where('id', $order->id)->update(['created_at' => now()->subHours(30)]);   // past the in-flight window
+        DB::table('payment_reconciliations')->insert(['source' => 'rent', 'source_id' => $order->id, 'gateway' => 'mpesa', 'reference' => $order->payment_id,
+            'attempts' => 9, 'last_state' => 'unknown', 'outcome' => 'gave_up', 'created_at' => now(), 'updated_at' => now()]);
+
+        $this->caretakerConfirms($order)->assertStatus(409)->assertJson(['success' => false]);
+
+        $this->assertSame(INVOICE_STATUS_PENDING, (int) $this->invoiceOf($order)->status);
+    }
+
     public function test_the_caretaker_records_cash_on_its_own_order_never_on_the_platforms(): void
     {
         $order = $this->stkOnTheInvoice();

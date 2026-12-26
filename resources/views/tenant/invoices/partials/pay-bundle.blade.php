@@ -35,10 +35,10 @@
         <p class="cs-bundle__title">{{ __('You owe :count invoices', ['count' => $rows->count()]) }}</p>
         <p class="cs-bundle__sub">{{ __('Tick what to pay now: one M-Pesa PIN for all of it, and a receipt for each.') }}</p>
     @endif
-    <button type="button" class="cs-bundle__all" data-cs-bundle-select-all>{{ __('Select all (:amount)', ['amount' => 'KES ' . number_format((float) $rows->sum('amount'))]) }}</button>
+    <button type="button" class="cs-bundle__all" data-cs-bundle-select-all>{{ __('Select all (:amount)', ['amount' => 'KES ' . number_format(\App\Services\Payment\RentBundleService::charge($rows))]) }}</button>
     @foreach ($rows as $row)
         <label class="cs-bundle__row">
-            <input type="checkbox" class="cs-bundle__pick" value="{{ $row->id }}" data-amount="{{ (float) $row->amount }}">
+            <input type="checkbox" class="cs-bundle__pick" value="{{ $row->id }}" data-amount="{{ mpesaWholeShillings($row->amount) }}">
             <span class="cs-bundle__what"><b>{{ $row->month }}</b> @include('partials.invoice-type-pills', ['invoice' => $row])
                 @if (invoiceIsOverdue($row))<span class="cs-bundle__tag">{{ __('Overdue') }}</span>@endif
                 <span class="cs-bundle__no">#{{ $row->invoice_no }} · {{ __('due :date', ['date' => \Carbon\Carbon::parse($row->due_date)->format('j M Y')]) }}</span></span>
@@ -47,4 +47,7 @@
     @endforeach
     @if (! empty($folded))</details>@endif
     <div class="cs-bundle__total"><span data-cs-bundle-count></span><span data-cs-bundle-total></span></div>
+    @if ($rows->contains(fn ($r) => mpesaWholeShillings($r->amount) != round((float) $r->amount, 2)))
+        <p class="small text-muted mb-0">{{ __('M-Pesa charges whole shillings, so amounts with cents are rounded up to the next shilling.') }}</p>
+    @endif
 </div>

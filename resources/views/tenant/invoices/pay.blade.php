@@ -63,6 +63,9 @@
                                     <span class="cart-total-label">{{ __('Amount Due') }}</span>
                                     <span class="cart-total-value">{{ currencyPrice($invoice->amount) }}</span>
                                 </div>
+                                @if (mpesaWholeShillings($invoice->amount) != round((float) $invoice->amount, 2))
+                                    <p class="small text-muted mt-n2 mb-3">{{ __('By M-Pesa: KES :amount (M-Pesa charges whole shillings, so the cents are rounded up).', ['amount' => number_format(mpesaWholeShillings($invoice->amount))]) }}</p>
+                                @endif
 
                                 {{-- Currency section — shown by JS after gateway selected --}}
                                 {{-- Hidden entirely for transaction model (JS handles currency auto-fetch) --}}
@@ -360,7 +363,7 @@
                             </div>
                             <div class="mpesa-step">
                                 <div class="mpesa-step__num" id="mpesa-final-step">5</div>
-                                <p>{{ __('Enter amount:') }} <strong id="mpesa-amount" class="mpesa-highlight"></strong>, {{ __('then your M-Pesa PIN.') }}</p>
+                                <p>{{ __('Enter amount:') }} <strong id="mpesa-amount" class="mpesa-highlight">KES {{ number_format(mpesaWholeShillings($invoice->amount)) }}</strong>, {{ __('then your M-Pesa PIN.') }}</p>
                             </div>
                         </div>
 

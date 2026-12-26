@@ -60,7 +60,7 @@ class RentBundleService
         }
         $invoices = $ids->map(fn ($id) => $payable[$id])->sortBy(fn ($i) => [$i->due_date, $i->id])->values();
 
-        $total = (float) $invoices->sum('amount');
+        $total = self::charge($invoices);
         $cap   = (float) config('mpesa.stk_max_amount', 250000);
         if ($total > $cap) {
             return __('That comes to KES :total, above the M-Pesa limit of KES :cap for one payment. Pay fewer invoices now and the rest after.', [
@@ -86,25 +86,27 @@ class RentBundleService
                 'owner_user_id'    => $first->owner_user_id,
                 'gateway_id'       => $gateway->id,
                 'mpesa_account_id' => $mpesaAccount->id ?? null,
-                'total'            => round((float) $invoices->sum('amount'), 2),
+                'total'            => self::charge($invoices),
                 'invoice_count'    => $invoices->count(),
                 'status'           => PaymentBundle::STATUS_PENDING,
             ]);
 
             $currency = optional(Currency::where('current_currency', 'on')->first())->currency_code;
             foreach ($invoices as $invoice) {
+                // Each month carries its whole-shilling share, so the months add up to the prompt exactly.
+                $charge = mpesaWholeShillings($invoice->amount);
                 Order::create([
                     'user_id'            => $userId,
                     'invoice_id'         => $invoice->id,
                     'bundle_id'          => $bundle->id,
-                    'amount'             => $invoice->amount,
+                    'amount'             => $charge,
                     'system_currency'    => $currency,
                     'gateway_id'         => $gateway->id,
                     'gateway_currency'   => $gatewayCurrency->currency,
                     'conversion_rate'    => $gatewayCurrency->conversion_rate,
-                    'subtotal'           => $invoice->amount,
-                    'total'              => $invoice->amount,
-                    'transaction_amount' => $invoice->amount * $gatewayCurrency->conversion_rate,
+                    'subtotal'           => $charge,
+                    'total'              => $charge,
+                    'transaction_amount' => $charge * $gatewayCurrency->conversion_rate,
                     'payment_status'     => ORDER_PAYMENT_STATUS_PENDING,
                 ]);
             }
@@ -201,6 +203,15 @@ class RentBundleService
 
             return true;
         });
+    }
+
+    /**
+     * What one prompt for these invoices charges: each month rounded up to the whole shilling (M-Pesa
+     * carries no cents), then added. The same sum the months' own orders record.
+     */
+    public static function charge(Collection $invoices): float
+    {
+        return (float) $invoices->sum(fn ($inv) => mpesaWholeShillings($inv->amount));
     }
 
     /** True while this month sits in a pending bundle started in the last few minutes (single checkout must wait). */
