@@ -435,26 +435,41 @@ class OwnerWalletController extends Controller
         // rollback. Daraja's sync response only confirms the request was accepted, so the payout stays
         // 'processing' until the ResultURL (MpesaController::B2CResult) confirms delivery or failure;
         // on failure the balance is refunded there.
-        if (! $withdrawal->claimStatus('pending', ['status' => 'processing'])) {
+        if (! b2cPayoutsAutomated()) {
+            return response()->json(['success' => false, 'error' => __('Payouts are manual right now: pay by M-Pesa, then mark the request paid.')]);
+        }
+
+        // Our reference is stored WITH the claim, before anything is sent: whatever happens to M-Pesa's
+        // answer, its result callback can be matched to this request.
+        $reference = MpesaB2CService::newReference();
+        if (! $withdrawal->claimStatus('pending', ['status' => 'processing', 'mpesa_reference' => $reference])) {
             return response()->json(['success' => false, 'error' => __('Already processed.')]);
         }
 
-        try {
-            $result = app(MpesaB2CService::class)->send($withdrawal->phone, $withdrawal->amount);
-        } catch (\Throwable $e) {
-            $withdrawal->claimStatus('processing', ['status' => 'pending']);
-            Log::error('Owner B2C send threw: ' . $e->getMessage(), ['withdrawal_id' => $withdrawal->id]);
-            return response()->json(['success' => false, 'error' => __('M-Pesa payout could not be initiated. Please try again.')]);
+        $result = app(MpesaB2CService::class)->send($withdrawal->phone, $withdrawal->amount, 'Owner wallet withdrawal', 'OwnerWithdrawal', $reference);
+        $outcome = $result['outcome'] ?? MpesaB2CService::UNKNOWN;
+
+        if (in_array($outcome, [MpesaB2CService::REJECTED, MpesaB2CService::NOT_SENT], true)) {
+            // No money moved — back to 'pending', balance still reserved, safe to retry.
+            $withdrawal->claimStatus('processing', ['status' => 'pending', 'mpesa_reference' => null]);
+            Log::warning('Owner B2C not sent', ['withdrawal_id' => $withdrawal->id, 'outcome' => $outcome, 'message' => $result['message'] ?? null]);
+            return response()->json(['success' => false, 'error' => $outcome === MpesaB2CService::REJECTED
+                ? __('M-Pesa rejected the payout: ') . ($result['message'] ?? __('unknown error'))
+                : __('M-Pesa payout could not be initiated. Please try again.')]);
         }
 
-        if (!($result['success'] ?? false)) {
-            // Rejected up-front — back to 'pending', balance still reserved, safe to retry.
-            $withdrawal->claimStatus('processing', ['status' => 'pending']);
-            Log::warning('Owner B2C rejected on send', ['withdrawal_id' => $withdrawal->id, 'message' => $result['message'] ?? null]);
-            return response()->json(['success' => false, 'error' => __('M-Pesa rejected the payout: ') . ($result['message'] ?? __('unknown error'))]);
+        if ($outcome === MpesaB2CService::UNKNOWN) {
+            // M-Pesa may have taken it: held in progress (never sent again) until its result or a person decides.
+            app(\App\Services\Payment\B2CPayoutReconciler::class)->markUnconfirmed($withdrawal, 'the answer to the payout request was lost (' . mb_substr((string) ($result['message'] ?? ''), 0, 120) . ')');
+            WalletTransaction::where('owner_wallet_id', $withdrawal->owner_wallet_id)
+                ->where('description', "Withdrawal request #{$withdrawal->id} — pending")
+                ->update(['description' => "Withdrawal request #{$withdrawal->id} — processing"]);
+            return response()->json(['success' => false, 'error' => __('M-Pesa did not answer clearly, so we cannot tell whether the money went out. The request is held as in progress and will not be sent again. Check the M-Pesa statement; Incidents explains how to settle it.')]);
         }
 
-        $withdrawal->update(['mpesa_reference' => $result['reference'] ?? null]);
+        if (($result['reference'] ?? null) && $result['reference'] !== $reference) {
+            $withdrawal->update(['mpesa_reference' => $result['reference']]);
+        }
 
         WalletTransaction::where('owner_wallet_id', $withdrawal->owner_wallet_id)
             ->where('description', "Withdrawal request #{$withdrawal->id} — pending")

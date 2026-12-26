@@ -85,6 +85,19 @@ if (!function_exists('b2cCallbackSecret')) {
     }
 }
 
+if (!function_exists('b2cPayoutsAutomated')) {
+    /**
+     * May the system send money by M-Pesa B2C? The admin's payout switch (withdrawal_payout_mode):
+     * 'manual' (the default until Safaricom clears B2C) = the admin pays by M-Pesa and records it;
+     * 'auto_b2c' = approving sends it. Every B2C sender checks this on the SERVER (owner and affiliate
+     * withdrawals, marketplace refunds, referral rewards); recording a hand payment works in both modes.
+     */
+    function b2cPayoutsAutomated(): bool
+    {
+        return getOption('withdrawal_payout_mode', 'manual') === 'auto_b2c';
+    }
+}
+
 if (!function_exists('getSlug')) {
     function getSlug($text)
     {

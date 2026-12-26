@@ -19,6 +19,7 @@ class ProductOrder extends Model
         'transaction_id',
         'mpesa_transaction_code',
         'user_id',
+        'payer_phone',
         'amount',
         'tax_amount',
         'tax_percentage',

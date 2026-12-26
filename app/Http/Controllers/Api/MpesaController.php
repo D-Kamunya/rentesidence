@@ -81,30 +81,9 @@ class MpesaController extends Controller
                         MpesaTransactionProcessed::dispatch($order, true);
                         config(['queue.default' => $originalQueueConnection]);
                     }
-                } elseif ($resultCode == 1032) {
-                    DB::beginTransaction();
-                    $order->payment_id    = $paymentId;
-                    $order->payment_status = ORDER_PAYMENT_STATUS_CANCELLED;
-                    $order->transaction_id = str_replace('-', '', uuid_create());
-                    $order->mpesa_transaction_code = $mpesaReceipt;
-                    $order->save();
-                    DB::commit();
-
+                } elseif ($this->closeFailedAttempt($order, $paymentId, (int) $resultCode === 1032)) {
                     config(['queue.default' => 'sync']);
-                    $success = false;
-                    MpesaTransactionProcessed::dispatch($order, $success);
-                    config(['queue.default' => $originalQueueConnection]);
-                } else {
-                    DB::beginTransaction();
-                    $order->payment_id    = $paymentId;
-                    $order->transaction_id = str_replace('-', '', uuid_create());
-                    $order->mpesa_transaction_code = $mpesaReceipt;
-                    $order->save();
-                    DB::commit();
-
-                    config(['queue.default' => 'sync']);
-                    $success = false;
-                    MpesaTransactionProcessed::dispatch($order, $success);
+                    MpesaTransactionProcessed::dispatch($order, false);
                     config(['queue.default' => $originalQueueConnection]);
                 }
 
@@ -125,30 +104,9 @@ class MpesaController extends Controller
                         // Bell + receipt email, shared with the reconciler (one way of telling the tenant).
                         app(\App\Services\Payment\RentOrderSettler::class)->announce($order);
                     }
-                } elseif ($resultCode == 1032) {
-                    DB::beginTransaction();
-                    $order->payment_id    = $paymentId;
-                    $order->payment_status = ORDER_PAYMENT_STATUS_CANCELLED;
-                    $order->transaction_id = str_replace('-', '', uuid_create());
-                    $order->mpesa_transaction_code = $mpesaReceipt;
-                    $order->save();
-                    DB::commit();
-
+                } elseif ($this->closeFailedAttempt($order, $paymentId, (int) $resultCode === 1032)) {
                     config(['queue.default' => 'sync']);
-                    $success = false;
-                    MpesaTransactionProcessed::dispatch($order, $success);
-                    config(['queue.default' => $originalQueueConnection]);
-                } else {
-                    DB::beginTransaction();
-                    $order->payment_id    = $paymentId;
-                    $order->transaction_id = str_replace('-', '', uuid_create());
-                    $order->mpesa_transaction_code = $mpesaReceipt;
-                    $order->save();
-                    DB::commit();
-
-                    config(['queue.default' => 'sync']);
-                    $success = false;
-                    MpesaTransactionProcessed::dispatch($order, $success);
+                    MpesaTransactionProcessed::dispatch($order, false);
                     config(['queue.default' => $originalQueueConnection]);
                 }
 
@@ -207,30 +165,9 @@ class MpesaController extends Controller
                         MpesaTransactionProcessed::dispatch($order, true);
                         config(['queue.default' => $originalQueueConnection]);
                     }
-                } elseif ($resultCode == 1032) {
-                    DB::beginTransaction();
-                    $order->payment_id    = $paymentId;
-                    $order->payment_status = ORDER_PAYMENT_STATUS_CANCELLED;
-                    $order->transaction_id = str_replace('-', '', uuid_create());
-                    $order->mpesa_transaction_code = $mpesaReceipt;
-                    $order->save();
-                    DB::commit();
-
+                } elseif ($this->closeFailedAttempt($order, $paymentId, (int) $resultCode === 1032)) {
                     config(['queue.default' => 'sync']);
-                    $success = false;
-                    MpesaTransactionProcessed::dispatch($order, $success);
-                    config(['queue.default' => $originalQueueConnection]);
-                } else {
-                    DB::beginTransaction();
-                    $order->payment_id    = $paymentId;
-                    $order->transaction_id = str_replace('-', '', uuid_create());
-                    $order->mpesa_transaction_code = $mpesaReceipt;
-                    $order->save();
-                    DB::commit();
-
-                    config(['queue.default' => 'sync']);
-                    $success = false;
-                    MpesaTransactionProcessed::dispatch($order, $success);
+                    MpesaTransactionProcessed::dispatch($order, false);
                     config(['queue.default' => $originalQueueConnection]);
                 }
 
@@ -346,6 +283,29 @@ class MpesaController extends Controller
         }
     }
 
+    /**
+     * A failed STK attempt (1032 = the payer cancelled; anything else = timeout, wrong PIN, ...). Written in
+     * ONE conditional update, only while the order is still PENDING on this very attempt: an order already
+     * settled (by the browser fallback or reconcile), cancelled, or moved on to a newer attempt is left as
+     * it is. The old read-then-save could overwrite a paid order's receipt code. 1032 also closes the
+     * order; other failures leave it pending (reconcile asks Safaricom later). True when it changed the row.
+     */
+    private function closeFailedAttempt(\Illuminate\Database\Eloquent\Model $order, ?string $paymentId, bool $cancelled): bool
+    {
+        $changes = ['transaction_id' => str_replace('-', '', uuid_create())];
+        if ($cancelled) {
+            $changes['payment_status'] = ORDER_PAYMENT_STATUS_CANCELLED;
+        }
+        $changed = $order->newQuery()
+            ->whereKey($order->getKey())
+            ->where('payment_status', ORDER_PAYMENT_STATUS_PENDING)
+            ->where('payment_id', $paymentId)
+            ->update($changes) === 1;
+        $order->refresh();
+
+        return $changed;
+    }
+
     private function assertCallbackAuthentic(?string $storedReference, ?string $callbackCheckoutId): void
     {
         if (empty($callbackCheckoutId)
@@ -401,47 +361,23 @@ class MpesaController extends Controller
                 return $this->b2cAck();
             }
 
-            // 1) Affiliate payout?
-            $affiliate = AffiliateWithdrawal::whereIn('mpesa_reference', $refs)->first();
-            if ($affiliate) {
-                $this->reconcileAffiliateB2C($affiliate, $isSuccess, $transactionId, $resultDesc, $resultCode);
-                if (! $isSuccess) {
-                    $this->reportPayoutFailure('affiliate withdrawal', $affiliate->id, $resultDesc, $resultCode);
+            $reconciler = app(\App\Services\Payment\B2CPayoutReconciler::class);
+            $payout     = $reconciler->find($refs);
+            if ($payout) {
+                $wasInFlight = $reconciler->inFlight($payout);
+                $reconciler->resolve($payout, $isSuccess, $transactionId, $resultDesc, $resultCode);
+                if (! $wasInFlight) {
+                    // Already decided (an earlier callback, or by hand): a different answer now must be loud.
+                    $reconciler->reportContradiction($payout, $isSuccess, $transactionId, $resultDesc);
+                } elseif (! $isSuccess) {
+                    $this->reportPayoutFailure($reconciler->label($payout), $payout->getKey(), $resultDesc, $resultCode);
                 }
                 return $this->b2cAck();
             }
 
-            // 2) Owner-wallet payout?
-            $owner = WithdrawalRequest::whereIn('mpesa_reference', $refs)->first();
-            if ($owner) {
-                $this->reconcileOwnerB2C($owner, $isSuccess, $resultDesc, $resultCode);
-                if (! $isSuccess) {
-                    $this->reportPayoutFailure('owner withdrawal', $owner->id, $resultDesc, $resultCode);
-                }
-                return $this->b2cAck();
+            if ($isSuccess) {
+                $reconciler->reportUnmatchedSuccess($refs, $transactionId);
             }
-
-            // 3) Marketplace refund to a buyer?
-            $refundOrder = \App\Models\ProductOrder::whereIn('refund_reference', $refs)->first();
-            if ($refundOrder) {
-                app(\App\Services\CommissionService::class)->handleRefundResult($refundOrder, $isSuccess, $transactionId);
-                if (! $isSuccess) {
-                    $this->reportPayoutFailure('marketplace refund', $refundOrder->id, $resultDesc, $resultCode);
-                }
-                return $this->b2cAck();
-            }
-
-            // 4) Invite-a-landlord reward payout to a tenant?
-            $referralPayout = \App\Models\ReferralPayout::whereIn('mpesa_reference', $refs)->first();
-            if ($referralPayout) {
-                app(\App\Services\LandlordReferralService::class)
-                    ->reconcilePayout($referralPayout, $isSuccess, $transactionId, $resultDesc);
-                if (! $isSuccess) {
-                    $this->reportPayoutFailure('referral payout', $referralPayout->id, $resultDesc, $resultCode);
-                }
-                return $this->b2cAck();
-            }
-
             Log::warning('B2C result matched no withdrawal, refund or payout', ['refs' => $refs, 'result_code' => $resultCode]);
         } catch (\Throwable $e) {
             // Never let a reconciliation error bubble - Safaricom retries, and the
@@ -508,11 +444,11 @@ class MpesaController extends Controller
     }
 
     /**
-     * B2C QueueTimeOutURL — Safaricom could not process the payout within its queue window, so it
-     * was NOT completed. Mirror B2CResult's correlation but treat it as a FAILURE, so an in-flight
-     * payout (owner withdrawal / affiliate withdrawal / marketplace refund) never sits stuck in
-     * PROCESSING: the reconcilers mark it failed and restore the balance / allow a retry. Idempotent
-     * (only in-flight rows transition) and fail-safe; always ACKs so Safaricom stops retrying.
+     * B2C QueueTimeOutURL — Safaricom did not process the payout within its queue window. That is NOT
+     * proof the money stayed (it can still complete), so nothing is failed or restored here: the payout
+     * stays in progress and a critical incident asks a person to check the statement and run
+     * payouts:settle (B2CPayoutReconciler::markUnconfirmed). A late result still settles it.
+     * Fail-safe; always ACKs so Safaricom stops retrying.
      */
     public function B2CTimeout(Request $request)
     {
@@ -537,30 +473,15 @@ class MpesaController extends Controller
                 return $this->b2cAck();
             }
 
-            $timeoutDesc = __('M-Pesa queue timeout — payout not processed');
-
-            $affiliate = AffiliateWithdrawal::whereIn('mpesa_reference', $refs)->first();
-            if ($affiliate) {
-                $this->reconcileAffiliateB2C($affiliate, false, null, $timeoutDesc, 'timeout');
-                return $this->b2cAck();
-            }
-
-            $owner = WithdrawalRequest::whereIn('mpesa_reference', $refs)->first();
-            if ($owner) {
-                $this->reconcileOwnerB2C($owner, false, $timeoutDesc, 'timeout');
-                return $this->b2cAck();
-            }
-
-            $refundOrder = \App\Models\ProductOrder::whereIn('refund_reference', $refs)->first();
-            if ($refundOrder) {
-                app(\App\Services\CommissionService::class)->handleRefundResult($refundOrder, false);
-                return $this->b2cAck();
-            }
-
-            $referralPayout = \App\Models\ReferralPayout::whereIn('mpesa_reference', $refs)->first();
-            if ($referralPayout) {
-                app(\App\Services\LandlordReferralService::class)
-                    ->reconcilePayout($referralPayout, false, null, $timeoutDesc);
+            // NOT a failure: M-Pesa did not process the request in time, which does not prove the money
+            // stayed. Failing it here restored the balance (or allowed a refund retry) while the payment
+            // could still complete: paid twice. It stays in progress until a result or a person decides.
+            $reconciler = app(\App\Services\Payment\B2CPayoutReconciler::class);
+            $payout     = $reconciler->find($refs);
+            if ($payout) {
+                if ($reconciler->inFlight($payout)) {
+                    $reconciler->markUnconfirmed($payout, 'M-Pesa reported a queue timeout');
+                }
                 return $this->b2cAck();
             }
 
@@ -576,159 +497,5 @@ class MpesaController extends Controller
     private function b2cAck()
     {
         return response()->json(['ResultDesc' => 'Accepted', 'ResultCode' => '00000000']);
-    }
-
-    /**
-     * Reconcile an affiliate B2C payout. Idempotent: only an in-flight (PROCESSING)
-     * withdrawal is acted on. A FAILED payout needs no ledger reversal - the balance
-     * simply stops reserving it (see getReservedWithdrawals).
-     */
-    private function reconcileAffiliateB2C(AffiliateWithdrawal $withdrawal, bool $success, $transactionId, $resultDesc, $resultCode): void
-    {
-        if ((int) $withdrawal->status !== AFFILIATE_WITHDRAWAL_PROCESSING) {
-            return; // already reconciled, or was never in-flight
-        }
-
-        $recipient = $withdrawal->affiliate?->user;
-
-        if ($success) {
-            if (! $withdrawal->claimStatus(AFFILIATE_WITHDRAWAL_PROCESSING, [
-                'status'         => AFFILIATE_WITHDRAWAL_APPROVED,
-                'transaction_id' => $transactionId,
-                'processed_at'   => now(),
-            ])) {
-                return; // another callback settled it first
-            }
-
-            if ($recipient) {
-                $emailData = (object) [
-                    'subject' => __('Withdrawal completed — :amount', ['amount' => currencyPrice($withdrawal->amount)]),
-                    'message' => __('Your withdrawal of :amount has been sent to your M-Pesa and confirmed. M-Pesa ref: :ref.', ['amount' => currencyPrice($withdrawal->amount), 'ref' => $transactionId ?: '—']),
-                ];
-                $notificationData = (object) [
-                    'title' => __('Withdrawal completed'),
-                    'body'  => __(':amount has been paid to your M-Pesa.', ['amount' => currencyPrice($withdrawal->amount)]),
-                    'url'   => route('affiliate.commissions.index', ['tab' => 'withdrawals']),
-                ];
-                // SMS on the PAID event (parity with owners) — the affiliate's money has landed.
-                SendWalletNotificationJob::notify($recipient, $emailData, $notificationData, $withdrawal, true);
-            }
-            return;
-        }
-
-        // Failure -> terminal FAILED; reservation releases automatically -> balance restored.
-        $reason = $resultDesc ?: __('code :c', ['c' => $resultCode]);
-        if (! $withdrawal->claimStatus(AFFILIATE_WITHDRAWAL_PROCESSING, [
-            'status'       => AFFILIATE_WITHDRAWAL_FAILED,
-            'processed_at' => now(),
-            'notes'        => trim(($withdrawal->notes ? $withdrawal->notes . "\n" : '') . 'M-Pesa failed: ' . $reason),
-        ])) {
-            return; // another callback settled it first
-        }
-
-        if ($recipient) {
-            $emailData = (object) [
-                'subject' => __('Withdrawal failed — :amount returned', ['amount' => currencyPrice($withdrawal->amount)]),
-                'message' => __('Your withdrawal of :amount could not be completed by M-Pesa and the amount has been returned to your available balance. You can request it again.', ['amount' => currencyPrice($withdrawal->amount)]),
-            ];
-            $notificationData = (object) [
-                'title' => __('Withdrawal failed'),
-                'body'  => __(':amount was returned to your balance.', ['amount' => currencyPrice($withdrawal->amount)]),
-                'url'   => route('affiliate.commissions.index', ['tab' => 'withdrawals']),
-            ];
-            SendWalletNotificationJob::notify($recipient, $emailData, $notificationData, $withdrawal, false);
-        }
-
-        Log::warning('Affiliate B2C payout failed', [
-            'withdrawal_id' => $withdrawal->id,
-            'result_code'   => $resultCode,
-            'result_desc'   => $resultDesc,
-        ]);
-    }
-
-    /**
-     * Reconcile an owner-wallet B2C payout. Idempotent on the 'processing' status.
-     * The owner's balance was debited at request time, so a FAILED payout must refund
-     * it (mirrors rejectWithdrawal): restore balance + a credit reversal ledger row.
-     */
-    private function reconcileOwnerB2C(WithdrawalRequest $withdrawal, bool $success, $resultDesc, $resultCode): void
-    {
-        if ($withdrawal->status !== 'processing') {
-            return; // already reconciled, or was never in-flight
-        }
-
-        $recipient = $withdrawal->wallet?->user;
-
-        if ($success) {
-            if (! $withdrawal->claimStatus('processing', ['status' => 'approved', 'processed_at' => now()])) {
-                return; // another callback settled it first
-            }
-
-            WalletTransaction::where('owner_wallet_id', $withdrawal->owner_wallet_id)
-                ->where('description', "Withdrawal request #{$withdrawal->id} — processing")
-                ->update(['description' => "Withdrawal #{$withdrawal->id} — paid via M-Pesa B2C"]);
-
-            if ($recipient) {
-                $emailData = (object) [
-                    'subject' => __('Withdrawal Completed — KSh ') . number_format($withdrawal->amount, 2),
-                    'message' => __('Your withdrawal of KSh ') . number_format($withdrawal->amount, 2) . __(' has been sent to ') . $withdrawal->phone . __(' via M-Pesa and confirmed.'),
-                ];
-                $notificationData = (object) [
-                    'title' => __('Withdrawal Completed'),
-                    'body'  => __('KSh ') . number_format($withdrawal->amount, 2) . __(' has been paid to ') . $withdrawal->phone . '.',
-                    'url'   => route('owner.wallet.index'),
-                ];
-                SendWalletNotificationJob::notify($recipient, $emailData, $notificationData, $withdrawal);
-            }
-            return;
-        }
-
-        // Failure -> refund the wallet and mark terminal 'failed'.
-        $refunded = DB::transaction(function () use ($withdrawal) {
-            // A result and a timeout callback can land together: only the one that flips the status refunds.
-            if (! $withdrawal->claimStatus('processing', ['status' => 'failed', 'processed_at' => now()])) {
-                return false;
-            }
-            $withdrawal->wallet->increment('balance', $withdrawal->amount);
-
-            WalletTransaction::where('owner_wallet_id', $withdrawal->owner_wallet_id)
-                ->where('description', "Withdrawal request #{$withdrawal->id} — processing")
-                ->update(['description' => "Withdrawal #{$withdrawal->id} — failed (refunded)"]);
-
-            WalletTransaction::create([
-                'owner_wallet_id'   => $withdrawal->owner_wallet_id,
-                'product_order_id'  => null,
-                'gross_amount'      => null,
-                'commission_rate'   => null,
-                'commission_amount' => null,
-                'net_amount'        => $withdrawal->amount,
-                'type'              => 'credit',
-                'description'       => "Refund — failed withdrawal #{$withdrawal->id}",
-            ]);
-
-            return true;
-        });
-        if (! $refunded) {
-            return;
-        }
-
-        if ($recipient) {
-            $emailData = (object) [
-                'subject' => __('Withdrawal Failed — KSh ') . number_format($withdrawal->amount, 2) . __(' Returned'),
-                'message' => __('Your withdrawal of KSh ') . number_format($withdrawal->amount, 2) . __(' could not be completed by M-Pesa. The full amount has been returned to your wallet balance. You can try again.'),
-            ];
-            $notificationData = (object) [
-                'title' => __('Withdrawal Failed'),
-                'body'  => __('KSh ') . number_format($withdrawal->amount, 2) . __(' has been returned to your wallet.'),
-                'url'   => route('owner.wallet.index'),
-            ];
-            SendWalletNotificationJob::notify($recipient, $emailData, $notificationData, $withdrawal);
-        }
-
-        Log::warning('Owner B2C payout failed', [
-            'withdrawal_id' => $withdrawal->id,
-            'result_code'   => $resultCode,
-            'result_desc'   => $resultDesc,
-        ]);
     }
 }

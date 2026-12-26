@@ -49,13 +49,14 @@ class MarketplaceRecheckPass2Test extends TestCase
         $this->b2c = new class extends MpesaB2CService {
             public int $sent = 0;
             public function __construct() {}
-            public function send(string $phone, float $amount, string $remarks = '', string $occasion = ''): array
+            public function send(string $phone, float $amount, string $remarks = '', string $occasion = '', ?string $reference = null): array
             {
                 $this->sent++;
-                return ['success' => true, 'message' => 'x', 'reference' => 'CONV' . $this->sent];
+                return ['outcome' => self::ACCEPTED, 'success' => true, 'message' => 'x', 'reference' => $reference];
             }
         };
         $this->app->instance(MpesaB2CService::class, $this->b2c);
+        config(['settings.withdrawal_payout_mode' => 'auto_b2c']); // the cells approve refunds by B2C
     }
 
     // ── The order states ───────────────────────────────────────────────────────────────────────────
