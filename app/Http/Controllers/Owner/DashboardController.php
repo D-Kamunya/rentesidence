@@ -113,7 +113,10 @@ class DashboardController extends Controller
         // ── SMS Credits ───────────────────────────────────────────
         $data['smsCredits']       = (int) $owner->sms_credits;
         $data['smsLowThreshold']  = (int) getOption('sms_low_credit_threshold', 30);
-        $data['smsPricePerCredit'] = (float) getOption('sms_credit_price', 1.00);
+        // The OWNER's plan rate — the same number CreditTopUpController::checkout charges. This used to
+        // read the global sms_credit_price option, so a Transaction-plan owner (0.90) saw "KSh 2.00 per
+        // credit" and pack prices more than double what M-Pesa would actually ask for (user 2026-12-27).
+        $data['smsPricePerCredit'] = \App\Services\Sms\SmsCreditsService::pricePerUnit((int) auth()->id());
     
         $data['smsFailedCount'] = \App\Models\SmsHistory::where('owner_user_id', auth()->id())
             ->where('status', SMS_STATUS_FAILED)
