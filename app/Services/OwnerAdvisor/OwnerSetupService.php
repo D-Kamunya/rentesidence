@@ -27,8 +27,6 @@ class OwnerSetupService
             $hasProperty = $propertyIds->isNotEmpty();
             $hasUnit     = $hasProperty && PropertyUnit::whereIn('property_id', $propertyIds)->exists();
             $hasTenant   = Tenant::where('owner_user_id', $userId)->exists();
-            $hasRecurring = Schema::hasTable('invoice_recurring_settings')
-                && \App\Models\InvoiceRecurringSetting::where('owner_user_id', $userId)->exists();
             $unbilled = Schema::hasTable('invoice_recurring_settings') && Schema::hasColumn('property_units', 'rent_type')
                 ? \App\Services\InvoiceRecurringService::unbilledTenants($userId)
                 : collect();
@@ -76,20 +74,21 @@ class OwnerSetupService
                 $depositStep,
                 $this->step('tenant', __('Add your first tenant'), $hasTenant, __('Add tenant'), $this->url('owner.tenant.index')),
                 $payoutStep,
-                // Recurring turns on automatically with each tenant, so this ticks itself — kept as a
-                // visible milestone. But a tenant on a unit with no rent type is never billed: then the
-                // step names them and points at the units page, instead of looking done or vague.
-                $unbilled->isNotEmpty()
-                    ? $this->step('recurring', __('Rent isn\'t billed automatically for :list: set their unit\'s rent type', ['list' => self::names($unbilled)]), false, __('Set rent type'), $this->url('owner.property.allUnit'))
-                    : $this->step('recurring', __('Turn on automatic rent invoices'), (bool) $hasRecurring, __('Set up rent'), $this->url('owner.invoice.recurring-setting.index')),
-                $this->step('sms', __('Load SMS credits to reach your tenants'), (bool) $hasSms, __('Load SMS'), $this->url('owner.sms.credits.index')),
             ];
+            // Rent billing switches itself on with every tenant added (add, transfer, application,
+            // import), so "turn on automatic invoices" was never something the owner had to do. The
+            // step appears only when there IS something to do: a tenant on a unit with no rent type is
+            // never billed, so it names them and points at the units page.
+            if ($unbilled->isNotEmpty()) {
+                $steps[] = $this->step('recurring', __('Rent isn\'t billed automatically for :list: set their unit\'s rent type', ['list' => self::names($unbilled)]), false, __('Set rent type'), $this->url('owner.property.allUnit'));
+            }
+            $steps[] = $this->step('sms', __('Load SMS credits to reach your tenants'), (bool) $hasSms, __('Load SMS'), $this->url('owner.sms.credits.index'));
         } catch (\Throwable $e) {
             $steps = [];
         }
 
-        // The checklist auto-hides once the CORE setup is done (property → units → tenant →
-        // recurring). SMS is a promoted bonus step shown during setup, but it never blocks
+        // The checklist auto-hides once the CORE setup is done (property → units → deposit → tenant →
+        // get paid, and no tenant left unbilled). SMS is a promoted bonus step shown during setup, but it never blocks
         // completion — ongoing SMS adoption is the Upgrade Advisor's job, not a permanent nag.
         $coreKeys  = ['property', 'units', 'deposit', 'tenant', 'getpaid', 'recurring'];
         $coreSteps = array_filter($steps, fn ($s) => in_array($s['key'], $coreKeys, true));

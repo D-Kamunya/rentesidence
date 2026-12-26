@@ -199,10 +199,10 @@ class OwnerSetupFollowupService
                 $n(__('One M-Pesa account can cover the rest'), __("The Till or Paybill you save on your dashboard checklist is used for every property that doesn't have its own account. Add it once and they're all covered."), __('Cover my other properties')),
                 $n(__('Want help with M-Pesa for your other properties?'), __("At least one of your properties still has no M-Pesa account. If different buildings should be paid into different accounts, tell us how you want it and we'll help you set it up."), __('Cover my other properties')),
             ],
-            'recurring' => [
-                $n(__('Next step: turn on automatic rent invoices'), __("Your tenants are in. Turn on automatic invoices and each month's rent is billed for you."), __('Turn on automatic invoices')),
-                $n(__('Stop billing rent by hand'), __("Set the amount and the day once. After that the invoices go out on their own every month, and you only step in when something changes."), __('Turn on automatic invoices')),
-                $n(__('Want help with automatic invoices?'), __("Automatic rent invoices are still off. If your billing is unusual, for example different dates or extra charges, tell us how it works and we'll help you set it up."), __('Turn on automatic invoices')),
+            'recurring' => [ // only reached when a tenant's unit has no rent type, so nothing bills them
+                $n(__('Some of your tenants aren\'t being billed'), __("Rent for at least one of your tenants doesn't go out on its own, because their unit has no rent type yet (monthly or yearly).\n\nYour dashboard checklist names them. Set the rent type and their invoices go out every month from then on."), __('Set rent type')),
+                $n(__('One setting starts their rent billing'), __("Open the unit, choose monthly or yearly, and save. That's all: from then on the invoices go out on their own and you only step in when something changes."), __('Set rent type')),
+                $n(__('Want help with rent billing?'), __("A tenant's rent still isn't billed automatically. If their rent works differently, for example on set dates or with extra charges, tell us how it works and we'll help you set it up."), __('Set rent type')),
             ],
             default => [ // transact: set up, never billed
                 $n(__('You\'re set up, but no rent has been billed yet'), __("Your property and tenants are in, but no rent invoice has gone out. Raise the first one and your tenants will know what to pay and how."), __('Raise an invoice')),

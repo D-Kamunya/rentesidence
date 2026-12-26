@@ -159,7 +159,9 @@ class NudgeSeriesTest extends TestCase
         $this->ownerHas('units', 'deposit');
         $this->assertSame('tenant', $this->ownerStep());
         $this->ownerHas('tenant', 'getpaid');
-        $this->assertSame('recurring', $this->ownerStep());
+        // Rent billing turns itself on with each tenant, so the next nudge is the first invoice, not
+        // "turn on automatic invoices" (that step exists only for a tenant whose unit has no rent type).
+        $this->assertSame('transact', $this->ownerStep());
     }
 
     // ── Timing ────────────────────────────────────────────────────────────────

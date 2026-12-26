@@ -72,10 +72,26 @@ class TermsConditionsSeederTest extends TestCase
     public function once_locked_a_later_run_does_not_overwrite_counsel_edits(): void
     {
         (new TermsConditionsSeeder())->run();                       // first run establishes + locks
-        setOption('terms_conditions', '<p>Counsel-reviewed final text.</p>');
+        setOption('terms_conditions', '<p>Our counsel\'s final wording.</p>');
 
         (new TermsConditionsSeeder())->run();                       // subsequent run
 
-        $this->assertStringContainsString('Counsel-reviewed final text.', getOption('terms_conditions'));
+        $this->assertStringContainsString('Our counsel\'s final wording.', getOption('terms_conditions'));
+        $this->assertSame('1.0', getOption('terms_version'));
+    }
+
+    /** @test */
+    public function the_placeholder_a_test_once_left_in_a_real_database_is_healed_and_re_asked(): void
+    {
+        (new TermsConditionsSeeder())->run();
+        setOption('terms_conditions', '<p>' . TermsConditionsSeeder::TEST_PLACEHOLDER . '</p>');
+
+        (new TermsConditionsSeeder())->run();
+
+        $this->assertStringContainsString('Governing law', getOption('terms_conditions')); // the agreement is back
+        $this->assertSame('1.0.1', getOption('terms_version'));                          // owners accept the real text
+
+        (new TermsConditionsSeeder())->run();                                            // healing is once only
+        $this->assertSame('1.0.1', getOption('terms_version'));
     }
 }
