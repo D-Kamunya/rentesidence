@@ -234,6 +234,8 @@
                                     </div>
                                 @endif
 
+                            @include('partials.invoice-breakdown', ['invoice' => $invoice, 'wrapClass' => 'border-top pt-2 mt-2'])
+
                             <div class="row mb-2 border-top pt-2 mt-2">
                                 <div class="col-6 text-muted">Amount</div>
                                 <div class="col-6 text-end fw-bold cs-amount fs-5">

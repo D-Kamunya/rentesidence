@@ -876,6 +876,15 @@ class TenantApplicationService
             : __('That is your first rent.');
 
         try {
+            // The same line-by-line sum the pay pages show (pro-rated days and the rent ÷ days × days sum).
+            $rows = [];
+            foreach (\App\Services\PayCard\PayCardService::breakdown($invoice)['lines'] as $line) {
+                $rows[] = ['k' => $line['label'] . ($line['note'] ? ' (' . $line['note'] . ')' : ''), 'v' => $this->money($line['amount'])];
+            }
+            $rows[] = ['k' => __('Total'), 'v' => $amount, 'amount' => true];
+            if (mpesaWholeShillings($invoice->amount) != round((float) $invoice->amount, 2)) {
+                $rows[] = ['k' => __('By M-Pesa (whole shillings)'), 'v' => 'KES ' . number_format(mpesaWholeShillings($invoice->amount))];
+            }
             $this->sendCs([$user->email], __('Pay :amount to secure :unit', ['amount' => $amount, 'unit' => $this->unitLabel($unit)]), [
                 'eyebrow' => __('One step left'),
                 'title'   => __('Pay to secure :unit', ['unit' => $this->unitLabel($unit)]),
@@ -883,6 +892,7 @@ class TenantApplicationService
                     ['type' => 'text', 'html' => e(__('Your move-in payment is :amount. :breakdown The unit is reserved for you until :date — your tenancy starts the moment it is paid.', [
                         'amount' => $amount, 'breakdown' => $breakdown, 'date' => $until,
                     ]))],
+                    ['type' => 'panel', 'title' => __('How this is worked out'), 'rows' => $rows],
                     ['type' => 'button', 'label' => __('Pay :amount now', ['amount' => $amount]), 'url' => $url],
                 ],
                 'footnote' => __('If the reservation lapses before payment, the unit may be offered to someone else.'),
