@@ -64,6 +64,10 @@ class AppServiceProvider extends ServiceProvider
                 ? app(\App\Services\NavBadgeService::class)->forTenant((int) $tenant->id, (int) $user->id)
                 : []);
         });
+        \Illuminate\Support\Facades\View::composer('maintainer.layouts.sidebar', function ($view) {
+            $user = auth()->user();
+            $view->with('navBadges', $user ? app(\App\Services\NavBadgeService::class)->forMaintainer($user) : []);
+        });
         \Illuminate\Support\Facades\View::composer('affiliate.layouts.sidebar', function ($view) {
             $uid = auth()->id();
             $view->with('navBadges', $uid ? app(\App\Services\NavBadgeService::class)->forAffiliate((int) $uid) : []);
@@ -102,10 +106,11 @@ class AppServiceProvider extends ServiceProvider
             try {
                 $uid = auth()->id();
                 if ($uid) {
+                    // Same rule as the menu badge. It used whereNotIn on refund_status, which SQL never matches
+                    // for a NULL status: ordinary deliveries were never offered, only orders whose refund had
+                    // failed (where confirming would pay the seller ahead of the refund retry).
                     $orders = \App\Models\ProductOrder::where('user_id', $uid)
-                        ->where('fulfilment_status', '>=', FULFILMENT_DELIVERED)
-                        ->where('settlement_status', SETTLEMENT_STATUS_HELD)
-                        ->whereNotIn('refund_status', [REFUND_STATUS_REQUESTED, REFUND_STATUS_PROCESSING, REFUND_STATUS_REFUNDED])
+                        ->awaitingBuyerConfirmation()
                         ->with('orderItems.product')
                         ->latest()->take(6)->get();
                 }

@@ -40,7 +40,7 @@
                 <li>
                     <a href="{{ route('maintainer.dispatch.index') }}">
                         <i class="ri-truck-line"></i>
-                        <span>{{ __('Dispatch') }}</span>
+                        <span>{{ __('Dispatch') }}@include('partials.nav-count', ['n' => $navBadges['dispatch'] ?? 0])</span>
                     </a>
                 </li>
 

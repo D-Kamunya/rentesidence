@@ -270,9 +270,9 @@
                                                             {{ __('Cancel') }}
                                                         </button>
                                                     @endif
-                                                    @php $refundInPlay = in_array($order->refund_status, [REFUND_STATUS_REQUESTED, REFUND_STATUS_PROCESSING, REFUND_STATUS_REFUNDED], true); @endphp
+                                                    @php $refundInPlay = $order->refundInPlay(); @endphp
                                                     {{-- Confirm receipt — the escrow fast-path: releases the seller's payment immediately --}}
-                                                    @if ($order->settlement_status === SETTLEMENT_STATUS_HELD && (int) $order->fulfilment_status >= FULFILMENT_DELIVERED && ! $refundInPlay)
+                                                    @if ($order->canBuyerConfirm())
                                                         <form method="POST" action="{{ route('tenant.product_order.confirm-receipt', $order->id) }}" style="display:inline;">
                                                             @csrf
                                                             <button type="submit" class="inv-btn inv-btn--complete"
