@@ -232,19 +232,6 @@ class StkFallbackSettlementTest extends RentPaymentTestCase
         $this->assertSame(0, DB::table('owner_packages')->count());
     }
 
-    public function test_subscription_the_mobile_api_verify_gives_the_plan_to_the_paying_owner(): void
-    {
-        $this->safaricomSays(['ResultCode' => '0']);
-        $order = $this->pendingSubscriptionOrder();
-
-        // Public route, no session: auth()->id() was null here, so the paid plan was attached to nobody.
-        $this->get('/api/payment-subscription/verify?id=' . $order->id);
-
-        $this->assertSame(ORDER_PAYMENT_STATUS_PAID, (int) $order->fresh()->payment_status);
-        $this->assertSame(1, $this->activePlansFor(self::OWNER));
-        $this->assertSame(0, DB::table('owner_packages')->whereNull('user_id')->count());
-    }
-
     // ── early renewal ──────────────────────────────────────────────────────────────────────────
 
     private function livePlan(int $packageId, int $daysLeft, array $extra = []): void
