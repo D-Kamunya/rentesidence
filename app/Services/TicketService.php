@@ -112,10 +112,26 @@ class TicketService
         return $tickets?->makeHidden(['created_at', 'updated_at', 'deleted_at']);
     }
 
+    /**
+     * Tickets the signed-in user may act on. Owner → their account; caretaker → assigned properties;
+     * TENANT → only tickets THEY raised, on their current unit. Tickets used to follow the UNIT, so a
+     * new tenant saw — and could reply to, re-status or delete — the previous tenant's tickets (their
+     * name, words and photos). Decided 2026-12-27 (user): tickets are the tenant's own conversation;
+     * MAINTENANCE REQUESTS stay the unit's history (that query is untouched). Only tenants raise
+     * tickets (owner/caretaker routes have no store), so "own" = tickets.user_id.
+     */
+    public static function scoped()
+    {
+        $user = auth()->user();
+        return \App\Support\OwnerScope::forRole(Ticket::query(), 'tickets.owner_user_id', 'tickets.property_id', 'tickets.unit_id')
+            ->when($user && (int) $user->role === USER_ROLE_TENANT, fn ($q) => $q->where('tickets.user_id', $user->id));
+    }
+
     public function getAllByUnitId($id)
     {
-        $tickets = Ticket::query()
-            ->where('unit_id', $id)
+        // Tenant list — own tickets on the current unit (see scoped()); $id kept for the caller's signature.
+        $tickets = self::scoped()
+            ->where('tickets.unit_id', $id)
             ->get();
         foreach ($tickets as $ticket) {
             foreach ($ticket->attachments as $attachment) {
@@ -127,7 +143,7 @@ class TicketService
 
     public function searchByUnitId($request, $unit_id)
     {
-        return Ticket::query()
+        return self::scoped()
             ->where(function ($q) use ($request) {
                 $q->where('title', 'like', "%{$request->search}%")
                     ->orWhere('details', 'like', "%{$request->search}%");
@@ -149,7 +165,9 @@ class TicketService
             ->join('property_units', 'tickets.unit_id', '=', 'property_units.id')
             ->join('users', 'tickets.user_id', '=', 'users.id')
             ->when($user->role == USER_ROLE_TENANT, function ($q) use ($user) {
-                $q->where('tickets.unit_id', $user->tenant->unit_id);
+                // Own tickets only (see scoped()) — not every ticket ever raised on this unit.
+                $q->where('tickets.unit_id', $user->tenant->unit_id)
+                    ->where('tickets.user_id', $user->id);
             })
             ->when($user->role == USER_ROLE_MAINTAINER, function ($q) use ($user) {
                 $q->whereIn('tickets.property_id', $user->maintainer->properties->pluck('id')->toArray());
@@ -240,8 +258,8 @@ class TicketService
     {
         DB::beginTransaction();
         try {
-            // SECURITY: tenant → own unit's tickets; maintainer → assigned properties (was the whole landlord account).
-            $ticket = \App\Support\OwnerScope::forRole(Ticket::query(), 'owner_user_id', 'property_id', 'unit_id')->findOrFail($request->ticket_id);
+            // SECURITY: tenant → tickets they raised (scoped()); maintainer → assigned properties (was the whole landlord account).
+            $ticket = self::scoped()->findOrFail($request->ticket_id);
 
             if (in_array($ticket->status, [TICKET_STATUS_CLOSE, TICKET_STATUS_RESOLVED])) {
                 $ticket->status = TICKET_STATUS_REOPEN;
@@ -281,7 +299,7 @@ class TicketService
     {
         DB::beginTransaction();
         try {
-            $ticket = \App\Support\OwnerScope::forRole(Ticket::query(), 'owner_user_id', 'property_id', 'unit_id')->findOrFail($request->id);
+            $ticket = self::scoped()->findOrFail($request->id);
             $ticket->status = $request->status;
             $ticket->save();
             DB::commit();
@@ -298,7 +316,7 @@ class TicketService
     public function delete($id)
     {
         try {
-            $ticket = \App\Support\OwnerScope::forRole(Ticket::query(), 'owner_user_id', 'property_id', 'unit_id')->findOrFail($id);
+            $ticket = self::scoped()->findOrFail($id);
             $ticket->delete();
             return redirect()->back()->with('success', __(DELETED_SUCCESSFULLY));
         } catch (Exception $e) {
@@ -309,7 +327,7 @@ class TicketService
     public function deleteById($id)
     {
         try {
-            $ticket = \App\Support\OwnerScope::forRole(Ticket::query(), 'owner_user_id', 'property_id', 'unit_id')->findOrFail($id);
+            $ticket = self::scoped()->findOrFail($id);
             $ticket->delete();
             return $this->success([], __(DELETED_SUCCESSFULLY));
         } catch (Exception $e) {

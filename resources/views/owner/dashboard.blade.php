@@ -668,32 +668,32 @@
 {{-- ══ SMS Top-Up Modal ═══════════════════════════════════════════════ --}}
 <div class="modal fade" id="smsTopupModal" tabindex="-1" aria-labelledby="smsTopupModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered" style="max-width:460px;">
-        <div class="modal-content" style="border-radius:16px;border:none;overflow:hidden;">
+        <div class="modal-content" style="padding:0;border-radius:14px;border:0.5px solid #B5D4F4;overflow:hidden;box-shadow:0 20px 50px rgba(0,0,0,.18);">
 
-            {{-- Header --}}
-            <div style="background:linear-gradient(135deg,#185FA5,#1D9E75);padding:1.25rem 1.5rem;display:flex;align-items:center;justify-content:space-between;">
-                <div style="display:flex;align-items:center;gap:10px;">
-                    <img src="{{ asset('assets/images/gateway-icon/mpesa.jpg') }}"
-                         alt="M-Pesa" style="width:36px;height:36px;border-radius:8px;object-fit:cover;">
-                    <div>
-                        <div style="font-size:15px;font-weight:600;color:#fff;">{{ __('Buy SMS Credits') }}</div>
-                        <div style="font-size:11px;color:rgba(255,255,255,.75);">
-                            {{ __('KSh') }} {{ number_format($smsPricePerCredit, 2) }} {{ __('per credit') }}
-                        </div>
-                    </div>
+            {{-- Header — CS modal chrome (grey band, eyebrow + title + rate), same as the wallet's payout
+                 modal. Replaced the blue→green gradient banner (user 2026-12-27: off-style). --}}
+            <div class="sms-mh">
+                <img src="{{ asset('assets/images/gateway-icon/mpesa.jpg') }}" alt="M-Pesa" class="sms-mh__icon">
+                <div style="min-width:0;">
+                    <p class="sms-mh__eyebrow">{{ __('SMS credits') }}</p>
+                    <h5 class="sms-mh__title" id="smsTopupModalLabel">{{ __('Buy SMS credits') }}</h5>
+                    <p class="sms-mh__sub">
+                        <span class="sms-mh__rate">KSh {{ number_format($smsPricePerCredit, 2) }} {{ __('per credit') }}</span>
+                        {{ __('your plan\'s rate') }}
+                    </p>
                 </div>
-                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                <button type="button" class="sms-mh__close" data-bs-dismiss="modal" aria-label="{{ __('Close') }}">&times;</button>
             </div>
 
             {{-- Body --}}
-            <div style="padding:1.5rem;">
+            <div style="padding:1.25rem 1.5rem 1.5rem;">
 
-                {{-- Current balance --}}
-                <div style="background:#f9fafb;border:0.5px solid #e5e7eb;border-radius:10px;padding:10px 14px;margin-bottom:1.25rem;display:flex;align-items:center;justify-content:space-between;">
-                    <span style="font-size:13px;color:#6b7280;">{{ __('Current balance') }}</span>
-                    <span style="font-size:15px;font-weight:700;color:{{ $smsCredits <= $smsLowThreshold ? '#993C1D' : '#1D9E75' }};">
+                {{-- Current balance — tinted band with the key figure --}}
+                <div class="sms-mh__balance">
+                    <span>{{ __('Current balance') }}</span>
+                    <strong style="color:{{ $smsCredits <= $smsLowThreshold ? '#993C1D' : '#185FA5' }};">
                         {{ number_format($smsCredits) }} {{ __('credits') }}
-                    </span>
+                    </strong>
                 </div>
 
                 {{-- Quick-pick packs --}}
@@ -773,6 +773,18 @@
    (owner/partials/upgrade-advisor.blade.php), which is the only thing that uses them — the card
    reuses those class names. Keeping the CSS next to its markup prevents the "advisor renders as
    raw text" regression that a stray strip here would cause. */
+
+/* ── SMS top-up modal chrome (CS tokens; the dashboard doesn't load the cs vars) ── */
+.sms-mh{display:flex;align-items:center;gap:12px;padding:18px 20px 14px;border-bottom:0.5px solid #e5e7eb;background:#fafafa}
+.sms-mh__icon{width:36px;height:36px;border-radius:8px;object-fit:cover;flex-shrink:0}
+.sms-mh__eyebrow{font-size:10px;font-weight:500;text-transform:uppercase;letter-spacing:.07em;color:#9ca3af;margin:0 0 2px}
+.sms-mh__title{font-size:15px;font-weight:600;color:#111827;margin:0 0 3px}
+.sms-mh__sub{font-size:12px;color:#6b7280;margin:0;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.sms-mh__rate{display:inline-flex;align-items:center;padding:1px 8px;border-radius:99px;background:#E6F1FB;color:#185FA5;border:0.5px solid #B5D4F4;font-size:11px;font-weight:600}
+.sms-mh__close{margin-left:auto;align-self:flex-start;background:#f3f4f6;border:0.5px solid #e5e7eb;font-size:18px;color:#6b7280;cursor:pointer;width:30px;height:30px;border-radius:7px;display:flex;align-items:center;justify-content:center;line-height:1;flex-shrink:0;transition:all .13s}
+.sms-mh__close:hover{background:#e5e7eb;color:#111827}
+.sms-mh__balance{display:flex;align-items:center;justify-content:space-between;background:#E6F1FB;border:0.5px solid #B5D4F4;border-radius:10px;padding:10px 14px;margin-bottom:1.25rem;font-size:13px;color:#374151}
+.sms-mh__balance strong{font-size:16px;font-weight:700}
 
 /* ── SMS pack buttons (in modal) ─────────────────────────── */
 .sms-pack-btn {

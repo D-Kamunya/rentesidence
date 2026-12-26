@@ -82,7 +82,8 @@ class DashboardController extends Controller
                     ->unique()
                     ->implode(' · ');
             });
-        $data['totalTickets'] = Ticket::query()->where('unit_id', $tenantUser->unit_id)->count();
+        // Own tickets on this unit — the same rule as the Tickets page (TicketService::scoped, 2026-12-27).
+        $data['totalTickets'] = Ticket::query()->where('unit_id', $tenantUser->unit_id)->where('user_id', auth()->id())->count();
         $data['today'] = date('Y-m-d');
 
         // Move-out lifecycle status the tenant is likely waiting on — surfaced up top for visibility.
