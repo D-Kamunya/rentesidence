@@ -41,6 +41,8 @@ class ProductOrderSettler
 
         $order->refresh();
         if ($won !== 1) {
+            $this->receivedAfterCancel($order, $paymentId, $mpesaReceipt);
+
             return false;
         }
 
@@ -56,6 +58,64 @@ class ProductOrderSettler
         $this->tellBuyer($order);
 
         return true;
+    }
+
+    /**
+     * Money confirmed for an order that was already CANCELLED (the prompt was still out when it was
+     * cancelled, or reconcile had given up on it). The sale never happens and nobody is credited, but the
+     * money is real and in the platform account: it goes on record as held and straight into the admin
+     * refund queue, the admin is alerted and the buyer is told. (It used to be dropped: the order stayed
+     * cancelled, the money was not on record, so the admin couldn't even refund it.) One conditional write,
+     * so a repeated callback does this once. Never throws.
+     */
+    private function receivedAfterCancel(ProductOrder $order, ?string $paymentId, ?string $mpesaReceipt): void
+    {
+        try {
+            $changes = array_filter([
+                'payment_status'         => PRODUCT_ORDER_STATUS_REFUND_PENDING,
+                'order_status'           => ORDER_STATUS_CANCELLED,
+                'settlement_status'      => SETTLEMENT_STATUS_HELD,
+                'refund_status'          => REFUND_STATUS_REQUESTED,
+                'payment_id'             => $paymentId,
+                'mpesa_transaction_code' => $mpesaReceipt,
+                'updated_at'             => now(),
+            ], fn ($v) => $v !== null);
+
+            $claimed = ProductOrder::whereKey($order->id)
+                ->where('payment_status', ORDER_PAYMENT_STATUS_CANCELLED)
+                ->whereNull('settlement_status')
+                ->whereNull('refund_status')
+                ->update($changes) === 1;
+            $order->refresh();
+            if (! $claimed) {
+                return;
+            }
+
+            $amount = number_format((float) $order->transaction_amount, 2);
+            $code   = $order->mpesa_transaction_code ?: ($order->payment_id ?: '?');
+
+            app(\App\Services\SystemIncidentService::class)->report(
+                \App\Models\SystemIncident::TYPE_SHOP_ORDER,
+                \App\Models\SystemIncident::SEVERITY_CRITICAL,
+                'Shop payment received for a cancelled order',
+                'Product order #' . $order->id . ' (code ' . $code . ', KES ' . $amount . ') was paid after it had been cancelled. '
+                    . 'The money is in the platform account and is queued for refund under Marketplace Refunds: approve it to send it back.',
+                ['product_order_id' => $order->id],
+                \App\Models\SystemIncident::TYPE_SHOP_ORDER . ':paid-after-cancel:' . $order->id
+            );
+
+            $systemSender = \App\Models\User::where('role', USER_ROLE_ADMIN)->min('id');
+            addNotification(
+                __('Payment received for a cancelled order'),
+                __('Your payment of KES :amt (code :code) for order #:id arrived after the order was cancelled. We have queued a full refund to your M-Pesa.', ['amt' => $amount, 'code' => $code, 'id' => $order->order_id]),
+                route('tenant.order.index'),
+                null,
+                $order->user_id,
+                $systemSender ? (int) $systemSender : null
+            );
+        } catch (\Throwable $e) {
+            Log::critical('Shop payment on a cancelled order could not be recorded', ['order_id' => $order->id, 'error' => $e->getMessage()]);
+        }
     }
 
     private function tellBuyer(ProductOrder $order): void

@@ -134,22 +134,35 @@ class ProductOrderController extends Controller
             ->where('order_status', '!=', ORDER_STATUS_CANCELLED)
             ->findOrFail($id);
         
-        if ($order->payment_status === ORDER_PAYMENT_STATUS_PAID) {
-            // Paid → the buyer is owed a refund. Queue it for admin green-light (no money moves
-            // yet); the actual B2C payout to the buyer happens on admin approval.
+        if (in_array((int) $order->payment_status, [ORDER_PAYMENT_STATUS_PAID, PRODUCT_ORDER_STATUS_REFUND_PENDING], true)) {
+            // Paid (or a refund already asked for) → the buyer is owed a refund. Queue it for admin
+            // green-light (no money moves yet); the B2C payout to the buyer happens on admin approval.
+            // A refund-pending order used to fall through to the unpaid branch and become plain
+            // "cancelled" with the buyer's money still held.
             app(\App\Services\CommissionService::class)->requestRefund($order);
-        } else {
-            // Unpaid — cancel cleanly, nothing to refund.
-            $order->payment_status = PRODUCT_ORDER_STATUS_CANCELLED;
+        } elseif ((int) $order->payment_status === ORDER_PAYMENT_STATUS_PENDING) {
+            // Unpaid: a prompt still out could land on a cancelled order, so wait for it to resolve.
+            if ($order->paymentInFlight()) {
+                return $this->error([], ProductOrder::paymentInFlightMessage());
+            }
+            $cancelled = ProductOrder::whereKey($order->id)
+                ->where('payment_status', ORDER_PAYMENT_STATUS_PENDING)
+                ->update(['payment_status' => PRODUCT_ORDER_STATUS_CANCELLED]) === 1;
+            if (! $cancelled) {
+                return $this->error([], __('This order\'s payment just came through. Refresh the page to see it.'));
+            }
         }
-        $order->order_status = ORDER_STATUS_CANCELLED;
+        // (Payment already cancelled, e.g. the tenant cancelled it: the owner is just closing the order.)
+        // Close the order; only one still open (never re-open a delivered one).
+        ProductOrder::whereKey($order->id)->where('order_status', ORDER_STATUS_PENDING)->update(['order_status' => ORDER_STATUS_CANCELLED]);
+        $order->refresh();
 
-        $order->save();
-    
         $emailData = (object) [
             'subject' => __('Your order #:id has been cancelled', ['id' => $order->order_id]),
             'title'   => __('Order cancelled'),
-            'message' => __('Your order #:id has been cancelled by the owner.', ['id' => $order->order_id]),
+            'message' => $order->refund_status === REFUND_STATUS_REQUESTED
+                ? __('Your order #:id has been cancelled by the owner. A full refund to your M-Pesa is queued for our team to send.', ['id' => $order->order_id])
+                : __('Your order #:id has been cancelled by the owner.', ['id' => $order->order_id]),
         ];
         $notificationData = (object) [
             'title' => __('Order cancelled'),
@@ -171,24 +184,33 @@ class ProductOrderController extends Controller
             ->where('payment_status', PRODUCT_ORDER_STATUS_REFUND_PENDING)
             ->findOrFail($id);
 
-        // The owner approves the refund → it enters the ADMIN queue for a green-lit B2C payout to
-        // the buyer. Money moves only on admin approval + M-Pesa confirmation (no more manual "3–5
-        // days", and the ledger is reversed at payout-confirm, not here). Idempotent.
-        app(\App\Services\CommissionService::class)->requestRefund($order);
+        // The owner AGREES to the refund; only an admin approves it (and sends the money). Recorded so the
+        // admin queue shows "Seller agreed". It used to tell the buyer "approved, money shortly" before any
+        // admin had looked, and the admin could still decline it.
+        $agreed = ProductOrder::whereKey($order->id)
+            ->where('refund_status', REFUND_STATUS_REQUESTED)
+            ->whereNull('refund_seller_agreed_at')
+            ->update(['refund_seller_agreed_at' => now()]) === 1;
+        $order->refresh();
+        if (! $agreed) {
+            return $this->error([], $order->refund_seller_agreed_at
+                ? __('You have already agreed to this refund. Our team will send it.')
+                : __('This refund is no longer waiting for a decision.'));
+        }
 
         $emailData = (object) [
-            'subject' => __('Refund approved for order #:id', ['id' => $order->order_id]),
-            'title'   => __('Refund approved'),
-            'message' => __('Your refund for order #:id has been approved and is being processed. You will receive the money on your M-Pesa shortly.', ['id' => $order->order_id]),
+            'subject' => __('The seller agreed to your refund for order #:id', ['id' => $order->order_id]),
+            'title'   => __('Seller agreed to refund'),
+            'message' => __('The seller agreed to your refund for order #:id. It is now with our team, who will send the money to your M-Pesa.', ['id' => $order->order_id]),
         ];
         $notificationData = (object) [
-            'title' => __('Refund approved'),
-            'body'  => __('Your refund for order #:id is being processed.', ['id' => $order->order_id]),
+            'title' => __('Seller agreed to refund'),
+            'body'  => __('The seller agreed to your refund for order #:id. Our team will send it to your M-Pesa.', ['id' => $order->order_id]),
             'url'   => route('tenant.order.index'),
         ];
         SendOrderStatusNotificationJob::dispatch($order, $emailData, $notificationData);
 
-        return $this->success([], __('Refund approved and queued for payout to the buyer.'));
+        return $this->success([], __('Thanks. You agreed to the refund; our team will send it to the buyer.'));
     }
 
     // public function overDueInvoiceIndex(Request $request)

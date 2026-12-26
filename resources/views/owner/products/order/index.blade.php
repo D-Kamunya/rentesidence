@@ -214,7 +214,8 @@
                                                          owner sees the state so a refund isn't invisible behind "Paid · Held". --}}
                                                     @if(in_array($order->refund_status, [REFUND_STATUS_REQUESTED, REFUND_STATUS_PROCESSING, REFUND_STATUS_FAILED, REFUND_STATUS_REFUNDED], true))
                                                         @php
-                                                            $rlabel = $order->refund_status === REFUND_STATUS_REQUESTED ? __('Refund requested — under review')
+                                                            $rlabel = $order->refund_status === REFUND_STATUS_REQUESTED
+                                                                ? ($order->refund_seller_agreed_at ? __('Refund requested — you agreed; under review') : __('Refund requested — under review'))
                                                                 : ($order->refund_status === REFUND_STATUS_PROCESSING ? __('Refund processing')
                                                                 : ($order->refund_status === REFUND_STATUS_REFUNDED ? __('Refunded to buyer') : __('Refund failed — admin retry')));
                                                         @endphp
@@ -284,7 +285,7 @@
                                                             data-complete-url="{{ $isPaid && !$isOrderCompleted && !$isOrderCancelled ? route('owner.productOrder.markComplete', $order->id) : '' }}"
                                                             data-cancel-url="{{ !$isOrderCompleted && !$isOrderCancelled && !$isPayCancelled && !$isRefundPending ? route('owner.productOrder.cancel', $order->id) : '' }}"
                                                             data-confirm-cancel-url=""
-                                                            data-refund-url="">{{-- old owner refund/cancel gate removed — refunds are admin-gated now --}}
+                                                            data-refund-url="{{ $order->refund_status === REFUND_STATUS_REQUESTED && ! $order->refund_seller_agreed_at ? route('owner.productOrder.confirmRefund', $order->id) : '' }}">{{-- the owner can AGREE to a refund; only an admin approves and sends it --}}
                                                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
                                                             <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" stroke="currentColor" stroke-width="1.8"/>
                                                             <circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="1.8"/>
@@ -458,9 +459,9 @@
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
                         <path d="M3 10h10a8 8 0 018 8v2M3 10l6 6M3 10l6-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
                     </svg>
-                    {{ __('Approve Refund') }}
+                    {{ __('Agree to refund') }}
                 </button>
-                <p class="po-modal__action-hint">{{ __('Approves the refund and queues it for admin, who releases the M-Pesa payout to the buyer. No money leaves until an admin approves.') }}</p>
+                <p class="po-modal__action-hint">{{ __('Tells our team you agree the buyer should be refunded. Our team decides and sends the money from the platform account; nothing leaves your wallet for an order you were not paid for.') }}</p>
             </div>
         </div>
 
@@ -865,11 +866,11 @@
                     icon:      `<svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M18 6L6 18M6 6l12 12" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>`,
                 },
                 refund: {
-                    title:     '{{ __("Confirm Refund Issued?") }}',
-                    body:      '{{ __("Confirm that you have returned the payment to the tenant. They will be notified.") }}',
+                    title:     '{{ __("Agree to this refund?") }}',
+                    body:      '{{ __("Our team will review it and send the money back to the buyer. The buyer is told you agreed.") }}',
                     iconClass: 'confirm-modal__icon--indigo',
                     btnClass:  'confirm-btn--indigo',
-                    btnLabel:  '{{ __("Yes, Refund Issued") }}',
+                    btnLabel:  '{{ __("Yes, I agree") }}',
                     icon:      `<svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M3 10h10a8 8 0 018 8v2M3 10l6 6M3 10l6-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
                 },
             };
@@ -995,7 +996,7 @@
                 const map = {
                     'completed':       { cls: 'inv-badge inv-badge--completed', icon: checkIcon(), label: '{{ __("Completed") }}' },
                     'cancelled':       { cls: 'inv-badge inv-badge--cancelled',  icon: crossIcon(), label: '{{ __("Cancelled") }}' },
-                    'refund-resolved': { cls: 'inv-badge inv-badge--cancelled',  icon: checkIcon(), label: '{{ __("Refund Confirmed") }}' },
+                    'refund-resolved': { cls: 'inv-badge inv-badge--cancelled',  icon: checkIcon(), label: '{{ __("You agreed to refund") }}' },
                 };
                 const cfg = map[state] || map['cancelled'];
                 badge.className = cfg.cls;
@@ -1112,9 +1113,7 @@
                 showHide('poModalConfirmCancelWrap',
                     currentConfirmCancelUrl && orderStatus !== ORDER_CANCELLED
                 );
-                showHide('poModalRefundWrap',
-                    currentRefundUrl && payStatus === PAY_REFUND && orderStatus === ORDER_CANCELLED
-                );
+                showHide('poModalRefundWrap', !!currentRefundUrl); // set only while a refund awaits review and the owner hasn't agreed
         
                 backdrop.setAttribute('aria-hidden', 'false');
                 backdrop.classList.add('is-open');

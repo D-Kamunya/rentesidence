@@ -29,15 +29,19 @@ class ProductPaymentController extends Controller
 
     public function checkout(CheckoutRequest $request)
     {
+        // One order, one seller: the buyer's own landlord. The shop page only ever shows that shop, but the
+        // product ids are posted by the browser: a cart naming another owner's products (or two shops) used
+        // to be accepted, and the whole order was then credited to the FIRST product's owner.
+        $refusal = $this->sellerRefusal(collect($request->input('products'))->pluck('id')->all());
+        if ($refusal) {
+            return response()->json(['success' => false, 'error' => $refusal]);
+        }
+
         // The seller's shop must be open: not paused (plan not renewed) and not suspended by an admin.
         // Checked before anything is placed; neutral wording for the buyer.
         $standing = app(\App\Services\OwnerStandingService::class);
-        $sellerOwnerIds = \App\Models\Product::whereIn('id', collect($request->input('products'))->pluck('id')->filter()->all() ?: [0])
-            ->pluck('owner_user_id')->unique();
-        foreach (\App\Models\Owner::whereIn('id', $sellerOwnerIds)->pluck('user_id') as $sellerUserId) {
-            if ($standing->marketplaceBlock((int) $sellerUserId)) {
-                return response()->json(['success' => false, 'error' => __('This shop is unavailable right now, so new orders can\'t be placed.')]);
-            }
+        if ($standing->marketplaceBlock((int) auth()->user()->owner_user_id)) {
+            return response()->json(['success' => false, 'error' => __('This shop is unavailable right now, so new orders can\'t be placed.')]);
         }
 
         DB::beginTransaction();
@@ -209,6 +213,11 @@ class ProductPaymentController extends Controller
             if (! $product || $qty < 1) {
                 throw new Exception('One or more items in your cart are no longer available.');
             }
+            // A product priced at nothing or below would lower the cart (listing now refuses it; this
+            // covers anything saved before that rule).
+            if ((float) $product->price < 1) {
+                throw new Exception('One or more items in your cart are no longer available.');
+            }
 
             $total += (float) $product->price * $qty;
         }
@@ -230,12 +239,39 @@ class ProductPaymentController extends Controller
         return $total;
     }
 
+    /**
+     * Why this cart can't be bought by the signed-in buyer, or null. Every product must be on sale in the
+     * buyer's own landlord's shop (deleted products are not).
+     */
+    private function sellerRefusal(array $productIds): ?string
+    {
+        $ids = array_values(array_filter(array_map('intval', $productIds)));
+        if ($ids === []) {
+            return null; // validation answers an empty cart
+        }
+
+        $shopId = \App\Models\Owner::where('user_id', (int) auth()->user()->owner_user_id)->value('id');
+        $sellers = Product::whereIn('id', $ids)->pluck('owner_user_id', 'id');
+
+        if (count(array_unique($ids)) !== $sellers->count()) {
+            return __('One or more items in your cart are no longer available. Please remove them and try again.');
+        }
+        if (! $shopId || $sellers->contains(fn ($seller) => (int) $seller !== (int) $shopId)) {
+            return __('One or more items in your cart aren\'t from your shop. Please remove them and try again.');
+        }
+
+        return null;
+    }
+
     public function addProductOrderItems($order, $products): void
     {
         foreach ($products as $product) {
             $order->orderItems()->create([
                 'product_id' => $product['id'],
-                'quantity'   => $product['quantity'],
+                'quantity'   => (int) $product['quantity'],
+                // The price charged, kept on the line: a later price change must not move the commission
+                // or what the receipt says.
+                'unit_price' => (float) Product::whereKey($product['id'])->value('price'),
             ]);
         }
     }
@@ -245,15 +281,20 @@ class ProductPaymentController extends Controller
         $gateway,
         $gatewayCurrency
     ): ProductOrder {
+        // M-Pesa takes whole shillings (the STK sends an integer), so a cart with cents is charged rounded UP
+        // to the shilling and the order records what was charged: commission, payout and any refund work
+        // from total/transaction_amount. The goods total stays in subtotal. Same rule as rent.
+        $charged = mpesaWholeShillings($amount);
+
         return ProductOrder::create([
             'user_id'            => auth()->id(),
-            'amount'             => $amount,
+            'amount'             => $charged,
             'system_currency'    => Currency::where('current_currency', 'on')->first()->currency_code,
             'gateway_id'         => $gateway->id,
             'gateway_currency'   => $gatewayCurrency->currency,
             'subtotal'           => $amount,
-            'total'              => $amount,
-            'transaction_amount' => $amount * $gatewayCurrency->conversion_rate,
+            'total'              => $charged,
+            'transaction_amount' => $charged * $gatewayCurrency->conversion_rate,
             'conversion_rate'    => $gatewayCurrency->conversion_rate,
             'payment_status'     => ORDER_PAYMENT_STATUS_PENDING,
             'order_status'       => ORDER_STATUS_PENDING,

@@ -63,6 +63,24 @@ class ProductOrder extends Model
         return $ref && \Illuminate\Support\Carbon::parse($ref)->addDays(max(0, $days))->gte(now());
     }
 
+    /**
+     * Is a payment prompt for this order still out (pending, sent to M-Pesa, younger than the reconciler's
+     * give-up window)? Cancelling then would let the money land on a cancelled order, so cancel waits:
+     * the callback or the reconciler resolves it within minutes. Same window as rent (InvoicePaymentGuard).
+     */
+    public function paymentInFlight(): bool
+    {
+        return (int) $this->payment_status === ORDER_PAYMENT_STATUS_PENDING
+            && ! empty($this->payment_id)
+            && $this->created_at
+            && $this->created_at->gte(now()->subHours(max(1, (int) config('payments.reconcile.give_up_hours', 24))));
+    }
+
+    public static function paymentInFlightMessage(): string
+    {
+        return __('A payment for this order is still being confirmed. Please wait a few minutes and try again.');
+    }
+
     public function scopeOrderPending($query)
     {
         return $query->where('order_status', ORDER_STATUS_PENDING);
