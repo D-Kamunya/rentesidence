@@ -445,4 +445,67 @@ class PlanChangeTest extends RentPaymentTestCase
         $this->assertStringNotContainsString('data-pricing-model="free"', $html); // no Free button to press
         $this->assertStringContainsString('data-pricing-model="transaction"', $html);
     }
+
+    // ── Assign Package = a gift (user, 2026-12-27) ─────────────────────────────────────────────
+
+    /** The admin gives the owner $packageId through the real Assign Package action. */
+    private function giftPlan(int $packageId): SubscriptionOrder
+    {
+        DB::table('gateways')->insert(['id' => 40, 'owner_user_id' => self::PLATFORM, 'slug' => 'cash', 'status' => ACTIVE]);
+        // The owner is linked to an affiliate: a gift must still pay no commission.
+        \Illuminate\Support\Facades\Schema::create('owners', fn ($t) => [$t->id(), $t->unsignedBigInteger('user_id'), $t->unsignedBigInteger('affiliate_id')->nullable(), $t->softDeletes(), $t->timestamps()]);
+        DB::table('owners')->insert(['user_id' => self::OWNER, 'affiliate_id' => 1]);
+        $this->mock(\App\Services\AffiliateCommissionService::class)->shouldReceive('handleSubscriptionPayment')
+            ->andReturnUsing(fn ($order) => (float) $order->transaction_amount > 0 ? $this->fail('commission on a gift') : null);
+        $this->actingAs(\App\Models\User::find(self::PLATFORM));
+        $r = app(\App\Services\PackageService::class)->assignPackage(new \Illuminate\Http\Request([
+            'package_id' => $packageId, 'user_id' => self::OWNER, 'duration_type' => PACKAGE_DURATION_TYPE_MONTHLY,
+        ]));
+        $this->assertTrue($r->getData(true)['status'], json_encode($r->getData(true)));
+
+        return SubscriptionOrder::where('user_id', self::OWNER)->latest('id')->first();
+    }
+
+    /** Old code recorded a cash payment at the full list price (commission and revenue on money never received). */
+    public function test_an_assigned_plan_is_a_gift_recorded_at_nothing(): void
+    {
+        $order = $this->giftPlan(self::STARTER);
+
+        $this->assertSame([PlanChangeQuote::GIFT, 0.0, 0.0], [$order->change_type, (float) $order->total, (float) $order->transaction_amount]);
+        $this->assertSame(self::STARTER, (int) $this->live()->package_id);
+        $this->assertSame(30, (int) round(now()->diffInDays(Carbon::parse($this->live()->end_date))));
+    }
+
+    /** Old code credited the gifted days against an upgrade, as if paid. */
+    public function test_upgrading_from_a_gift_earns_no_credit_for_its_days(): void
+    {
+        $this->giftPlan(self::STARTER);
+
+        $q = $this->quote(self::GROWTH);
+
+        $this->assertSame(PlanChangeQuote::NEW, $q->kind);
+        $this->assertEqualsWithDelta(0.0, $q->credit, 0.001);
+        $this->assertEqualsWithDelta(3000.0, $q->charge, 0.001);
+    }
+
+    public function test_paying_for_the_gifted_plan_starts_when_the_gift_ends(): void
+    {
+        $this->giftPlan(self::STARTER);
+        $giftEnd = Carbon::parse($this->live()->end_date);
+
+        $q = $this->quote(self::STARTER);
+        $this->assertSame(PlanChangeQuote::RENEW, $q->kind);
+        $this->assertTrue($q->startsAt->equalTo($giftEnd));
+
+        app(SubscriptionOrderSettler::class)->settle($this->order(['package_id' => self::STARTER, 'change_type' => PlanChangeQuote::RENEW, 'total' => 2000]));
+        $this->assertTrue(Carbon::parse($this->live()->end_date)->equalTo($giftEnd->copy()->addDays(30)));
+    }
+
+    /** No paid days to keep: a switch to Transaction during a gift happens now, without asking when. */
+    public function test_a_gift_is_not_paid_days_for_a_switch_either(): void
+    {
+        $this->giftPlan(self::STARTER);
+
+        $this->assertNull(app(PlanChangeService::class)->livePaidPlan(self::OWNER));
+    }
 }
