@@ -1,0 +1,165 @@
+<?php
+
+namespace Tests\Feature\Payment;
+
+use App\Models\User;
+use App\Services\InvoiceService;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Tests\TestCase;
+
+/**
+ * The owner's "Payment status" switch on an invoice (InvoiceService::paymentStatusChange) may only
+ * record money the owner handled themselves. It must never touch a payment that went to the
+ * PLATFORM's account: that one is settled by its provider's confirmation, which credits the owner's
+ * wallet exactly once (money sweep round 4, found by the books check's rent rule, 2026-12-26).
+ *
+ * Before: marking paid reused the invoice's waiting M-Pesa order, so the tenant's later confirmation
+ * found it "already paid" and the owner was never credited; setting a platform-paid order back to
+ * pending let the 5-minute reconcile settle it, and credit the owner, a second time.
+ */
+class OwnerMarkPaidTest extends TestCase
+{
+    private const OWNER = 2;
+    private const PLATFORM_GATEWAY = 10;
+    private const CASH_GATEWAY = 11;
+    private const OWN_MPESA_GATEWAY = 12;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['database.connections.markpaid_sqlite' => ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '', 'foreign_key_constraints' => false]]);
+        config(['database.default' => 'markpaid_sqlite']);
+        DB::purge('markpaid_sqlite');
+
+        Schema::create('users', function ($t) { $t->id(); $t->string('first_name')->nullable(); $t->string('email')->nullable(); $t->integer('role')->default(2); $t->integer('status')->default(1); $t->softDeletes(); $t->timestamps(); });
+        Schema::create('tenants', function ($t) { $t->id(); $t->unsignedBigInteger('user_id'); $t->unsignedBigInteger('owner_user_id')->nullable(); $t->softDeletes(); $t->timestamps(); });
+        Schema::create('gateways', function ($t) { $t->id(); $t->unsignedBigInteger('owner_user_id'); $t->string('slug'); $t->integer('status')->default(1); $t->softDeletes(); $t->timestamps(); });
+        Schema::create('gateway_currencies', function ($t) { $t->id(); $t->unsignedBigInteger('owner_user_id'); $t->unsignedBigInteger('gateway_id'); $t->string('currency'); $t->softDeletes(); $t->timestamps(); });
+        Schema::create('currencies', function ($t) { $t->id(); $t->string('currency_code'); $t->string('symbol')->nullable(); $t->string('current_currency')->nullable(); $t->softDeletes(); $t->timestamps(); });
+        Schema::create('invoices', function ($t) { $t->id(); $t->string('name')->nullable(); $t->string('invoice_no')->nullable(); $t->unsignedBigInteger('owner_user_id'); $t->unsignedBigInteger('tenant_id')->nullable(); $t->integer('status')->default(0); $t->unsignedBigInteger('order_id')->nullable(); $t->decimal('amount', 14, 2)->default(0); $t->timestamp('paid_at')->nullable(); $t->softDeletes(); $t->timestamps(); });
+        Schema::create('orders', function ($t) {
+            $t->id();
+            foreach (['payment_id', 'transaction_id', 'system_currency', 'gateway_currency', 'bank_name', 'bank_account_number', 'deposit_by', 'mpesa_transaction_code'] as $c) { $t->string($c)->nullable(); }
+            foreach (['user_id', 'invoice_id', 'bundle_id', 'gateway_id', 'bank_id', 'deposit_slip_id'] as $c) { $t->unsignedBigInteger($c)->nullable(); }
+            foreach (['amount', 'tax_amount', 'tax_percentage', 'conversion_rate', 'subtotal', 'total', 'transaction_amount'] as $c) { $t->decimal($c, 14, 2)->nullable(); }
+            $t->integer('payment_status')->default(0);
+            $t->softDeletes();
+            $t->timestamps();
+        });
+
+        DB::table('users')->insert([['id' => 1, 'role' => USER_ROLE_ADMIN], ['id' => self::OWNER, 'role' => USER_ROLE_OWNER], ['id' => 3, 'role' => USER_ROLE_TENANT], ['id' => 4, 'role' => USER_ROLE_OWNER]]);
+        DB::table('tenants')->insert(['id' => 1, 'user_id' => 3, 'owner_user_id' => self::OWNER]);
+        DB::table('currencies')->insert(['currency_code' => 'KES', 'current_currency' => 'on']);
+        DB::table('gateways')->insert([
+            ['id' => self::PLATFORM_GATEWAY, 'owner_user_id' => 1, 'slug' => 'mpesa'],
+            ['id' => self::CASH_GATEWAY, 'owner_user_id' => self::OWNER, 'slug' => 'cash'],
+            ['id' => self::OWN_MPESA_GATEWAY, 'owner_user_id' => self::OWNER, 'slug' => 'mpesa'],
+        ]);
+        DB::table('gateway_currencies')->insert(['owner_user_id' => self::OWNER, 'gateway_id' => self::CASH_GATEWAY, 'currency' => 'KES']);
+
+        // The "invoice paid" hooks (deposit + booking) are not what this test is about.
+        $this->mock(\App\Services\DepositService::class)->shouldReceive('recordFromPaidInvoice');
+        $this->mock(\App\Services\TenantApplicationService::class)->shouldReceive('onInvoicePaid');
+
+        $this->actingAs(User::find(self::OWNER));
+    }
+
+    private function invoice(int $status = INVOICE_STATUS_PENDING, ?array $order = null, int $owner = self::OWNER): int
+    {
+        $invoiceId = DB::table('invoices')->insertGetId(['owner_user_id' => $owner, 'tenant_id' => 1, 'status' => $status, 'amount' => 1000, 'created_at' => now(), 'updated_at' => now()]);
+        if ($order) {
+            $orderId = DB::table('orders')->insertGetId($order + ['invoice_id' => $invoiceId, 'user_id' => 3, 'transaction_amount' => 1000, 'created_at' => now(), 'updated_at' => now()]);
+            DB::table('invoices')->where('id', $invoiceId)->update(['order_id' => $orderId]);
+        }
+
+        return $invoiceId;
+    }
+
+    private function setStatus(int $invoiceId, $status)
+    {
+        return app(InvoiceService::class)->paymentStatusChange(new Request(['id' => $invoiceId, 'status' => $status]));
+    }
+
+    private function ok($response): bool
+    {
+        return (bool) ($response->getData(true)['status'] ?? false);
+    }
+
+    // ── the money cases ──
+
+    public function test_marking_paid_never_takes_over_the_tenants_waiting_payment_to_the_platform(): void
+    {
+        $invoiceId = $this->invoice(INVOICE_STATUS_PENDING, ['gateway_id' => self::PLATFORM_GATEWAY, 'payment_id' => 'ws_CO_1', 'payment_status' => ORDER_PAYMENT_STATUS_PENDING]);
+        $stk = (int) DB::table('invoices')->where('id', $invoiceId)->value('order_id');
+
+        $this->assertTrue($this->ok($this->setStatus($invoiceId, INVOICE_STATUS_PAID)));
+
+        // The STK attempt is left for its confirmation (which credits the owner once if it went through).
+        $this->assertSame(ORDER_PAYMENT_STATUS_PENDING, (int) DB::table('orders')->where('id', $stk)->value('payment_status'));
+        // The owner's cash is recorded on its own order, on the owner's cash gateway.
+        $invoice = DB::table('invoices')->find($invoiceId);
+        $this->assertSame(INVOICE_STATUS_PAID, (int) $invoice->status);
+        $this->assertNotSame($stk, (int) $invoice->order_id);
+        $cash = DB::table('orders')->find($invoice->order_id);
+        $this->assertSame(self::CASH_GATEWAY, (int) $cash->gateway_id);
+        $this->assertSame(ORDER_PAYMENT_STATUS_PAID, (int) $cash->payment_status);
+    }
+
+    public function test_a_payment_received_by_the_platform_cannot_be_set_back_to_unpaid_by_hand(): void
+    {
+        $invoiceId = $this->invoice(INVOICE_STATUS_PAID, ['gateway_id' => self::PLATFORM_GATEWAY, 'payment_id' => 'ws_CO_2', 'payment_status' => ORDER_PAYMENT_STATUS_PAID]);
+        $order = (int) DB::table('invoices')->where('id', $invoiceId)->value('order_id');
+
+        $this->assertFalse($this->ok($this->setStatus($invoiceId, INVOICE_STATUS_PENDING)));
+
+        $this->assertSame(ORDER_PAYMENT_STATUS_PAID, (int) DB::table('orders')->where('id', $order)->value('payment_status'));
+        $this->assertSame(INVOICE_STATUS_PAID, (int) DB::table('invoices')->where('id', $invoiceId)->value('status'));
+    }
+
+    // ── what keeps working as before ──
+
+    public function test_cash_is_recorded_and_can_be_undone_on_the_owners_own_order(): void
+    {
+        $invoiceId = $this->invoice();
+
+        $this->assertTrue($this->ok($this->setStatus($invoiceId, INVOICE_STATUS_PAID)));
+        $order = DB::table('orders')->find(DB::table('invoices')->where('id', $invoiceId)->value('order_id'));
+        $this->assertSame(self::CASH_GATEWAY, (int) $order->gateway_id);
+        $this->assertSame(ORDER_PAYMENT_STATUS_PAID, (int) $order->payment_status);
+
+        $this->assertTrue($this->ok($this->setStatus($invoiceId, INVOICE_STATUS_PENDING)));
+        $this->assertSame(ORDER_PAYMENT_STATUS_PENDING, (int) DB::table('orders')->where('id', $order->id)->value('payment_status'));
+        $this->assertSame(1, DB::table('orders')->count());   // reused, not a new order each time
+    }
+
+    public function test_a_payment_to_the_owners_own_till_or_bank_is_still_the_owners_to_confirm(): void
+    {
+        // Money in the owner's own account never touches the wallet, so confirming it by hand is theirs.
+        $invoiceId = $this->invoice(INVOICE_STATUS_PENDING, ['gateway_id' => self::OWN_MPESA_GATEWAY, 'payment_status' => ORDER_PAYMENT_STATUS_PENDING]);
+        $order = (int) DB::table('invoices')->where('id', $invoiceId)->value('order_id');
+
+        $this->assertTrue($this->ok($this->setStatus($invoiceId, INVOICE_STATUS_PAID)));
+        $this->assertSame(ORDER_PAYMENT_STATUS_PAID, (int) DB::table('orders')->where('id', $order)->value('payment_status'));
+    }
+
+    // ── refusals ──
+
+    public function test_only_pending_or_paid_is_accepted(): void
+    {
+        $invoiceId = $this->invoice();
+
+        $this->assertFalse($this->ok($this->setStatus($invoiceId, 7)));
+        $this->assertSame(INVOICE_STATUS_PENDING, (int) DB::table('invoices')->where('id', $invoiceId)->value('status'));
+        $this->assertSame(0, DB::table('orders')->count());
+    }
+
+    public function test_another_owners_invoice_is_refused(): void
+    {
+        $invoiceId = $this->invoice(INVOICE_STATUS_PENDING, null, 4);
+
+        $this->assertFalse($this->ok($this->setStatus($invoiceId, INVOICE_STATUS_PAID)));
+        $this->assertSame(INVOICE_STATUS_PENDING, (int) DB::table('invoices')->where('id', $invoiceId)->value('status'));
+    }
+}
