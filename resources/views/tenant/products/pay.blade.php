@@ -68,6 +68,7 @@
                                     <span class="cart-total-label">{{ __('Total Amount') }}</span>
                                     <span class="cart-total-value">KSh <span id="totalAmount">0.00</span></span>
                                 </div>
+                                <p id="wholeShillingNote" class="cart-whole-note" style="display:none;"></p>
 
                                 <a href="{{ route('tenant.product.index') }}" class="back-to-shop-link">
                                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
@@ -204,6 +205,7 @@
 
 /* ── Cart total ──────────────────────────────────────────────── */
 .cart-total-row { display:flex; align-items:center; justify-content:space-between; padding:12px 14px; background:#f0f7ff; border-radius:10px; border:0.5px solid #d0e8fb; margin-bottom:1rem; }
+.cart-whole-note { font-size:12px; color:#6b7280; margin:-0.5rem 0 1rem; }
 .cart-total-label { font-size:13px; font-weight:500; color:#374151; }
 .cart-total-value { font-size:18px; font-weight:700; color:#185FA5; }
 .back-to-shop-link { display:inline-flex; align-items:center; gap:6px; font-size:12px; color:#9ca3af; text-decoration:none; transition:color .15s; margin-top:4px; }
@@ -298,9 +300,18 @@
             cartContainer.appendChild(card);
         });
 
+        // M-Pesa takes whole shillings: a total with cents is charged rounded up (the server does the same
+        // and records what was charged).
+        const charged = Math.ceil(Math.round(total * 100) / 100);
+        const noteEl  = document.getElementById('wholeShillingNote');
         totalAmountEl.textContent    = total.toFixed(2);
-        checkoutAmountEl.textContent = 'KSh ' + total.toFixed(2);
+        checkoutAmountEl.textContent = 'KSh ' + charged.toLocaleString();
         cartTotalInput.value         = total.toFixed(2);
+        if (noteEl) {
+            const hasCents = charged > Math.round(total * 100) / 100;
+            noteEl.textContent   = hasCents ? '{{ __("By M-Pesa: KSh :amount (M-Pesa takes whole shillings, so cents are rounded up).") }}'.replace(':amount', charged.toLocaleString()) : '';
+            noteEl.style.display = hasCents ? '' : 'none';
+        }
 
         localStorage.setItem('cartItems', JSON.stringify(cartItems));
     }
@@ -351,7 +362,7 @@
             return;
         }
 
-        showPreloader('{{ getCurrencySymbol() }}' + Number(total).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+        showPreloader('{{ getCurrencySymbol() }}' + Math.ceil(Math.round(total * 100) / 100).toLocaleString());
 
         const form     = document.getElementById('pay-products-order-form');
         const formData = new FormData(form);

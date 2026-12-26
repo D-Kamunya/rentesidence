@@ -29,6 +29,7 @@ class SystemIncident extends Model
     public const TYPE_PAYMENT_CHANNEL     = 'payment_channel';     // a payment provider is blocking/unreachable/erroring (PaymentChannelHealth)
     public const TYPE_BOOKS_MISMATCH      = 'books_mismatch';      // the nightly books check found stored money figures that disagree (BooksCheck)
     public const TYPE_OWNER_CHECK         = 'owner_check';         // a self-signed landlord has waited too long for their public check (OwnerPublicCheck)
+    public const TYPE_SHOP_ORDER          = 'shop_order';          // a shop order needs a person: paid after cancel, or paid but not delivered
 
     protected $fillable = [
         'type', 'severity', 'status', 'title', 'message', 'context', 'dedup_key',

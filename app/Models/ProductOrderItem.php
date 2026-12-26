@@ -10,11 +10,18 @@ class ProductOrderItem extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['product_order_id', 'product_id', 'quantity'];
+    protected $fillable = ['product_order_id', 'product_id', 'quantity', 'unit_price'];
 
+    /** Includes deleted products: an order keeps the product it was placed for. */
     public function product()
     {
-        return $this->belongsTo(Product::class, 'product_id');
+        return $this->belongsTo(Product::class, 'product_id')->withTrashed();
+    }
+
+    /** What the buyer was charged per unit (lines from before 2026-12-26 fall back to the product's price). */
+    public function chargedUnitPrice(): float
+    {
+        return $this->unit_price !== null ? (float) $this->unit_price : (float) optional($this->product)->price;
     }
 
     public function productOrder()

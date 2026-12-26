@@ -44,8 +44,8 @@ class SystemDefaultsSeeder extends Seeder
             // Return/settlement window after delivery: how long a buyer can still cancel/
             // return AND when a delivered order's funds release to the seller (same value).
             'marketplace_return_window_days' => 2,
-            // Safety-net grace: release paid-but-never-delivered orders so money never
-            // sticks in escrow. Kept generous — covers far-flung sellers; must be >= window.
+            // Reminder for paid-but-undelivered orders (owner bell + admin alert). Never paid out
+            // automatically (2026-12-26); the key keeps its old name.
             'marketplace_auto_release_days'  => 7,
 
             // ── Credit rail — agreements (Admin → Settings → Agreement Settings) ──

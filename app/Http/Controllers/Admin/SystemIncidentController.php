@@ -21,6 +21,7 @@ class SystemIncidentController extends Controller
         SystemIncident::TYPE_PAYMENT_CHANNEL     => 'Payment channel',
         SystemIncident::TYPE_OWNER_CHECK         => 'Landlord check',
         SystemIncident::TYPE_BOOKS_MISMATCH      => 'Books check',
+        SystemIncident::TYPE_SHOP_ORDER          => 'Shop order',
     ];
 
     public function index(Request $request)

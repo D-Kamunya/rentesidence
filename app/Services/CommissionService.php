@@ -45,6 +45,42 @@ class CommissionService
     }
 
     /**
+     * An order's rates, line by line: each line at its own category's rate, weighted by what the line was
+     * charged (a mixed cart used to pay the FIRST product's rate on everything). Returns
+     * ['rate' => our % of the order, 'affiliate_rate' => the affiliate's % of our commission, weighted the
+     * same way]. One line gives exactly that product's rates.
+     *
+     * @return array{rate: float, affiliate_rate: float}
+     */
+    public function orderRates(ProductOrder $order, int $ownerUserId): array
+    {
+        $charged = 0.0;
+        $ours    = 0.0;
+        $theirs  = 0.0;
+        foreach ($order->orderItems as $item) {
+            if (! $item->product) {
+                continue;
+            }
+            $amount = $item->chargedUnitPrice() * max(1, (int) $item->quantity);
+            $cut    = $amount * $this->effectiveRate($item->product, $ownerUserId) / 100;
+            $charged += $amount;
+            $ours    += $cut;
+            $theirs  += $cut * (float) ($item->product->productCategory->affiliate_commission ?? 0);
+        }
+
+        if ($charged <= 0) {
+            $first = $order->orderItems->first()?->product;
+
+            return [
+                'rate'           => $first ? $this->effectiveRate($first, $ownerUserId) : self::MINIMUM_COMMISSION,
+                'affiliate_rate' => (float) ($first?->productCategory->affiliate_commission ?? 0),
+            ];
+        }
+
+        return ['rate' => $ours / $charged * 100, 'affiliate_rate' => $ours > 0 ? $theirs / $ours : 0.0];
+    }
+
+    /**
      * Calculate commission breakdown for a given gross amount and rate.
      *
      * @return array ['commission_rate' => float, 'commission_amount' => float, 'net_amount' => float]
@@ -172,9 +208,9 @@ class CommissionService
         }
         $ownerUserId = $ownerRecord->user_id; // this is the correct users.id
 
-        // Calculate commission
+        // Calculate commission: every line at its own category's rate, on what was charged.
         $grossAmount = (float) $order->transaction_amount;
-        $rate        = $this->effectiveRate($firstProduct, $ownerUserId);
+        $rate        = $this->orderRates($order, $ownerUserId)['rate'];
         $breakdown   = $this->calculate($grossAmount, $rate);
 
         // Get or create wallet
