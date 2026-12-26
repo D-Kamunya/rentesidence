@@ -41,11 +41,36 @@ class PlanChangeService
             || ! in_array($plan->pricing_model ?? 'subscription', ['subscription', '', null], true)
             || empty($plan->end_date)
             || Carbon::parse($plan->end_date)->lte(now())
-            || $this->paidPrice($plan) <= 0) {
+            || $this->paidPrice($plan) <= 0
+            || $this->isGift($plan)) {
             return null;
         }
 
         return $plan;
+    }
+
+    /**
+     * The owner's live plan given by an admin (Assign Package: no money), or null. A gift is never paid days: it
+     * earns no upgrade credit and no "keep my paid days" choice. Buying the SAME plan during it starts when it
+     * ends, so the owner keeps what they were given.
+     */
+    public function liveGift(int $ownerUserId): ?OwnerPackage
+    {
+        $plan = OwnerPackage::where('user_id', $ownerUserId)
+            ->where('status', ACTIVE)
+            ->orderByDesc('id')
+            ->first();
+
+        return $plan && ! empty($plan->end_date) && Carbon::parse($plan->end_date)->gt(now()) && $this->isGift($plan)
+            ? $plan
+            : null;
+    }
+
+    /** Was this plan row an admin gift? (Assign Package records a KES 0 order marked `gift`.) */
+    public function isGift(OwnerPackage $plan): bool
+    {
+        return ! empty($plan->order_id)
+            && SubscriptionOrder::where('id', $plan->order_id)->value('change_type') === PlanChangeQuote::GIFT;
     }
 
     /**
@@ -82,6 +107,15 @@ class PlanChangeService
 
         $current = $this->livePaidPlan($ownerUserId);
         if (! $current) {
+            // Paying for the plan an admin gave them: it starts when the gift ends (nothing is credited for the gift).
+            $gift = $this->liveGift($ownerUserId);
+            if ($gift && (int) $gift->package_id === (int) $target->id) {
+                $giftEnd = Carbon::parse($gift->end_date);
+
+                return new PlanChangeQuote(PlanChangeQuote::RENEW, $target, $durationType, $price, 0.0, $price,
+                    $giftEnd, $giftEnd->copy()->addDays($days));
+            }
+
             return new PlanChangeQuote(PlanChangeQuote::NEW, $target, $durationType, $price, 0.0, $price, $now, $now->copy()->addDays($days));
         }
 
@@ -163,7 +197,11 @@ class PlanChangeService
 
         // A renewal (same plan, or onto a cheaper plan in the window) continues from the live plan's end.
         // Orders from before this existed have no change_type: treat a same-plan purchase as a renewal.
+        // A paid renewal of the plan an admin gave continues from the gift's end too (quote(): RENEW).
         $current = $this->livePaidPlan((int) $order->user_id);
+        if (! $current && ($gift = $this->liveGift((int) $order->user_id)) && (int) $gift->package_id === (int) $order->package_id) {
+            $current = $gift;
+        }
         $isRenewal = in_array($order->change_type, [PlanChangeQuote::RENEW, PlanChangeQuote::RENEW_INTO], true)
             || ($order->change_type === null && $current && (int) $current->package_id === (int) $order->package_id);
 

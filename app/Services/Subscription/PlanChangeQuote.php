@@ -14,6 +14,7 @@ final class PlanChangeQuote
     public const RENEW_INTO = 'renew_into';  // cheaper/equal plan inside the renewal window: full price, starts at the current end
     public const UPGRADE    = 'upgrade';     // dearer plan: pay the difference for the days left (renewal date kept)
     public const AT_RENEWAL = 'at_renewal';  // cheaper/equal plan before the renewal window: nothing to pay now
+    public const GIFT       = 'gift';        // admin-assigned plan, no money: never counted as paid days (on the order's change_type only)
 
     public function __construct(
         public readonly string $kind,
