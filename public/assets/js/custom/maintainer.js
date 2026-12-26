@@ -72,3 +72,12 @@ function getDataEditRes(response) {
         ]
     });
 })(jQuery)
+
+// Arriving from a link that asks to add one (e.g. the shop's "Add a caretaker"): open the form.
+$(function () {
+    if (new URLSearchParams(window.location.search).get('add') === '1') {
+        var btn = document.querySelector('.add');
+        if (btn) btn.click();
+    }
+});
+

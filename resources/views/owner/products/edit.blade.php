@@ -175,11 +175,11 @@
                                                 <span class="commission-preview__val commission-preview__val--muted" id="previewBase">—</span>
                                             </div>
                                             <div class="commission-preview__item">
-                                                <span class="commission-preview__label">{{ __('Tier Markup') }}</span>
+                                                <span class="commission-preview__label">{{ __('Your plan adds') }}</span>
                                                 <span class="commission-preview__val commission-preview__val--muted" id="previewMarkup">—</span>
                                             </div>
                                             <div class="commission-preview__item">
-                                                <span class="commission-preview__label">{{ __('Tier Discount') }}</span>
+                                                <span class="commission-preview__label">{{ __('Your plan takes off') }}</span>
                                                 <span class="commission-preview__val commission-preview__val--muted" id="previewDiscount">—</span>
                                             </div>
                                             <div class="commission-preview__item">
