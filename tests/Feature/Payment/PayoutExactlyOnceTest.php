@@ -47,7 +47,7 @@ class PayoutExactlyOnceTest extends TestCase
 
         Schema::create('users', function ($t) { $t->id(); foreach (['first_name', 'last_name', 'email', 'contact_number'] as $c) { $t->string($c)->nullable(); } $t->integer('role')->default(1); $t->integer('status')->default(1); $t->softDeletes(); $t->timestamps(); });
         Schema::create('owner_wallets', function ($t) { $t->id(); $t->unsignedBigInteger('user_id'); $t->decimal('balance', 14, 2)->default(0); $t->timestamps(); });
-        Schema::create('withdrawal_requests', function ($t) { $t->id(); $t->unsignedBigInteger('owner_wallet_id'); $t->decimal('amount', 14, 2); $t->string('phone')->nullable(); $t->string('status')->default('pending'); $t->timestamp('processed_at')->nullable(); $t->string('mpesa_reference')->nullable(); $t->timestamps(); });
+        Schema::create('withdrawal_requests', function ($t) { $t->id(); $t->unsignedBigInteger('owner_wallet_id'); $t->decimal('amount', 14, 2); $t->string('phone')->nullable(); $t->string('status')->default('pending'); $t->timestamp('processed_at')->nullable(); $t->string('mpesa_reference')->nullable(); $t->string('transaction_id')->nullable(); $t->timestamps(); });
         Schema::create('wallet_transactions', function ($t) { $t->id(); $t->unsignedBigInteger('owner_wallet_id'); $t->unsignedBigInteger('product_order_id')->nullable(); $t->unsignedBigInteger('invoice_order_id')->nullable(); $t->string('transaction_source')->default('marketplace'); foreach (['gross_amount', 'commission_rate', 'commission_amount', 'net_amount'] as $c) { $t->decimal($c, 14, 2)->nullable(); } $t->string('type')->nullable(); $t->text('description')->nullable(); $t->timestamps(); });
         Schema::create('affiliate_withdrawals', function ($t) { $t->id(); $t->unsignedBigInteger('affiliate_id'); $t->decimal('amount', 14, 2); $t->string('phone')->nullable(); $t->integer('status')->default(0); $t->string('settlement_method')->nullable(); $t->string('mpesa_reference')->nullable(); $t->string('transaction_id')->nullable(); $t->timestamp('processed_at')->nullable(); $t->text('notes')->nullable(); $t->timestamps(); });
         Schema::create('affiliates', function ($t) { $t->id(); $t->unsignedBigInteger('user_id')->nullable(); $t->softDeletes(); $t->timestamps(); });
@@ -618,10 +618,63 @@ class PayoutExactlyOnceTest extends TestCase
         $this->assertSame(REFUND_STATUS_REQUESTED, $never->fresh()->refund_status);
     }
 
+    // ── Payout follow-ups (ledger 2026-12-26) ──
+
+    public function test_an_owner_payout_mpesa_confirms_keeps_its_receipt(): void
+    {
+        $p = $this->inFlightPayouts();
+        $this->postJson('/api/v1/b2c/result?token=' . b2cCallbackSecret(), ['Result' => ['OriginatorConversationID' => 'REF-OWNER', 'ResultCode' => 0, 'TransactionID' => 'QWE5550001']])->assertOk();
+
+        $this->assertSame(['approved', 'QWE5550001'], [$p['owner-withdrawal']->fresh()->status, $p['owner-withdrawal']->fresh()->transaction_id]);
+    }
+
+    public function test_the_admin_screen_decides_an_unconfirmed_payout_with_the_same_rules_as_the_command(): void
+    {
+        $p = $this->inFlightPayouts();
+        $c = app(\App\Http\Controllers\Admin\PayoutsWaitingController::class);
+        $r = app(\App\Services\Payment\B2CPayoutReconciler::class);
+        $settle = fn (string $kind, $payout, array $data) => $c->settle($this->request($data), $kind, $payout->id, $r);
+
+        $this->assertCount(4, $r->waiting(), 'every kind is listed');
+        $this->assertSame(4, $r->waitingCount(), 'the menu badge counts the same payouts');
+        $this->assertFalse(collect($r->waiting())->contains('settleable', true), 'nothing can be decided inside the wait');
+        $settle('owner-withdrawal', $p['owner-withdrawal'], ['outcome' => 'not_paid']);
+        $this->assertTrue($this->inFlight($p['owner-withdrawal']), 'refused inside the wait');
+
+        $this->travel(\App\Services\Payment\B2CPayoutReconciler::HAND_SETTLE_AFTER_MINUTES + 1)->minutes();
+        $this->assertTrue(collect($r->waiting())->every('settleable'));
+
+        Queue::fake();
+        $settle('owner-withdrawal', $p['owner-withdrawal'], ['outcome' => 'paid', 'mpesa_code' => 'qwe5550002']);
+        $this->assertSame(['approved', 'QWE5550002'], [$p['owner-withdrawal']->fresh()->status, $p['owner-withdrawal']->fresh()->transaction_id]);
+
+        // One M-Pesa payment can't pay two records.
+        $settle('affiliate-withdrawal', $p['affiliate-withdrawal'], ['outcome' => 'paid', 'mpesa_code' => 'QWE5550002']);
+        $this->assertTrue($this->inFlight($p['affiliate-withdrawal']), 'a receipt already used elsewhere is refused');
+        $settle('affiliate-withdrawal', $p['affiliate-withdrawal'], ['outcome' => 'paid', 'mpesa_code' => 'not-a-code']);
+        $this->assertTrue($this->inFlight($p['affiliate-withdrawal']), 'a malformed code is refused');
+
+        $settle('refund', $p['refund'], ['outcome' => 'not_paid']);
+        $this->assertSame(REFUND_STATUS_FAILED, $p['refund']->fresh()->refund_status, 'not paid: the refund can be sent again');
+
+        // Already decided: a second decision changes nothing, and the admin is told so (not "marked not paid").
+        session()->forget(['success', 'error']);
+        $settle('owner-withdrawal', $p['owner-withdrawal'], ['outcome' => 'not_paid']);
+        $this->assertSame('approved', $p['owner-withdrawal']->fresh()->status);
+        $this->assertStringContainsString('already has an outcome', (string) session('error'));
+        $this->assertNull(session('success'));
+        $this->assertCount(2, $r->waiting());
+    }
+
     public function test_payouts_settle_decides_an_unconfirmed_payout_by_hand(): void
     {
         $p = $this->inFlightPayouts();
         $owner = $p['owner-withdrawal'];
+
+        // Inside the wait M-Pesa's answer may still be coming: deciding now could pay twice.
+        $this->artisan('payouts:settle', ['kind' => 'owner-withdrawal', 'id' => $owner->id, '--failed' => true, '--force' => true])->assertExitCode(1);
+        $this->assertTrue($this->inFlight($owner), 'refused inside the wait');
+        $this->travel(\App\Services\Payment\B2CPayoutReconciler::HAND_SETTLE_AFTER_MINUTES + 1)->minutes();
 
         $this->artisan('payouts:settle', ['kind' => 'owner-withdrawal', 'id' => $owner->id, '--failed' => true])->assertExitCode(0);
         $this->assertTrue($this->inFlight($owner), 'without --force nothing changes');
@@ -703,6 +756,7 @@ class PayoutExactlyOnceTest extends TestCase
         $p = $this->inFlightPayouts();
         $token = '?token=' . b2cCallbackSecret();
         // A person wrongly closed the owner's payout as not sent: the balance went back.
+        $this->travel(\App\Services\Payment\B2CPayoutReconciler::HAND_SETTLE_AFTER_MINUTES + 1)->minutes();
         $this->artisan('payouts:settle', ['kind' => 'owner-withdrawal', 'id' => $p['owner-withdrawal']->id, '--failed' => true, '--force' => true]);
         // ...then M-Pesa confirms it WAS paid.
         $this->postJson('/api/v1/b2c/result' . $token, ['Result' => ['OriginatorConversationID' => 'REF-OWNER', 'ResultCode' => 0, 'TransactionID' => 'QWE1234567']])->assertOk();

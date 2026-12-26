@@ -158,7 +158,19 @@ class CommissionService
         if ($order->settlement_status === null && ! $this->alreadyCredited($order)) {
             $order->forceFill(['settlement_status' => SETTLEMENT_STATUS_HELD])->save();
 
-            // The sale's terms are the ones in force now, when the money arrived.
+            // The sale's terms are the ones in force now, when the money arrived. paid_at = that moment: the
+            // affiliate window is measured to it. Written apart from the HELD save above, inside this guard, so
+            // a missing column (a payment landing between a deploy's pull and its migrate) can never stop the
+            // money hold itself. Ledger 2026-12-26.
+            try {
+                $stamp = now();
+                if (ProductOrder::whereKey($order->id)->whereNull('paid_at')->update(['paid_at' => $stamp]) === 1) {
+                    // in memory only (no refresh: a caller's unsaved changes on $order must survive)
+                    $order->forceFill(['paid_at' => $stamp])->syncOriginalAttribute('paid_at');
+                }
+            } catch (\Throwable $e) {
+                Log::error('Marketplace paid_at stamp failed', ['order_id' => $order->id, 'error' => $e->getMessage()]);
+            }
             try {
                 $this->freezeRates($order);
             } catch (\Throwable $e) {

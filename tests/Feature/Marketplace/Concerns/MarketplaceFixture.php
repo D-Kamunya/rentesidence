@@ -37,7 +37,7 @@ trait MarketplaceFixture
             $t->decimal('conversion_rate', 8, 2)->default(1);
             foreach (['payment_status', 'order_status', 'fulfilment_status'] as $c) { $t->integer($c)->default(0); }
             foreach (['transaction_id', 'payment_id', 'mpesa_transaction_code', 'settlement_status', 'refund_status', 'refund_reference', 'system_currency', 'gateway_currency'] as $c) { $t->string($c)->nullable(); }
-            foreach (['delivered_at', 'dispatched_at', 'settlement_released_at', 'refunded_at', 'refund_seller_agreed_at'] as $c) { $t->timestamp($c)->nullable(); }
+            foreach (['delivered_at', 'dispatched_at', 'settlement_released_at', 'refunded_at', 'refund_seller_agreed_at', 'paid_at'] as $c) { $t->timestamp($c)->nullable(); }
             $t->unsignedBigInteger('dispatched_by')->nullable(); $t->softDeletes(); $t->timestamps();
         });
         Schema::create('owner_wallets', function ($t) { $t->id(); $t->unsignedBigInteger('user_id')->nullable(); $t->decimal('balance', 14, 2)->default(0); $t->timestamps(); });

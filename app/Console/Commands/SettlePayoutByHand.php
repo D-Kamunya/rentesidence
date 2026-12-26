@@ -18,7 +18,9 @@ use Illuminate\Console\Command;
  * Goes through the SAME path as M-Pesa's result callback (B2CPayoutReconciler::resolve): --paid marks it
  * paid (a refund closes the order, reverses a released sale, tells the buyer); --failed returns an owner's
  * balance, frees an affiliate's reserved balance or a referral reward, or lets a refund be retried. Only a
- * payout still in progress can be decided. Without --force nothing changes (cPanel can't answer prompts).
+ * payout still in progress, waiting at least B2CPayoutReconciler::HAND_SETTLE_AFTER_MINUTES, can be decided; a receipt
+ * already on another payout is refused. Without --force nothing changes (cPanel can't answer prompts). The same
+ * decision is on the admin screen: Wallets & Withdrawals → Waiting for M-Pesa.
  */
 class SettlePayoutByHand extends Command
 {
@@ -81,14 +83,13 @@ class SettlePayoutByHand extends Command
             return self::SUCCESS;
         }
 
-        $reconciler->resolve($payout, $receipt !== '', $receipt ?: null, $receipt !== '' ? 'Settled by hand from the M-Pesa statement' : 'Not on the M-Pesa statement (settled by hand)', 'manual');
-        $payout->refresh();
-        if ($reconciler->inFlight($payout)) {
-            $this->error('Nothing changed: it may have been decided at the same moment. Run again without --force to see its state.');
+        // The same path and the same refusals as the admin screen (B2CPayoutReconciler::settleByHand).
+        $result = $reconciler->settleByHand($payout, $receipt !== '' ? $receipt : null, null, 'payouts:settle');
+        if (! $result['ok']) {
+            $this->error($result['message']);
 
             return self::FAILURE;
         }
-        \Illuminate\Support\Facades\Log::info('payouts:settle applied', ['kind' => $kind, 'id' => $payout->getKey(), 'paid' => $receipt !== '', 'receipt' => $receipt ?: null]);
         $this->info('Done: ' . $what . '.');
 
         return self::SUCCESS;

@@ -100,6 +100,50 @@ class MarketplaceMoneySweepTest extends TestCase
         $this->assertSame(5.0, (float) DB::table('product_order_items')->value('commission_rate'));
     }
 
+    // ── Payout follow-ups (ledger 2026-12-26): the affiliate window is judged at the sale ─────────
+
+    public function test_a_sale_inside_the_affiliate_window_keeps_its_commission_when_released_after_it_closes(): void
+    {
+        DB::table('affiliates')->insert(['id' => 70, 'status' => AFFILIATE_STATUS_ACTIVE]);
+        DB::table('owners')->where('id', 1)->update(['affiliate_id' => 70]);
+        config(['settings.RECURRING_COMMISSION_MONTHS' => 12]);
+        // The affiliate's first marketplace commission from this owner: 11 months and 25 days ago.
+        DB::table('affiliate_commissions')->insert(['affiliate_id' => 70, 'owner_id' => 1, 'source' => AFFILIATE_COMMISSION_SOURCE_MARKETPLACE, 'order_id' => 999, 'commission_amount' => 1, 'created_at' => now()->subMonths(11)->subDays(25), 'updated_at' => now()]);
+
+        $inside = $this->order(['payment_id' => 'ws_w1']);
+        app(ProductOrderSettler::class)->settle($inside, 'ws_w1', 'RCPT0000W1'); // paid inside the window
+        $this->assertNotNull($inside->fresh()->paid_at, 'paid_at is stamped when the money arrives');
+        $paidAt = (string) $inside->fresh()->paid_at;
+
+        $this->travel(10)->days(); // the buyer confirms after the window has closed
+        app(CommissionService::class)->releaseSettlement(ProductOrder::with('orderItems.product')->find($inside->id));
+        $this->assertSame(1, DB::table('affiliate_commissions')->where('order_id', $inside->id)->count(), 'the sale was made inside the window');
+        $this->assertSame($paidAt, (string) $inside->fresh()->paid_at, 'release never moves paid_at');
+        $row = DB::table('affiliate_commissions')->where('order_id', $inside->id)->first();
+        $this->assertSame([(int) now()->format('n'), (int) now()->format('Y')], [(int) $row->period_month, (int) $row->period_year], 'booked to the release month');
+
+        // A sale made after the window closed earns nothing.
+        $after = $this->order(['payment_id' => 'ws_w2']);
+        app(ProductOrderSettler::class)->settle($after, 'ws_w2', 'RCPT0000W2');
+        app(CommissionService::class)->releaseSettlement(ProductOrder::with('orderItems.product')->find($after->id));
+        $this->assertSame(0, DB::table('affiliate_commissions')->where('order_id', $after->id)->count());
+    }
+
+    public function test_orders_held_at_deploy_are_frozen_at_todays_rates_and_nothing_else_is_touched(): void
+    {
+        $held     = $this->order(['settlement_status' => SETTLEMENT_STATUS_HELD]);
+        $released = $this->order(['settlement_status' => SETTLEMENT_STATUS_RELEASED]);
+        $frozen   = $this->order(['settlement_status' => SETTLEMENT_STATUS_HELD]);
+        DB::table('product_order_items')->where('product_order_id', $frozen->id)->update(['commission_rate' => 7, 'affiliate_rate' => 3]);
+
+        (require base_path('database/migrations/2026_12_26_000040_marketplace_paid_at_and_held_rates.php'))->up();
+
+        $rates = fn ($o) => array_map('floatval', (array) DB::table('product_order_items')->where('product_order_id', $o->id)->first(['commission_rate', 'affiliate_rate']));
+        $this->assertSame(['commission_rate' => 5.0, 'affiliate_rate' => 10.0], $rates($held));
+        $this->assertNull(DB::table('product_order_items')->where('product_order_id', $released->id)->value('commission_rate'), 'already paid out: left alone');
+        $this->assertSame(['commission_rate' => 7.0, 'affiliate_rate' => 3.0], $rates($frozen), 'already frozen: left alone');
+    }
+
     // ── The tenant's order list ────────────────────────────────────────────────────────────────────
 
     public function test_the_tenant_order_list_answers_an_ajax_request_with_the_page_not_an_error(): void
