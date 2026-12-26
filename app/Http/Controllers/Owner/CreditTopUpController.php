@@ -60,7 +60,10 @@ class CreditTopUpController extends Controller
             // owner's plan (paid domains cheaper); other buckets use the global price.
             $unitPrice = CreditService::pricePerUnit($bucket, $ownerUserId);
             if ($unitPrice <= 0) throw new PaymentConfigException(__(':label pricing is not set up yet. Please contact support.', ['label' => $cfg['label']]));
-            $amountPaid  = round($quantity * $unitPrice, 2);
+            // What M-Pesa will charge, and so what we record: whole shillings, rounded up. The push carries
+            // whole shillings only; 155 SMS at 0.90 used to be recorded as 139.50 while M-Pesa charged 139
+            // (money sweep round 3, pass 2, 2026-12-27; the same rule as rent and the shop).
+            $amountPaid  = mpesaWholeShillings($quantity * $unitPrice);
 
             $units   = Str::plural($cfg['unit'], $quantity);
             $pending = CreditService::openPendingPurchase(
@@ -86,7 +89,9 @@ class CreditTopUpController extends Controller
             $payment     = new Payment($gateway->slug, $object);
             $paymentData = [
                 'mpesaAccount' => $mpesaAccount,
-                'amount'       => $amountPaid * $gatewayCurrency->conversion_rate,
+                // makePayment applies the currency's conversion rate itself (as every other checkout relies
+                // on); multiplying here as well charged rate x rate.
+                'amount'       => $amountPaid,
                 'phone'        => $phone,
             ];
 

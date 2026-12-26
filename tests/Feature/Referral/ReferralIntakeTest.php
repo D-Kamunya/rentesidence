@@ -87,6 +87,8 @@ class ReferralIntakeTest extends TestCase
             $t->id();
             $t->unsignedBigInteger('user_id');
             $t->float('amount')->default(0);
+            $t->float('transaction_amount')->default(0)->nullable();
+            $t->float('infra_amount')->default(0)->nullable();
             $t->tinyInteger('payment_status')->default(0); // 1 = paid
             $t->softDeletes();
             $t->timestamps();
@@ -102,7 +104,9 @@ class ReferralIntakeTest extends TestCase
         Schema::create('wallet_transactions', function ($t) {
             $t->id();
             $t->unsignedBigInteger('owner_wallet_id');
+            $t->string('transaction_source')->nullable();
             $t->decimal('gross_amount', 12, 2)->default(0);
+            $t->decimal('commission_amount', 12, 2)->nullable();
             $t->decimal('net_amount', 12, 2)->default(0);
             $t->string('type')->default('credit');
             $t->timestamps();
@@ -248,9 +252,9 @@ class ReferralIntakeTest extends TestCase
         $this->assertSame(0, $this->referrals->confirmEligibleByRevenue());
         $this->assertSame('lead_created', $lead->fresh() ? LandlordReferral::where('lead_id', $lead->id)->value('status') : null);
 
-        // Owner earns real money through us via wallet credits (rent/marketplace) ≥ 1000.
+        // Owner has EARNED US ≥ 1000: our 1% on KES 120,000 of rent through the platform.
         $walletId = DB::table('owner_wallets')->insertGetId(['user_id' => $ownerUser->id, 'balance' => 0, 'created_at' => now(), 'updated_at' => now()]);
-        DB::table('wallet_transactions')->insert(['owner_wallet_id' => $walletId, 'gross_amount' => 1200, 'net_amount' => 1188, 'type' => 'credit', 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('wallet_transactions')->insert(['owner_wallet_id' => $walletId, 'transaction_source' => 'rent', 'gross_amount' => 120000, 'commission_amount' => 1200, 'net_amount' => 118800, 'type' => 'credit', 'created_at' => now(), 'updated_at' => now()]);
 
         $this->assertSame(1, $this->referrals->confirmEligibleByRevenue());
         $ref = LandlordReferral::where('owner_id', $ownerId)->first();
@@ -259,5 +263,74 @@ class ReferralIntakeTest extends TestCase
 
         // Idempotent — a second sweep confirms nothing more.
         $this->assertSame(0, $this->referrals->confirmEligibleByRevenue());
+    }
+
+    /** A converted referral whose owner has not bought a plan; returns [owner user id, owner id, wallet id]. */
+    private function referredOwner(string $name, string $phone): array
+    {
+        $tenant = User::create(['first_name' => 'T' . $name, 'role' => USER_ROLE_TENANT]);
+        $code = $this->referrals->codeForTenant($tenant->id);
+        $ownerUser = User::create(['first_name' => $name, 'role' => USER_ROLE_OWNER]);
+        $ownerId = DB::table('owners')->insertGetId(['user_id' => $ownerUser->id, 'created_at' => now(), 'updated_at' => now()]);
+        $lead = $this->leads->createReferralLead(['company_name' => $name . ' Rentals', 'phone' => $phone, 'contact_person_name' => $name]);
+        $this->referrals->attachLead($code, $lead);
+        $lead->update(['owner_id' => $ownerId, 'status' => 'converted']);
+        $walletId = DB::table('owner_wallets')->insertGetId(['user_id' => $ownerUser->id, 'balance' => 0, 'created_at' => now(), 'updated_at' => now()]);
+
+        return [$ownerUser->id, $ownerId, $walletId];
+    }
+
+    private function walletRow(int $walletId, string $source, string $type, float $gross, ?float $commission): void
+    {
+        DB::table('wallet_transactions')->insert(['owner_wallet_id' => $walletId, 'transaction_source' => $source, 'type' => $type,
+            'gross_amount' => $gross, 'commission_amount' => $commission, 'net_amount' => $gross - (float) $commission, 'created_at' => now(), 'updated_at' => now()]);
+    }
+
+    /**
+     * Money sweep round 3, pass 2 (2026-12-27): the bar is what the owner EARNED US. KES 1,000 of rent
+     * passed through a made-up owner costs KES 10 in fees; counting the gross confirmed a KES 200-500 reward.
+     */
+    public function test_rent_passed_through_an_owner_is_not_revenue_only_our_commission_on_it_is(): void
+    {
+        [$userId, , $walletId] = $this->referredOwner('Farm', '254700777001');
+        $this->walletRow($walletId, 'rent', 'credit', 1000, 10);
+
+        $this->assertSame(0, $this->referrals->confirmEligibleByRevenue());
+        $this->assertSame(10.0, $this->referrals->ourRevenueFromOwnerUser($userId));
+    }
+
+    public function test_a_shop_refund_takes_our_commission_back_out(): void
+    {
+        [$userId, , $walletId] = $this->referredOwner('Shop', '254700777002');
+        $this->walletRow($walletId, 'marketplace', 'credit', 22000, 1100);
+        $this->walletRow($walletId, 'marketplace', 'refund', -22000, -1100);
+
+        $this->assertSame(0, $this->referrals->confirmEligibleByRevenue());
+        $this->assertSame(0.0, $this->referrals->ourRevenueFromOwnerUser($userId));
+    }
+
+    /** Token rows carry facility deductions in the same column: left out until the financing audit splits them. */
+    public function test_only_rent_and_shop_commission_count_from_the_wallet(): void
+    {
+        [$userId, , $walletId] = $this->referredOwner('Token', '254700777003');
+        $this->walletRow($walletId, 'token', 'credit', 9000, 5000);
+
+        $this->assertSame(0, $this->referrals->confirmEligibleByRevenue());
+        $this->assertSame(0.0, $this->referrals->ourRevenueFromOwnerUser($userId));
+    }
+
+    /** A plan payment counts its price; an equipment bill bundled into the same payment is cost recovery. */
+    public function test_a_plan_payment_counts_its_price_not_the_bundled_equipment_bill(): void
+    {
+        [$userId] = $this->referredOwner('Infra', '254700777004');
+        DB::table('subscription_orders')->insert(['user_id' => $userId, 'amount' => 1200, 'transaction_amount' => 1200, 'infra_amount' => 400,
+            'payment_status' => ORDER_PAYMENT_STATUS_PAID, 'created_at' => now(), 'updated_at' => now()]);
+
+        $this->assertSame(0, $this->referrals->confirmEligibleByRevenue());
+        $this->assertSame(800.0, $this->referrals->ourRevenueFromOwnerUser($userId));
+
+        DB::table('subscription_orders')->insert(['user_id' => $userId, 'amount' => 300, 'transaction_amount' => 300, 'infra_amount' => 0,
+            'payment_status' => ORDER_PAYMENT_STATUS_PAID, 'created_at' => now(), 'updated_at' => now()]);
+        $this->assertSame(1, $this->referrals->confirmEligibleByRevenue());
     }
 }
