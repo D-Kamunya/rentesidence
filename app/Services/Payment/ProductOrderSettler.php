@@ -3,6 +3,7 @@
 namespace App\Services\Payment;
 
 use App\Models\ProductOrder;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -35,24 +36,34 @@ class ProductOrderSettler
             $changes['mpesa_transaction_code'] = $mpesaReceipt;
         }
 
-        $won = ProductOrder::where('id', $order->id)
-            ->where('payment_status', ORDER_PAYMENT_STATUS_PENDING)
-            ->update($changes);
+        // ALL-OR-NOTHING (money sweep round 2, pass 2, 2026-12-27): the claim and the escrow hold commit
+        // together. The claim used to commit first: a crash before the hold left a PAID order with no money
+        // on record (settlement_status null), so moneyReceived() said nothing had arrived, the sale's rates
+        // were never frozen and the seller was never alerted. Now a failure rolls both back; the order stays
+        // pending and the callback or payments:reconcile settles it again.
+        try {
+            $won = DB::transaction(function () use ($order, $changes) {
+                $won = ProductOrder::where('id', $order->id)
+                    ->where('payment_status', ORDER_PAYMENT_STATUS_PENDING)
+                    ->update($changes);
+                if ($won === 1) {
+                    $order->refresh()->load('orderItems.product');
+                    app(\App\Services\CommissionService::class)->holdOnPayment($order); // escrow; seller alert inside
+                }
+
+                return $won;
+            });
+        } catch (\Throwable $e) {
+            Log::error('Marketplace payment could not be recorded', ['order_id' => $order->id, 'error' => $e->getMessage()]);
+            $this->incident($order, $e);
+            throw new \App\Exceptions\PaymentNotRecorded($e);
+        }
 
         $order->refresh();
         if ($won !== 1) {
             $this->receivedAfterCancel($order, $paymentId, $mpesaReceipt);
 
             return false;
-        }
-
-        // From here on the buyer has paid; nothing below may undo that. Failures are logged.
-        try {
-            $order->load('orderItems.product');
-            app(\App\Services\CommissionService::class)->holdOnPayment($order); // escrow; seller alert inside
-        } catch (\Throwable $e) {
-            Log::error('Marketplace escrow hold failed after payment', ['order_id' => $order->id, 'error' => $e->getMessage()]);
-            $this->incident($order, $e);
         }
 
         $this->tellBuyer($order);
@@ -155,8 +166,9 @@ class ProductOrderSettler
             app(\App\Services\SystemIncidentService::class)->report(
                 \App\Models\SystemIncident::TYPE_CALLBACK_EXCEPTION,
                 \App\Models\SystemIncident::SEVERITY_CRITICAL,
-                'Marketplace escrow hold failed after a payment',
-                'Product order #' . $order->id . ' was paid, but holding the proceeds failed: ' . $e->getMessage(),
+                'Shop payment confirmed but not recorded yet',
+                'Product order #' . $order->id . ': M-Pesa confirmed the payment, but recording it failed, so nothing was saved (order still pending, '
+                    . 'no money on hold). payments:reconcile retries it every 5 minutes; if it keeps failing it is raised as a stuck payment. Cause: ' . $e->getMessage(),
                 ['product_order_id' => $order->id, 'exception' => class_basename($e)],
                 \App\Models\SystemIncident::TYPE_CALLBACK_EXCEPTION . ':product-settle:' . $order->id
             );

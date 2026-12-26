@@ -25,7 +25,8 @@ class SubscriptionOrderSettler
     {
         $duration = $this->durationDays($order);
 
-        $claimed = DB::transaction(function () use ($order, $paymentId, $mpesaReceipt) {
+        $sideFailures = [];
+        $claimed = DB::transaction(function () use ($order, $paymentId, $mpesaReceipt, &$sideFailures) {
             $changes = [
                 'payment_status' => ORDER_PAYMENT_STATUS_PAID,
                 'transaction_id' => str_replace('-', '', uuid_create()),
@@ -49,6 +50,25 @@ class SubscriptionOrderSettler
             // upgrade keeps the renewal date, a scheduled switch is superseded) — PlanChangeService.
             app(\App\Services\Subscription\PlanChangeService::class)->activate($order->fresh());
 
+            // The affiliate's commission and the landlord-referral reward commit WITH the plan (money sweep
+            // round 2, pass 2, 2026-12-27). They used to run after the commit: a crash in between lost them
+            // for good (nothing retries a paid order). Each has its own savepoint, so its failure never
+            // undoes the plan; it is reported after the commit.
+            // The claim is a query-builder update, so SubscriptionOrder's `updated` hook does not fire:
+            // book the affiliate commission here (idempotent per order via the ledger's unique ref).
+            foreach ([
+                'Affiliate subscription commission' => fn () => app(\App\Services\AffiliateCommissionService::class)->handleSubscriptionPayment($order->fresh()),
+                // Invite-a-landlord: a paid subscription confirms a pending tenant referral (idempotent).
+                'Landlord referral confirmation' => fn () => app(\App\Services\LandlordReferralService::class)->confirmForOwnerUser((int) $order->user_id, 'first_subscription'),
+            ] as $what => $step) {
+                try {
+                    DB::transaction($step);
+                } catch (\Throwable $e) {
+                    Log::error($what . ' failed', ['order_id' => $order->id, 'error' => $e->getMessage()]);
+                    $sideFailures[$what] = $e;
+                }
+            }
+
             return true;
         });
 
@@ -57,20 +77,18 @@ class SubscriptionOrderSettler
             return false;
         }
 
-        // Once per order, after the plan is live. None of these may undo the payment.
-        // The claim is a query-builder update, so SubscriptionOrder's `updated` hook does not fire:
-        // book the affiliate commission here (idempotent per order via the ledger's unique ref).
-        try {
-            app(\App\Services\AffiliateCommissionService::class)->handleSubscriptionPayment($order);
-        } catch (\Throwable $e) {
-            Log::error('Affiliate subscription commission failed', ['order_id' => $order->id, 'error' => $e->getMessage()]);
-        }
-
-        // Invite-a-landlord: a paid subscription confirms a pending tenant referral (idempotent).
-        try {
-            app(\App\Services\LandlordReferralService::class)->confirmForOwnerUser((int) $order->user_id, 'first_subscription');
-        } catch (\Throwable $e) {
-            report($e);
+        foreach ($sideFailures as $what => $e) {
+            try {
+                app(\App\Services\SystemIncidentService::class)->report(
+                    \App\Models\SystemIncident::TYPE_CALLBACK_EXCEPTION,
+                    \App\Models\SystemIncident::SEVERITY_WARNING,
+                    $what . ' failed after a plan payment',
+                    'Subscription order #' . $order->id . ' was paid and the plan is active, but this step failed and was not saved: ' . $e->getMessage(),
+                    ['subscription_order_id' => $order->id, 'exception' => class_basename($e)],
+                    \App\Models\SystemIncident::TYPE_CALLBACK_EXCEPTION . ':subscription-side:' . $order->id . ':' . md5($what)
+                );
+            } catch (\Throwable $ignored) {
+            }
         }
 
         $this->tellOwner($order, $duration);

@@ -159,7 +159,9 @@ class PaymentSubscriptionController extends Controller
                 }
             } 
             else {
-                DB::rollBack();
+                // Unknown send outcome: the prompt may still arrive and be paid, so the order must exist for its
+                // signed callback to record (round 2 pass 2, 2026-12-27). Rolled back, the payment had nowhere to go.
+                ! empty($responseData['unknown']) ? DB::commit() : DB::rollBack();
                 if ($gateway->slug == 'mpesa') {
                     return response()->json([
                         'success' => false, 

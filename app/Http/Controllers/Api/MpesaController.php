@@ -57,7 +57,8 @@ class MpesaController extends Controller
         // Authenticity gate (access-leak sweep 2026-12-06). A genuine callback carries the server-only
         // token we put in its URL. Without it (a push started before this fix, or a forgery) only a
         // SERVER-confirmed success may proceed — an STK query to Safaricom, never the posted body.
-        if (! hash_equals(b2cCallbackSecret(), (string) $request->query('token'))) {
+        $signed = hash_equals(b2cCallbackSecret(), (string) $request->query('token'));
+        if (! $signed) {
             if ((int) $resultCode !== 0 || ! $this->stkPaidPerSafaricom($paymentId)) {
                 Log::warning('M-Pesa STK callback rejected: missing/invalid authenticity token', [
                     'type' => $paymentType, 'id' => $orderId, 'ip' => $request->ip(),
@@ -71,6 +72,7 @@ class MpesaController extends Controller
         try {
             if ($paymentType == 'subscription') {
                 $order   = SubscriptionOrder::findOrFail($orderId);
+                $this->adoptLostReference($order, 'payment_id', 'payment_status', ORDER_PAYMENT_STATUS_PENDING, $paymentId, $signed);
                 $this->assertCallbackAuthentic($order->payment_id, $paymentId);
                 $gateway = Gateway::find($order->gateway_id);
                 if ($resultCode == 0) {
@@ -89,6 +91,7 @@ class MpesaController extends Controller
 
             } elseif ($paymentType == 'RentPayment') {
                 $order   = Order::findOrFail($orderId);
+                $this->adoptLostReference($order, 'payment_id', 'payment_status', ORDER_PAYMENT_STATUS_PENDING, $paymentId, $signed);
                 $this->assertCallbackAuthentic($order->payment_id, $paymentId);
                 $gateway = Gateway::find($order->gateway_id);
                 $invoice = Invoice::find($order->invoice_id);
@@ -114,6 +117,9 @@ class MpesaController extends Controller
                 // One-PIN bundle: one STK for several months. Claimed once; every month settled once
                 // through RentOrderSettler; the paid amount must equal the bundle total.
                 $bundle = \App\Models\PaymentBundle::findOrFail($orderId);
+                if ($this->adoptLostReference($bundle, 'payment_id', 'status', \App\Models\PaymentBundle::STATUS_PENDING, $paymentId, $signed)) {
+                    Order::where('bundle_id', $bundle->id)->whereNull('payment_id')->update(['payment_id' => $paymentId]);
+                }
                 $this->assertCallbackAuthentic($bundle->payment_id, $paymentId);
                 $bundles = app(\App\Services\Payment\RentBundleService::class);
 
@@ -154,6 +160,7 @@ class MpesaController extends Controller
 
             } elseif ($paymentType == 'ProductOrder') {
                 $order       = ProductOrder::findOrFail($orderId);
+                $this->adoptLostReference($order, 'payment_id', 'payment_status', ORDER_PAYMENT_STATUS_PENDING, $paymentId, $signed);
                 $this->assertCallbackAuthentic($order->payment_id, $paymentId);
                 $gateway     = Gateway::find($order->gateway_id);
                 $ownerNumber = $order->gateway->owner->contact_number;
@@ -181,6 +188,7 @@ class MpesaController extends Controller
                 CreditService::config($bucket); // reject an unknown/forged bucket
 
                 $pending = OwnerCreditTransaction::where('bucket', $bucket)->findOrFail($orderId);
+                $this->adoptLostReference($pending, 'reference', 'status', 'pending', $paymentId, $signed);
                 $this->assertCallbackAuthentic($pending->reference, $paymentId);
 
                 if ($resultCode == 0) {
@@ -237,12 +245,16 @@ class MpesaController extends Controller
             Log::error($e->getMessage());
             config(['queue.default' => $originalQueueConnection]);
             try {
+                if ($e instanceof \App\Exceptions\PaymentNotRecorded) {
+                    throw $e; // the settler has raised its own, specific alert: no second one
+                }
                 app(\App\Services\SystemIncidentService::class)->report(
                     \App\Models\SystemIncident::TYPE_CALLBACK_EXCEPTION,
                     \App\Models\SystemIncident::SEVERITY_CRITICAL,
                     'Payment callback processing failed',
-                    'An M-Pesa payment confirmation was received but processing threw (payment recorded, downstream steps rolled back): ' . $e->getMessage(),
-                    ['exception' => class_basename($e)],
+                    'An M-Pesa result (' . ((int) $resultCode === 0 ? 'PAID' : 'not paid, code ' . $resultCode) . ') for ' . ($paymentType ?: '?') . ' #' . ($orderId ?: '?')
+                        . ' (CheckoutRequestID ' . ($paymentId ?: '?') . ', receipt ' . ($mpesaReceipt ?: 'none') . ') could not be processed, and nothing was saved: ' . $e->getMessage(),
+                    ['exception' => class_basename($e), 'type' => $paymentType, 'id' => $orderId, 'checkout_request_id' => $paymentId, 'receipt' => $mpesaReceipt],
                     \App\Models\SystemIncident::TYPE_CALLBACK_EXCEPTION . ':stk'
                 );
             } catch (\Throwable $ignored) {
@@ -304,6 +316,34 @@ class MpesaController extends Controller
         $order->refresh();
 
         return $changed;
+    }
+
+    /**
+     * The answer to our STK send was lost (timeout, 5xx, unreadable), so no CheckoutRequestID was stored,
+     * yet Safaricom took the request and the payer approved it. The callback is SIGNED (the server-only token
+     * we put in its URL at send time, never shown to a browser) and names this record, so it is the genuine
+     * answer for it: take its CheckoutRequestID, once, only while the record is still pending with none.
+     * Before (money sweep round 2, pass 2, 2026-12-27) such a callback was refused as a forgery: the money
+     * landed, the attempt stayed pending with no reference, and reconcile could not even ask about it.
+     * An unsigned callback never adopts anything. True when it adopted.
+     */
+    private function adoptLostReference(\Illuminate\Database\Eloquent\Model $record, string $refColumn, string $statusColumn, $pending, ?string $callbackId, bool $signed): bool
+    {
+        if (! $signed || empty($callbackId) || ! empty($record->{$refColumn})) {
+            return false;
+        }
+        $adopted = $record->newQuery()->whereKey($record->getKey())
+            ->where(fn ($q) => $q->whereNull($refColumn)->orWhere($refColumn, ''))
+            ->where($statusColumn, $pending)
+            ->update([$refColumn => $callbackId]) === 1;
+        $record->refresh();
+        if ($adopted) {
+            Log::warning('M-Pesa callback for an attempt whose send answer was lost: reference adopted', [
+                'record' => class_basename($record), 'id' => $record->getKey(), 'checkout_request_id' => $callbackId,
+            ]);
+        }
+
+        return $adopted;
     }
 
     private function assertCallbackAuthentic(?string $storedReference, ?string $callbackCheckoutId): void

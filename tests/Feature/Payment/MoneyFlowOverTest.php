@@ -207,8 +207,10 @@ class MoneyFlowOverTest extends RentPaymentTestCase
 
         // Old code: balance +9,900 with no ledger line behind it (books:check wallet_ledger mismatch).
         $this->assertSame(0.0, (float) DB::table('owner_wallets')->where('user_id', self::OWNER)->value('balance'));
-        $this->assertSame(ORDER_PAYMENT_STATUS_PAID, (int) $order->fresh()->payment_status);   // the tenant's payment stands
-        $this->assertSame('Owner wallet credit failed after a rent payment', SystemIncident::sole()->title);
+        // Since round 2 pass 2 (2026-12-27) the payment is recorded whole or not at all: it stays pending for the
+        // retry (CrashMidwayTest). Pass 1 let it stand paid without its credit, which nothing ever repaired.
+        $this->assertSame(ORDER_PAYMENT_STATUS_PENDING, (int) $order->fresh()->payment_status);
+        $this->assertSame('Rent payment confirmed but not recorded yet', SystemIncident::sole()->title);
     }
 
     public function test_financing_is_not_taken_from_a_credit_that_failed(): void
