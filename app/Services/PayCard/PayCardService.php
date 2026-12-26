@@ -245,6 +245,64 @@ final class PayCardService
 
     // ── How an invoice is named to the payer ──────────────────────────────────
 
+    /**
+     * How the total was arrived at, line by line, from the SAVED invoice items (never recomputed from
+     * anything the payer sends). A pro-rated rent line ("Rent — pro-rated (6/31 days)", also "final")
+     * shows its days, and the "9,500 a month ÷ 31 × 6" sum only when the tenancy's monthly rent
+     * reproduces the saved amount exactly (a rent changed since, or an agreed figure, just shows the days).
+     * `show` is false for a plain one-line invoice, where a breakdown would only repeat the total.
+     *
+     * @return array{show:bool, lines:array<int, array{label:string, note:?string, amount:float}>}
+     */
+    public static function breakdown(Invoice $invoice): array
+    {
+        $invoice->loadMissing(['invoiceItems.invoiceType', 'tenant']);
+        $lines = [];
+        $explained = false;
+
+        foreach ($invoice->invoiceItems as $item) {
+            $type   = trim((string) optional($item->invoiceType)->name);
+            $desc   = trim((string) $item->description);
+            $amount = round((float) $item->amount, 2);
+            $label  = $type !== '' ? $type : ($desc !== '' ? $desc : __('Charge'));
+            $note   = null;
+
+            if (strcasecmp($type, \App\Services\DepositService::DEPOSIT_TYPE_NAME) === 0) {
+                $label = __('Security deposit');
+            } elseif (strcasecmp($type, 'rent') === 0 && preg_match('/\((\d+)\s*\/\s*(\d+)/', $desc, $m)
+                && (int) $m[1] >= 1 && (int) $m[2] >= 28 && (int) $m[2] <= 31 && (int) $m[1] <= (int) $m[2]) {
+                [$days, $dim] = [(int) $m[1], (int) $m[2]];
+                $explained = true;
+                $note = __(':days of :dim days', ['days' => $days, 'dim' => $dim]);
+                foreach (self::monthlyRentCandidates($invoice) as $monthly) {
+                    if (round($monthly / $dim * $days, 2) === $amount) {
+                        $note .= ' · ' . __(':rent a month ÷ :dim × :days', [
+                            'rent' => number_format($monthly, fmod($monthly, 1) == 0 ? 0 : 2), 'dim' => $dim, 'days' => $days,
+                        ]);
+                        break;
+                    }
+                }
+            } elseif ($desc !== '' && strcasecmp($desc, $type) !== 0) {
+                $note = $desc;
+            }
+
+            $lines[] = ['label' => $label, 'note' => $note, 'amount' => $amount];
+        }
+
+        return ['show' => count($lines) > 1 || $explained, 'lines' => $lines];
+    }
+
+    /** The tenancy's monthly rent figures a pro-rated line may have been worked from. */
+    private static function monthlyRentCandidates(Invoice $invoice): array
+    {
+        $tenant = $invoice->tenant;
+        $unitRent = $invoice->property_unit_id
+            ? (float) \App\Models\PropertyUnit::whereKey($invoice->property_unit_id)->value('general_rent')
+            : 0.0;
+
+        return array_values(array_unique(array_filter([(float) optional($tenant)->general_rent, $unitRent], fn ($v) => $v > 0)));
+    }
+
     /** What the invoice is FOR (its item types), e.g. ['Rent'] or ['Rent', 'Water']. */
     public static function typeNames(Invoice $invoice): array
     {

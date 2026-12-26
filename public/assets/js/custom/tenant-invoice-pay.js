@@ -115,7 +115,13 @@ function getCurrencyRes(response) {
         $("#currencyAppend input[type='radio']").first().prop("checked", true);
         $("#selectCurrency").val(onlyCurrency.currency.replace(/\s+/g, ""));
         $("#mpesa_selectCurrency").val(onlyCurrency.currency.replace(/\s+/g, ""));
-        $("#gatewayCurrencyAmount").text("(" + formatted + ")");
+        // The button shows what the prompt will charge: an M-Pesa prompt is whole shillings, rounded up
+        // (mpesaWholeShillings, PaymentController). Display only: cart_total below is unchanged.
+        var isMpesa = window.isTransactionModel === true || String($("#selectGateway").val() || "").toLowerCase() === "mpesa";
+        var label = (isMpesa && onlyCurrency.currency.trim().toUpperCase() === "KES")
+            ? "KES " + Math.ceil(Math.round(currencyAmount * 100) / 100).toLocaleString("en-US")
+            : formatted;
+        $("#gatewayCurrencyAmount").text("(" + label + ")");
 
         // Inject cart_total — single currency auto-selected, no manual click needed
         $("#pay-invoice-form #txn-cart-total").remove();

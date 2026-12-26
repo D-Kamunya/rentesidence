@@ -294,6 +294,10 @@
 }
 
 /* ══════════════════════════ TOPBAR ══════════════════════════ */
+/* Room between the top bar (80px) and the page's first card. The theme padded the page by exactly the
+   bar's height, so every dashboard card started on the bar's edge (worst on phones in dark mode).
+   custom.js re-sets this inline (96px, or 131px under the notice banner): keep the two in step. */
+.page-content { padding-top: 96px; }
 #page-topbar {
     background: #fff !important;
     border-bottom: 1px solid #E8EDF3;

@@ -564,4 +564,113 @@ class PayCardTest extends TestCase
             ->assertSeeInOrder(['Status', 'Pending'])
             ->assertSeeInOrder(['You also owe', 'October', 'Overdue']); // same rule on the "also owe" tag
     }
+
+    // ── How the total is worked out (move-in pay page polish, 2026-12-26) ─────────────────────────
+
+    /** A move-in invoice as createMoveInInvoice saves it: 9,500 rent pro-rated for 6 of 31 days + 9,500 deposit. */
+    private function moveInInvoice(float $tenantRent = 9500): void
+    {
+        Schema::table('invoice_items', fn ($t) => $t->string('description')->nullable());
+        Schema::table('tenants', fn ($t) => $t->string('general_rent')->nullable());
+        Schema::table('property_units', fn ($t) => $t->string('general_rent')->nullable());
+        DB::table('tenants')->where('id', 1)->update(['general_rent' => $tenantRent]);
+        DB::table('property_units')->where('id', 1)->update(['general_rent' => $tenantRent]);
+        DB::table('invoice_types')->insert([['id' => 1, 'name' => 'Rent'], ['id' => 3, 'name' => 'Deposit']]);
+        DB::table('invoices')->insert(['id' => 105, 'owner_user_id' => 10, 'tenant_id' => 1, 'property_id' => 1, 'property_unit_id' => 1,
+            'status' => INVOICE_STATUS_PENDING, 'amount' => 11338.71, 'month' => 'December', 'due_date' => now()->addDays(3)->toDateString(),
+            'invoice_no' => 'INV105', 'name' => 'OWN', 'payment_token' => 'inv-105', 'payment_token_expires_at' => now()->addDays(10),
+            'created_at' => now(), 'updated_at' => now()]);
+        DB::table('invoice_items')->insert([
+            ['invoice_id' => 105, 'invoice_type_id' => 1, 'amount' => 1838.71, 'description' => 'Rent — pro-rated (6/31 days)'],
+            ['invoice_id' => 105, 'invoice_type_id' => 3, 'amount' => 9500, 'description' => 'Security Deposit'],
+        ]);
+    }
+
+    public function test_the_tenant_sees_how_a_move_in_total_was_worked_out(): void
+    {
+        $this->mock(PaymentModeService::class, fn ($m) => $m->shouldReceive('currentMode')->andReturn('transaction'));
+        $this->moveInInvoice();
+
+        $this->get(route('instant.invoice.pay', 'inv-105'))
+            ->assertOk()
+            ->assertSeeInOrder(['How this is worked out', 'Rent', '6 of 31 days · 9,500 a month ÷ 31 × 6', 'KES 1,838.71',
+                'Security deposit', 'KES 9,500.00', 'KES 11,338.71', 'By M-Pesa: KES 11,339']);
+    }
+
+    public function test_a_rent_changed_since_shows_the_days_but_never_a_sum_that_does_not_add_up(): void
+    {
+        $this->mock(PaymentModeService::class, fn ($m) => $m->shouldReceive('currentMode')->andReturn('transaction'));
+        $this->moveInInvoice(10000); // the tenancy's rent moved after the invoice was raised
+
+        $this->get(route('instant.invoice.pay', 'inv-105'))
+            ->assertSee('6 of 31 days')
+            ->assertDontSee('a month ÷');
+    }
+
+    public function test_a_plain_one_line_invoice_shows_no_breakdown(): void
+    {
+        $this->mock(PaymentModeService::class, fn ($m) => $m->shouldReceive('currentMode')->andReturn('transaction'));
+        DB::table('invoice_types')->insert(['id' => 1, 'name' => 'Rent']);
+        DB::table('invoice_items')->insert(['invoice_id' => 102, 'invoice_type_id' => 1, 'amount' => 12000]);
+
+        $this->get(route('instant.invoice.pay', 'inv-102'))->assertOk()->assertDontSee('How this is worked out');
+        $this->assertFalse(PayCardService::breakdown(\App\Models\Invoice::find(102))['show']);
+    }
+
+    public function test_the_in_app_pay_page_shows_the_breakdown_and_no_longer_shows_the_invoice_prefix_as_a_name(): void
+    {
+        $src = file_get_contents(resource_path('views/tenant/invoices/pay.blade.php'));
+        $this->assertStringContainsString("@include('partials.invoice-breakdown'", $src);
+        $this->assertStringNotContainsString('{{ $invoice->name }}', $src);
+        $this->assertStringContainsString("@include('partials.invoice-type-pills'", $src);
+    }
+
+    public function test_the_pay_to_secure_email_carries_the_same_breakdown(): void
+    {
+        $this->moveInInvoice();
+        config(['mail.mailers.smtp.username' => 'x']);
+        $svc = app(\App\Services\TenantApplicationService::class);
+        $m = new \ReflectionMethod($svc, 'notifyApplicantToPay');
+        $m->setAccessible(true);
+        $app = new \App\Models\HouseHuntApplication(['hold_expires_at' => now()->addDays(3)]);
+        $m->invoke($svc, $app, \App\Models\User::find(31), \App\Models\PropertyUnit::find(1),
+            ['invoice' => \App\Models\Invoice::find(105), 'rent' => 1838.71, 'deposit' => 9500.0]);
+
+        Mail::assertSent(\App\Mail\LifecycleMail::class, function ($mail) {
+            $panel = collect($mail->m['blocks'])->firstWhere('type', 'panel');
+            $rows = collect($panel['rows'] ?? [])->map(fn ($r) => $r['k'] . ' = ' . $r['v'])->implode(' | ');
+
+            return str_contains($rows, 'Rent (6 of 31 days · 9,500 a month ÷ 31 × 6) = ')
+                && str_contains($rows, 'Security deposit = ')
+                && str_contains($rows, 'Total = ')
+                && str_contains($rows, 'By M-Pesa (whole shillings) = KES 11,339');
+        });
+    }
+
+    public function test_a_link_to_a_deleted_or_lapsed_invoice_says_so_instead_of_a_bare_error(): void
+    {
+        $this->get(route('instant.invoice.pay', 'no-such-token'))
+            ->assertNotFound()
+            ->assertSee('This payment link has ended')
+            ->assertSee(route('login'), false);
+
+        DB::table('invoices')->where('id', 102)->update(['payment_token_expires_at' => now()->subDay()]);
+        $this->get(route('instant.invoice.pay', 'inv-102'))
+            ->assertNotFound()
+            ->assertSee('This payment link has ended')
+            ->assertDontSee('Tia'); // says nothing about whose link it was
+    }
+
+    public function test_an_unpaid_link_of_an_ended_tenancy_says_the_tenancy_ended(): void
+    {
+        DB::table('invoices')->insert(['id' => 401, 'owner_user_id' => 10, 'tenant_id' => 4, 'property_id' => 1, 'property_unit_id' => 1,
+            'status' => INVOICE_STATUS_PENDING, 'amount' => 12000, 'month' => 'December', 'due_date' => now()->addDays(5)->toDateString(),
+            'invoice_no' => 'INV401', 'name' => 'December', 'payment_token' => 'inv-401', 'payment_token_expires_at' => now()->addDays(10),
+            'created_at' => now(), 'updated_at' => now()]);
+
+        $this->get(route('instant.invoice.pay', 'inv-401'))
+            ->assertStatus(410)
+            ->assertSee('This tenancy has ended')
+            ->assertDontSee('Old Gone');
+    }
 }
