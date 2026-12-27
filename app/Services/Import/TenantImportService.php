@@ -562,6 +562,10 @@ class TenantImportService
             $tenant->status           = TENANT_STATUS_ACTIVE;
             $tenant->save();
 
+            // Soft hold: the owner's import puts someone in this unit, so a request waiting on it is withdrawn
+            // (its link stops working; the request's acceptance would have found the unit taken anyway).
+            app(\App\Services\AccountClaimService::class)->releaseUnitHold((int) $unit->id, (int) $ownerUserId);
+
             TenantDetails::firstOrNew(['tenant_id' => $tenant->id])->save();
 
             // 5. Auto-recurring rent (same helper the real create flow uses).

@@ -77,9 +77,20 @@ class ClaimWithConsentTest extends TestCase
         Schema::table('property_units', function ($t) {
             $t->timestamp('listing_hidden_until')->nullable();
         });
+        Schema::create('currencies', function ($t) {
+            $t->id(); $t->string('currency_code')->nullable(); $t->string('symbol')->nullable();
+            $t->string('currency_placement')->nullable(); $t->string('current_currency')->nullable(); $t->timestamps();
+        });
+        DB::table('currencies')->insert(['currency_code' => 'KES', 'symbol' => 'KES', 'currency_placement' => 'before', 'current_currency' => 'on']);
+        Schema::create('file_managers', function ($t) {
+            $t->id(); $t->string('file_type')->nullable(); $t->string('storage_type')->nullable(); $t->string('original_name')->nullable();
+            $t->string('file_name')->nullable(); $t->string('folder_name')->nullable(); $t->string('origin_type')->nullable();
+            $t->unsignedBigInteger('origin_id')->nullable(); $t->string('file_size')->nullable(); $t->softDeletes(); $t->timestamps();
+        });
         Schema::create('account_claims', function ($t) {
             $t->id(); $t->unsignedBigInteger('user_id'); $t->unsignedBigInteger('owner_user_id'); $t->string('kind', 20);
             $t->unsignedBigInteger('house_hunt_application_id')->nullable(); $t->unsignedBigInteger('tenant_id')->nullable();
+            $t->unsignedBigInteger('property_id')->nullable(); $t->unsignedBigInteger('unit_id')->nullable();
             $t->json('payload')->nullable(); $t->string('token_hash', 64)->unique(); $t->string('status', 12)->default('pending');
             $t->timestamp('sent_at')->nullable(); $t->timestamp('expires_at')->nullable(); $t->timestamp('responded_at')->nullable();
             $t->timestamps();
@@ -444,14 +455,58 @@ class ClaimWithConsentTest extends TestCase
         return (new TenantService())->step1($req)->getData(true);
     }
 
-    public function test_owner_add_of_a_helper_sends_a_request_and_creates_nothing(): void
+    /** Add Tenant step 2 (unit + terms); on a held request when $claimId is given. */
+    private function step2(array $fields = [], ?int $claimId = null, ?int $tenantId = null): array
+    {
+        $this->be($this->owner);
+        $req = Request::create('/owner/tenant/store', 'POST', array_merge([
+            'step' => FORM_STEP_TWO, 'property_id' => 1, 'unit_id' => 7, 'lease_start_date' => '2026-12-15',
+            'general_rent' => 30000, 'security_deposit_type' => TYPE_FIXED, 'security_deposit' => 10000,
+            'late_fee_type' => TYPE_FIXED, 'late_fee' => 0, 'incident_receipt' => 0, 'due_date' => 5,
+            'claim_id' => $claimId, 'id' => $tenantId,
+        ], $fields));
+        $this->app->instance('request', $req);
+        return (new TenantService())->step2($req)->getData(true);
+    }
+
+    /** Add Tenant step 3 (Save): on a held request it sends the link. */
+    private function step3(?int $claimId, ?int $tenantId = null): array
+    {
+        $this->be($this->owner);
+        $req = Request::create('/owner/tenant/store', 'POST', ['step' => FORM_STEP_THREE, 'claim_id' => $claimId, 'id' => $tenantId]);
+        $this->app->instance('request', $req);
+        return (new TenantService())->step3($req)->getData(true);
+    }
+
+    /**
+     * The owner adds someone who already has an account and SAVES the wizard (which sends the request).
+     * Without $unit the setup stops at step 1 (the person lands as a draft when they accept).
+     */
+    private function ownerAdd(array $fields = [], bool $unit = false, array $unitFields = []): AccountClaim
+    {
+        $r = $this->step1($fields);
+        $this->assertTrue($r['status'], $r['message']);
+        $claimId = (int) $r['data']['claim_id'];
+        if ($unit) {
+            $r2 = $this->step2($unitFields, $claimId);
+            $this->assertTrue($r2['status'], $r2['message']);
+        }
+        $r3 = $this->step3($claimId);
+        $this->assertTrue($r3['status'], $r3['message']);
+
+        return AccountClaim::find($claimId);
+    }
+
+    public function test_owner_add_of_a_helper_holds_a_request_and_creates_nothing(): void
     {
         $hana = $this->helper();
 
         $r = $this->step1([]);
         $this->assertTrue($r['status']);
-        $this->assertTrue($r['data']['claim_sent']);
+        $this->assertNotEmpty($r['data']['claim_id']);
+        $this->assertSame('nextStep1', $r['data']['step']); // the owner carries on with the setup
         $this->assertStringContainsString('already has a Centresidence account', $r['message']);
+        $this->assertSame(0, $this->smsTo('0712345678')); // nothing is sent until the setup is saved
 
         $this->assertSame(0, Tenant::count());
         $hana->refresh();
@@ -460,13 +515,16 @@ class ClaimWithConsentTest extends TestCase
         $claim = AccountClaim::first();
         $this->assertSame(AccountClaim::KIND_OWNER_ADD, $claim->kind);
         $this->assertSame('Nurse', $claim->payload['job']);
+
+        $this->assertTrue($this->step3($claim->id)['status']); // Save
         $this->assertSame(1, $this->smsTo('0712345678'));
+        $this->assertSame(0, Tenant::count());
     }
 
     public function test_accepting_makes_a_draft_for_the_owner_from_what_they_typed(): void
     {
         $hana = $this->helper();
-        $this->step1([]);
+        $this->ownerAdd();
 
         $this->assertTrue($this->svc()->accept($this->tokenSentTo('0712345678'))['ok']);
 
@@ -498,7 +556,7 @@ class ClaimWithConsentTest extends TestCase
         $this->otherLandlordsTenant(TENANT_STATUS_CLOSE);
 
         $r = $this->step1([]);
-        $this->assertTrue($r['data']['claim_sent']);
+        $this->assertNotEmpty($r['data']['claim_id']);
         $this->assertSame(1, AccountClaim::count());
     }
 
@@ -509,7 +567,7 @@ class ClaimWithConsentTest extends TestCase
 
         $r = $this->step1([]);
         $this->assertTrue($r['status']);
-        $this->assertArrayNotHasKey('claim_sent', $r['data']);
+        $this->assertArrayNotHasKey('claim_id', $r['data']);
         $this->assertSame(0, AccountClaim::count());
         $this->assertSame(2, Tenant::where('user_id', $back->id)->count());
     }
@@ -517,7 +575,7 @@ class ClaimWithConsentTest extends TestCase
     public function test_discarding_a_consent_draft_never_deletes_the_holders_account(): void
     {
         $hana = $this->helper();
-        $this->step1([]);
+        $this->ownerAdd();
         $this->svc()->accept($this->tokenSentTo('0712345678'));
         $tenant = Tenant::first();
 
@@ -533,7 +591,7 @@ class ClaimWithConsentTest extends TestCase
     public function test_deleting_a_consent_tenant_never_deletes_the_holders_account(): void
     {
         $hana = $this->helper();
-        $this->step1([]);
+        $this->ownerAdd();
         $this->svc()->accept($this->tokenSentTo('0712345678'));
         $tenant = Tenant::first();
 
@@ -546,7 +604,7 @@ class ClaimWithConsentTest extends TestCase
     public function test_the_owner_cannot_change_a_consent_tenants_phone_or_reset_their_login(): void
     {
         $hana = $this->helper();
-        $this->step1([]);
+        $this->ownerAdd();
         $this->svc()->accept($this->tokenSentTo('0712345678'));
         $tenant = Tenant::first();
 
@@ -570,7 +628,7 @@ class ClaimWithConsentTest extends TestCase
     public function test_another_owner_cannot_resend_or_withdraw_my_request(): void
     {
         $this->helper();
-        $this->step1([]);
+        $this->ownerAdd();
         $claim = AccountClaim::first();
 
         $this->be($this->otherOwner);
@@ -587,7 +645,7 @@ class ClaimWithConsentTest extends TestCase
     public function test_resend_rotates_the_link_and_waits_out_a_cooldown(): void
     {
         $this->helper();
-        $this->step1([]);
+        $this->ownerAdd();
         $claim = AccountClaim::first();
         $old = $this->tokenSentTo('0712345678');
 
@@ -605,7 +663,7 @@ class ClaimWithConsentTest extends TestCase
     public function test_the_owner_sees_a_plain_reason_and_never_a_raw_error(): void
     {
         $this->helper();
-        $this->step1([]);
+        $this->ownerAdd();
         $claim = AccountClaim::first();
         $this->be($this->owner);
         $ctrl = app(\App\Http\Controllers\Owner\TenantJoinRequestController::class);
@@ -639,7 +697,7 @@ class ClaimWithConsentTest extends TestCase
     public function test_accepting_an_owner_add_never_makes_a_second_tenancy(): void
     {
         $hana = $this->helper();
-        $this->step1([]);
+        $this->ownerAdd();
         // Meanwhile they became this owner's tenant another way (e.g. booked through house hunt, logged in).
         Tenant::create(['user_id' => $hana->id, 'owner_user_id' => $this->owner->id, 'status' => TENANT_STATUS_ACTIVE]);
 
@@ -650,7 +708,7 @@ class ClaimWithConsentTest extends TestCase
     public function test_an_answered_request_cannot_be_resent(): void
     {
         $this->helper();
-        $this->step1([]);
+        $this->ownerAdd();
         $this->svc()->accept($this->tokenSentTo('0712345678'));
         Carbon::setTestNow(now()->addHour());
 
@@ -672,12 +730,432 @@ class ClaimWithConsentTest extends TestCase
     public function test_an_answered_request_cannot_be_withdrawn(): void
     {
         $this->helper();
-        $this->step1([]);
+        $this->ownerAdd();
         $this->svc()->accept($this->tokenSentTo('0712345678'));
 
         $this->be($this->owner);
         $r = app(\App\Http\Controllers\Owner\TenantJoinRequestController::class)->cancel(AccountClaim::first()->id)->getData(true);
         $this->assertFalse($r['status']);
         $this->assertSame(AccountClaim::STATUS_ACCEPTED, AccountClaim::first()->status);
+    }
+
+    /* ─────────────── The owner finishes first; the holder's yes makes the tenancy active ─────────────── */
+
+    /** A Peter-style moved-out tenant (or any Helper) the owner adds for unit A1, with the first invoice chosen. */
+    private function heldForA1(array $unitFields = [], ?array $firstInvoice = ['mode' => 'prorate', 'deposit' => 10000]): AccountClaim
+    {
+        $r = $this->step1([]);
+        $claimId = (int) $r['data']['claim_id'];
+        $r2 = $this->step2($unitFields, $claimId);
+        $this->assertTrue($r2['status'], $r2['message']);
+        if ($firstInvoice) {
+            $res = $this->svc()->holdFirstInvoice(AccountClaim::find($claimId), $firstInvoice['mode'],
+                $firstInvoice['custom'] ?? null, $firstInvoice['deposit'] ?? null);
+            $this->assertTrue($res['ok'], $res['message']);
+        }
+        $r3 = $this->step3($claimId);
+        $this->assertTrue($r3['status'], $r3['message']);
+
+        return AccountClaim::find($claimId);
+    }
+
+    public function test_the_whole_setup_is_held_and_nothing_touches_the_account_before_the_yes(): void
+    {
+        $hana = $this->otherLandlordsTenant(TENANT_STATUS_CLOSE); // Tom's case: another landlord's moved-out tenant
+        $claim = $this->heldForA1(['general_rent' => 32000]);
+
+        $this->assertSame(7, (int) $claim->unit_id);
+        $this->assertSame(32000, (int) $claim->placement()['general_rent']);
+        $this->assertSame('prorate', $claim->payload['first_invoice']['mode']);
+        // Their account, their tenancies, their current landlord link: all untouched while waiting.
+        $this->assertSame(1, Tenant::where('user_id', $hana->id)->count());
+        $this->assertSame($this->otherOwner->id, (int) $hana->fresh()->owner_user_id);
+        $this->assertSame(TENANT_STATUS_CLOSE, (int) $hana->fresh()->tenant->status);
+        $this->assertSame(0, \App\Models\Invoice::count());
+        $this->assertSame(30000, (int) DB::table('property_units')->where('id', 7)->value('general_rent')); // unit rent unchanged until the yes
+    }
+
+    public function test_the_yes_makes_them_active_in_the_unit_and_raises_the_chosen_first_invoice(): void
+    {
+        $hana = $this->otherLandlordsTenant(TENANT_STATUS_CLOSE);
+        $this->heldForA1(['general_rent' => 32000]);
+
+        $r = $this->svc()->accept($this->tokenSentTo('0712345678'));
+        $this->assertTrue($r['ok']);
+        $this->assertSame('placed', $r['outcome']);
+        $this->assertSame('A1', $r['unit']);
+
+        $t = Tenant::where('user_id', $hana->id)->where('owner_user_id', $this->owner->id)->first();
+        $this->assertSame(TENANT_STATUS_ACTIVE, (int) $t->status);
+        $this->assertSame(7, (int) $t->unit_id);
+        $this->assertSame(1, (int) $t->property_id);
+        $this->assertSame(32000, (int) $t->general_rent);
+        $this->assertSame('2026-12-15', substr((string) $t->lease_start_date, 0, 10));
+        $this->assertSame(32000, (int) DB::table('property_units')->where('id', 7)->value('general_rent')); // the unit follows, as in step 2
+        $this->assertSame($t->id, (int) $hana->fresh()->tenant->id); // their newest tenancy now
+        $this->assertSame('Hana', $hana->fresh()->first_name);
+
+        // Billing switched on, and the first invoice raised exactly as the owner chose: pro-rated from the
+        // lease start (15 Dec: 17 of 31 days of 32,000) plus the deposit.
+        $this->assertSame(1, DB::table('invoice_recurring_settings')->where('property_unit_id', 7)->where('status', ACTIVE)->count());
+        $inv = \App\Models\Invoice::where('tenant_id', $t->id)->first();
+        $this->assertNotNull($inv);
+        $this->assertEqualsWithDelta(round(32000 / 31 * 17, 2) + 10000, (float) $inv->amount, 0.01);
+        $this->assertTrue(DB::table('notifications')->where('user_id', $this->owner->id)->where('title', 'like', '%now your tenant in A1%')->exists());
+    }
+
+    public function test_a_skipped_first_invoice_raises_nothing_and_rent_waits_for_the_next_cycle(): void
+    {
+        $this->helper();
+        $this->heldForA1([], ['mode' => 'skip']);
+
+        $this->assertTrue($this->svc()->accept($this->tokenSentTo('0712345678'))['ok']);
+        $this->assertSame(TENANT_STATUS_ACTIVE, (int) Tenant::first()->status);
+        $this->assertSame(0, \App\Models\Invoice::count());
+        $this->assertTrue(DB::table('notifications')->where('body', 'like', '%rent bills on the next cycle%')->exists());
+    }
+
+    public function test_no_choice_made_means_no_invoice_and_the_owner_is_pointed_to_raise_one(): void
+    {
+        $this->helper();
+        $this->heldForA1([], null);
+
+        $this->assertTrue($this->svc()->accept($this->tokenSentTo('0712345678'))['ok']);
+        $t = Tenant::first();
+        $this->assertSame(TENANT_STATUS_ACTIVE, (int) $t->status);
+        $this->assertSame(0, \App\Models\Invoice::count());
+        $this->assertTrue(DB::table('notifications')->where('url', 'like', '%first_invoice=' . $t->id . '%')->exists());
+    }
+
+    public function test_a_unit_let_meanwhile_lands_as_a_draft_never_a_second_tenant_in_the_unit(): void
+    {
+        $hana = $this->helper();
+        $this->heldForA1();
+        // Meanwhile the owner put someone else in A1 by another route.
+        $other = User::create(['first_name' => 'Otto', 'email' => 'otto@example.test', 'role' => USER_ROLE_TENANT, 'status' => 1, 'owner_user_id' => $this->owner->id]);
+        Tenant::create(['user_id' => $other->id, 'owner_user_id' => $this->owner->id, 'property_id' => 1, 'unit_id' => 7, 'status' => TENANT_STATUS_ACTIVE]);
+
+        $r = $this->svc()->accept($this->tokenSentTo('0712345678'));
+        $this->assertTrue($r['ok']);
+        $this->assertSame('unit_taken', $r['outcome']);
+
+        $t = Tenant::where('user_id', $hana->id)->first();
+        $this->assertSame(TENANT_STATUS_DRAFT, (int) $t->status);
+        $this->assertNull($t->unit_id);
+        $this->assertNull($t->property_id); // the "awaiting landlord" view, never a half-placed tenancy
+        $this->assertSame(1, Tenant::where('unit_id', 7)->where('status', TENANT_STATUS_ACTIVE)->count());
+        $this->assertSame(0, \App\Models\Invoice::count());
+        $this->assertTrue(DB::table('notifications')->where('body', 'like', '%was let to someone else%')->exists());
+    }
+
+    public function test_the_confirm_page_shows_the_home_rent_and_first_invoice_they_agree_to(): void
+    {
+        $this->helper();
+        $claim = $this->heldForA1();
+        $d = $this->svc()->describe($claim->fresh());
+
+        $this->assertSame('A1', $d['unit']);
+        $this->assertSame('Block A', $d['property']);
+        $this->assertNotEmpty($d['terms']['rent']);
+        $this->assertStringContainsString('deposit', $d['terms']['firstInvoice']);
+    }
+
+    public function test_changing_the_unit_or_rent_asks_for_the_first_invoice_again(): void
+    {
+        $this->helper();
+        $r = $this->step1([]);
+        $claimId = (int) $r['data']['claim_id'];
+        $this->step2([], $claimId);
+        $this->svc()->holdFirstInvoice(AccountClaim::find($claimId), 'full', null, null);
+        $this->step2(['general_rent' => 35000], $claimId); // went back and changed the rent
+
+        $this->assertArrayNotHasKey('first_invoice', AccountClaim::find($claimId)->payload);
+    }
+
+    public function test_a_choice_made_after_they_already_accepted_is_raised_at_once(): void
+    {
+        $this->helper();
+        $claim = $this->heldForA1([], null);
+        $this->svc()->accept($this->tokenSentTo('0712345678'));
+
+        $res = $this->svc()->holdFirstInvoice($claim->fresh(), 'full', null, null);
+        $this->assertTrue($res['ok'], $res['message']);
+        $this->assertSame(1, \App\Models\Invoice::count());
+    }
+
+    public function test_another_owner_cannot_touch_my_held_setup(): void
+    {
+        $this->helper();
+        $r = $this->step1([]);
+        $claimId = (int) $r['data']['claim_id'];
+        $this->step2([], $claimId); // my unit is chosen, so only ownership can stop them
+
+        $this->be($this->otherOwner);
+        $req = Request::create('/x', 'POST', ['step' => FORM_STEP_TWO, 'claim_id' => $claimId, 'property_id' => 1, 'unit_id' => 7, 'general_rent' => 1]);
+        $this->assertFalse((new TenantService())->step2($req)->getData(true)['status']);
+        $req3 = Request::create('/x', 'POST', ['step' => FORM_STEP_THREE, 'claim_id' => $claimId]);
+        $this->assertFalse((new TenantService())->step3($req3)->getData(true)['status']);
+        $ctrl = app(\App\Http\Controllers\Owner\TenantJoinRequestController::class);
+        $this->assertNull($ctrl->firstInvoicePreview($claimId)->getData(true)['data']['context']);
+        // (a fresh controller, as each real request gets: an error response doesn't reset an earlier success's status)
+        $res = app(\App\Http\Controllers\Owner\TenantJoinRequestController::class)->firstInvoiceStore(Request::create('/x', 'POST', ['mode' => 'full']), $claimId)->getData(true);
+        $this->assertFalse($res['status'] ?? false);
+        $this->assertNull(AccountClaim::find($claimId)->payload['first_invoice'] ?? null);
+        $this->assertSame(7, (int) AccountClaim::find($claimId)->unit_id); // unchanged by them
+        $this->assertSame(0, $this->smsTo('0712345678'));
+    }
+
+    public function test_a_held_setup_cannot_take_another_owners_unit(): void
+    {
+        $this->helper();
+        DB::table('properties')->insert(['id' => 2, 'owner_user_id' => $this->otherOwner->id, 'name' => 'Theirs']);
+        DB::table('property_units')->insert(['id' => 9, 'property_id' => 2, 'unit_name' => 'T1', 'general_rent' => 1000]);
+        $claimId = (int) $this->step1([])['data']['claim_id'];
+
+        $r = $this->step2(['property_id' => 2, 'unit_id' => 9], $claimId);
+        $this->assertFalse($r['status']);
+        $this->assertNull(AccountClaim::find($claimId)->unit_id);
+    }
+
+    public function test_going_back_and_typing_someone_else_voids_the_held_request(): void
+    {
+        $this->helper();
+        $claimId = (int) $this->step1([])['data']['claim_id'];
+        $r = $this->step1(['email' => 'new.person@example.test', 'contact_number' => '0700999888', 'claim_id' => $claimId]);
+
+        $this->assertTrue($r['status']);
+        $this->assertSame(AccountClaim::STATUS_CANCELLED, AccountClaim::find($claimId)->status);
+    }
+
+    public function test_going_back_and_typing_another_account_holder_voids_the_first_request(): void
+    {
+        $this->helper();
+        $first = (int) $this->step1([])['data']['claim_id'];
+        User::create(['first_name' => 'Gus', 'email' => 'gus@example.test', 'contact_number' => '0711222333', 'role' => USER_ROLE_TENANT, 'status' => 1]);
+        $second = (int) $this->step1(['email' => 'gus@example.test', 'contact_number' => '0711222333', 'claim_id' => $first])['data']['claim_id'];
+
+        $this->assertNotSame($first, $second);
+        $this->assertSame(AccountClaim::STATUS_CANCELLED, AccountClaim::find($first)->status);
+        $this->assertTrue(AccountClaim::find($second)->isPending());
+    }
+
+    public function test_a_held_setup_cannot_take_a_unit_that_already_has_a_tenant(): void
+    {
+        $this->helper();
+        $occ = User::create(['first_name' => 'Occ', 'email' => 'occ@example.test', 'role' => USER_ROLE_TENANT, 'status' => 1]);
+        Tenant::create(['user_id' => $occ->id, 'owner_user_id' => $this->owner->id, 'unit_id' => 7, 'property_id' => 1, 'status' => TENANT_STATUS_ACTIVE]);
+        $claimId = (int) $this->step1([])['data']['claim_id'];
+
+        $r = $this->step2([], $claimId);
+        $this->assertFalse($r['status']);
+        $this->assertNull(AccountClaim::find($claimId)->unit_id);
+    }
+
+    public function test_acceptance_never_places_them_in_a_unit_that_is_not_the_requesting_owners(): void
+    {
+        $hana = $this->helper();
+        DB::table('properties')->insert(['id' => 2, 'owner_user_id' => $this->otherOwner->id, 'name' => 'Theirs']);
+        DB::table('property_units')->insert(['id' => 9, 'property_id' => 2, 'unit_name' => 'T1', 'general_rent' => 1000]);
+        $claim = $this->heldForA1([], null);
+        $claim->update(['unit_id' => 9, 'property_id' => 2]); // a forged / stale held unit
+
+        $r = $this->svc()->accept($this->tokenSentTo('0712345678'));
+        $this->assertNotSame('placed', $r['outcome']);
+        $this->assertSame(0, Tenant::where('unit_id', 9)->count());
+        $this->assertSame(TENANT_STATUS_DRAFT, (int) Tenant::where('user_id', $hana->id)->first()->status);
+    }
+
+    public function test_releasing_a_unit_never_withdraws_another_owners_request(): void
+    {
+        $this->helper();
+        DB::table('account_claims')->insert(['user_id' => 99, 'owner_user_id' => $this->otherOwner->id, 'kind' => 'owner_add', 'unit_id' => 7,
+            'token_hash' => str_repeat('d', 64), 'status' => 'pending', 'expires_at' => now()->addDays(3)]);
+
+        $this->assertSame([], $this->svc()->releaseUnitHold(7, $this->owner->id));
+        $this->assertSame('pending', DB::table('account_claims')->where('owner_user_id', $this->otherOwner->id)->value('status'));
+    }
+
+    /* ─────────────── The soft hold on the unit ─────────────── */
+
+    public function test_giving_a_held_unit_to_someone_else_warns_first_then_withdraws_the_request(): void
+    {
+        $this->helper();
+        $claim = $this->heldForA1();
+        $token = $this->tokenSentTo('0712345678');
+
+        // The owner adds a brand-new tenant and picks A1: warned, nothing saved.
+        $new = $this->step1(['first_name' => 'Nina', 'email' => 'nina@example.test', 'contact_number' => '0700555444']);
+        $tid = (int) $new['data']['id'];
+        $warn = $this->step2([], null, $tid);
+        $this->assertFalse($warn['status']);
+        $this->assertStringContainsString('waiting for Hannah Typed to confirm', $warn['data']['hold_warning']);
+        $this->assertNull(Tenant::find($tid)->unit_id);
+        $this->assertTrue($claim->fresh()->isPending());
+
+        // They go ahead: placed, and the request is withdrawn (its link stops working).
+        $ok = $this->step2(['release_hold' => 1], null, $tid);
+        $this->assertTrue($ok['status']);
+        $this->assertSame(7, (int) Tenant::find($tid)->unit_id);
+        $this->assertSame(AccountClaim::STATUS_CANCELLED, $claim->fresh()->status);
+        $this->assertFalse($this->svc()->accept($token)['ok']);
+    }
+
+    public function test_two_held_requests_for_one_unit_warn_too(): void
+    {
+        $this->helper();
+        $first = $this->heldForA1();
+        User::create(['first_name' => 'Gus', 'email' => 'gus@example.test', 'contact_number' => '0711222333', 'role' => USER_ROLE_TENANT, 'status' => 1]);
+        $second = (int) $this->step1(['email' => 'gus@example.test', 'contact_number' => '0711222333'])['data']['claim_id'];
+
+        $this->assertFalse($this->step2([], $second)['status']);
+        $this->assertTrue($this->step2(['release_hold' => 1], $second)['status']);
+        $this->assertSame(AccountClaim::STATUS_CANCELLED, $first->fresh()->status);
+    }
+
+    public function test_an_expired_request_no_longer_holds_the_unit(): void
+    {
+        $this->helper();
+        $this->heldForA1();
+        Carbon::setTestNow(now()->addDays(AccountClaimService::TTL_DAYS + 1));
+
+        $this->assertNull($this->svc()->heldClaimForUnit(7, $this->owner->id));
+    }
+
+    public function test_approving_an_application_for_a_held_unit_withdraws_the_request(): void
+    {
+        $this->helper();
+        $claim = $this->heldForA1();
+        $app = $this->apply(['email' => 'ivy@example.test', 'contact_number' => '0733444555']);
+
+        $this->approve($app);
+        $this->assertSame(AccountClaim::STATUS_CANCELLED, $claim->fresh()->status);
+    }
+
+    public function test_a_failed_approval_keeps_the_hold(): void
+    {
+        $this->helper();
+        $claim = $this->heldForA1();
+        $app = $this->apply(['email' => 'ivy@example.test', 'contact_number' => '0733444555']);
+        $occupant = User::create(['first_name' => 'Occ', 'email' => 'occ@example.test', 'role' => USER_ROLE_TENANT, 'status' => 1]);
+        Tenant::create(['user_id' => $occupant->id, 'owner_user_id' => $this->owner->id, 'unit_id' => 7, 'property_id' => 1, 'status' => TENANT_STATUS_ACTIVE]);
+
+        try { $this->approve($app); } catch (\Throwable $e) {}
+        $this->assertTrue($claim->fresh()->isPending());
+    }
+
+    public function test_an_expired_request_comes_back_only_with_a_new_link(): void
+    {
+        $this->helper();
+        $claim = $this->heldForA1();
+        $old = $this->tokenSentTo('0712345678');
+        Carbon::setTestNow(now()->addDays(AccountClaimService::TTL_DAYS + 1));
+
+        $claimId = (int) $this->step1([])['data']['claim_id']; // the owner starts again for the same person
+        $this->assertSame($claim->id, $claimId);               // the same request comes back…
+        $this->assertFalse($this->svc()->accept($old)['ok']);  // …but the old link never works again
+        $this->assertTrue(AccountClaim::find($claimId)->isLive());
+    }
+
+    public function test_saving_the_setup_twice_never_texts_them_twice(): void
+    {
+        $this->helper();
+        $claim = $this->heldForA1();
+        $this->assertTrue($this->step3($claim->id)['status']); // the owner went back and saved again
+
+        $this->assertSame(1, $this->smsTo('0712345678'));
+        $this->assertTrue($this->svc()->accept($this->tokenSentTo('0712345678'))['ok']); // the first link still works
+    }
+
+    public function test_a_placed_tenant_signs_in_to_their_new_home(): void
+    {
+        $hana = $this->helper();
+        $this->heldForA1();
+        $this->svc()->accept($this->tokenSentTo('0712345678'));
+
+        $u = $hana->fresh();
+        $this->assertTrue($u->canSignInAsTenant());
+        $this->assertFalse($u->isAwaitingLandlord());
+        $this->assertFalse($u->isOwnerlessTenant());
+    }
+
+    public function test_a_withdrawal_that_is_rolled_back_keeps_the_document(): void
+    {
+        $this->helper();
+        $claim = $this->heldForA1();
+        $fileId = DB::table('file_managers')->insertGetId(['origin_type' => AccountClaim::class, 'origin_id' => $claim->id, 'file_name' => 'id.pdf', 'folder_name' => 'tenant']);
+        $disk = \Illuminate\Support\Facades\Storage::fake(config('app.STORAGE_DRIVER'));
+        $disk->put('tenant/id.pdf', 'the tenant ID');
+
+        try {
+            DB::transaction(function () {
+                $this->svc()->releaseUnitHold(7, $this->owner->id);
+                throw new \RuntimeException('the approval failed after the release');
+            });
+        } catch (\RuntimeException $e) {}
+        $this->assertTrue($claim->fresh()->isPending());
+        $this->assertNotNull(DB::table('file_managers')->where('id', $fileId)->whereNull('deleted_at')->first());
+        $disk->assertExists('tenant/id.pdf'); // the stored file can't be rolled back, so it must not have gone
+
+        $this->svc()->releaseUnitHold(7, $this->owner->id); // committed this time
+        $this->assertNull(DB::table('file_managers')->where('id', $fileId)->whereNull('deleted_at')->first());
+        $disk->assertMissing('tenant/id.pdf');
+    }
+
+    public function test_the_document_attached_while_waiting_moves_to_the_tenancy(): void
+    {
+        $this->helper();
+        $claim = $this->heldForA1();
+        $fileId = DB::table('file_managers')->insertGetId(['origin_type' => AccountClaim::class, 'origin_id' => $claim->id, 'file_name' => 'id.pdf', 'folder_name' => 'tenant']);
+        $this->svc()->accept($this->tokenSentTo('0712345678'));
+
+        $f = DB::table('file_managers')->find($fileId);
+        $this->assertSame('App\\Models\\Tenant', $f->origin_type);
+        $this->assertSame((int) Tenant::first()->id, (int) $f->origin_id);
+    }
+
+    /* ─────────────── "Not finished yet" ─────────────── */
+
+    public function test_finishing_a_draft_without_a_unit_is_refused(): void
+    {
+        $new = $this->step1(['first_name' => 'Dora', 'email' => 'dora@example.test', 'contact_number' => '0700555666']);
+        $tid = (int) $new['data']['id'];
+
+        $r = $this->step3(null, $tid); // Save pressed (or posted) before a unit was chosen
+        $this->assertFalse($r['status']);
+        $this->assertSame(TENANT_STATUS_DRAFT, (int) Tenant::find($tid)->status);
+
+        $this->assertTrue($this->step2([], null, $tid)['status']);
+        $this->assertTrue($this->step3(null, $tid)['status']);
+        $this->assertSame(TENANT_STATUS_ACTIVE, (int) Tenant::find($tid)->status);
+    }
+
+    public function test_the_drafts_band_opens_three_and_counts_them_all(): void
+    {
+        foreach (range(1, 5) as $i) {
+            $u = User::create(['first_name' => 'Draft' . $i, 'email' => "d{$i}@example.test", 'role' => USER_ROLE_TENANT, 'status' => 1, 'owner_user_id' => $this->owner->id]);
+            Tenant::create(['user_id' => $u->id, 'owner_user_id' => $this->owner->id, 'status' => TENANT_STATUS_DRAFT]);
+        }
+        $this->be($this->owner);
+        $html = view('owner.partials.drafts-note')->render();
+
+        $this->assertStringContainsString('5 tenants not finished yet', $html);
+        $this->assertSame(2, substr_count($html, 'data-draft-more hidden'));
+        $this->assertStringContainsString('Show all 5', $html);
+    }
+
+    public function test_drafts_are_listed_with_finish_and_discard(): void
+    {
+        $hana = $this->helper();
+        $this->ownerAdd(); // no unit chosen: lands as a draft on accept
+        $this->svc()->accept($this->tokenSentTo('0712345678'));
+        $this->be($this->owner);
+
+        $html = view('owner.partials.drafts-note')->render();
+        $this->assertStringContainsString('Hana Helper', $html);
+        $this->assertStringContainsString(route('owner.tenant.edit', Tenant::first()->id), $html);
+        $this->assertStringContainsString(route('owner.tenant.draft.discard'), $html);
+
+        $this->be($this->otherOwner); // never another owner's drafts
+        $this->assertStringNotContainsString('Hana', view('owner.partials.drafts-note')->render());
     }
 }

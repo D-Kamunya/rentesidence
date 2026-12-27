@@ -36,17 +36,36 @@ function stepChange(data) {
     if (data["status"] == true) {
         output = output + data["message"];
         type = "success";
-        // The person already has their own account: a request to join went to them (claim with consent).
-        // Nothing was created, so there is no next step: back to the list, where the request is shown.
-        if (data.data && data.data.claim_sent) {
-            alertAjaxMessage(type, output);
-            setTimeout(function () { window.location.href = $("#tenantListRoute").val(); }, 2600);
-            return;
-        }
         $("input[name='id']").val(data.data.id);
+        // Someone who already has their own account (claim with consent): the owner finishes the whole
+        // setup, held on the request; Save sends it, and their yes makes the tenancy active.
+        if (data.data.claim_id) {
+            $("input[name='claim_id']").val(data.data.claim_id);
+            if (data.data.claim_name) {
+                $("[data-claim-hold-name]").text(data.data.claim_name);
+            }
+            $("[data-claim-hold-note]").removeClass("d-none");
+            $("[data-claim-finish]").val($("[data-claim-finish]").data("send-label"));
+        }
         nextStep(data.data.step);
         alertAjaxMessage(type, output);
     } else {
+        // Soft hold: the unit is waiting for someone else to confirm. Ask; going ahead withdraws that request.
+        var body = data && data.responseJSON ? data.responseJSON : null;
+        if (body && body.data && body.data.hold_warning && typeof csConfirm === "function") {
+            var $form = $("input[name='step'][value='2']").closest("form");
+            csConfirm({
+                title: $("#claimHoldTitle").val() || "Unit on hold",
+                message: body.data.hold_warning,
+                confirmText: $("#claimHoldConfirm").val() || "Go ahead",
+            }).then(function (ok) {
+                if (!ok) return;
+                $form.find("input[name='release_hold']").val("1");
+                $form.trigger("submit");
+                $form.find("input[name='release_hold']").val("");
+            });
+            return;
+        }
         commonHandler(data);
     }
 }
@@ -81,8 +100,10 @@ function getPropertyWithUnitsRes(response) {
         unitsCollection = response.data.units;
         var unitOptionsHtml = response.data.units
             .map(function (opt) {
+                // A unit held for someone who still has to confirm is still choosable (soft hold), but says so.
+                var label = opt.name + (opt.held_for ? " — " + opt.held_for : "");
                 return (
-                    '<option value="' + opt.id + '">' + opt.name + "</option>"
+                    '<option value="' + opt.id + '">' + $("<div>").text(label).html() + "</option>"
                 );
             })
             .join("");
@@ -288,7 +309,13 @@ function goToList(stepClassName) {
         // surfaces a confusing "create first invoice" step that no-ops against the current period.
         var tenantId = $("input[name='id']").val();
         var isEdit = $("input[name='edit_form']").length > 0 && $("input[name='edit_form']").val();
-        if (tenantId && !isEdit) {
+        // A draft finished from the edit page is a NEW tenancy too: it gets the move-in invoice choice.
+        var wasDraft = $("input[name='was_draft']").val() === "1";
+        var claimId = $("input[name='claim_id']").val();
+        if (claimId && !tenantId) {
+            // Held for someone with their own account: choose the first invoice now; it is raised when they accept.
+            listUrl += (listUrl.indexOf("?") === -1 ? "?" : "&") + "first_invoice_claim=" + claimId;
+        } else if (tenantId && (!isEdit || wasDraft)) {
             listUrl += (listUrl.indexOf("?") === -1 ? "?" : "&") + "first_invoice=" + tenantId;
         }
         window.location.href = listUrl;

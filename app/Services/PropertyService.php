@@ -470,6 +470,9 @@ class PropertyService
                     $unit->is_occupied = \App\Models\Tenant::where('unit_id', $unit->id)
                         ->where('status', TENANT_STATUS_ACTIVE)
                         ->exists();
+                    // Soft hold (claim with consent): held for someone who still has to confirm.
+                    $held = app(\App\Services\AccountClaimService::class)->heldClaimForUnit((int) $unit->id, (int) auth()->id());
+                    $unit->held_for = $held ? __('waiting for :name to confirm', ['name' => $held->typedName() ?: __('a tenant')]) : null;
                     return $unit;
                 });
 

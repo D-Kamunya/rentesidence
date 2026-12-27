@@ -199,6 +199,35 @@ class TenantImportWriteTest extends TestCase
         $this->assertSame(1, DB::table('tenants')->where('user_id', 41)->where('owner_user_id', 10)->count()); // the tenancy still lands
     }
 
+    /** Soft hold (2026-12-28): importing someone into a unit held for a pending request withdraws that request. */
+    public function test_importing_into_a_held_unit_withdraws_the_request_waiting_on_it(): void
+    {
+        Schema::create('account_claims', function ($t) {
+            $t->id(); $t->unsignedBigInteger('user_id'); $t->unsignedBigInteger('owner_user_id'); $t->string('kind', 20);
+            $t->unsignedBigInteger('house_hunt_application_id')->nullable(); $t->unsignedBigInteger('tenant_id')->nullable();
+            $t->unsignedBigInteger('property_id')->nullable(); $t->unsignedBigInteger('unit_id')->nullable();
+            $t->json('payload')->nullable(); $t->string('token_hash', 64)->unique(); $t->string('status', 12)->default('pending');
+            $t->timestamp('sent_at')->nullable(); $t->timestamp('expires_at')->nullable(); $t->timestamp('responded_at')->nullable();
+            $t->timestamps();
+        });
+        Schema::create('file_managers', function ($t) {
+            $t->id(); $t->string('origin_type')->nullable(); $t->unsignedBigInteger('origin_id')->nullable(); $t->softDeletes(); $t->timestamps();
+        });
+        DB::table('properties')->insert(['id' => 5, 'owner_user_id' => 10, 'name' => 'Import Court', 'number_of_unit' => 1]);
+        DB::table('property_units')->insert(['id' => 50, 'property_id' => 5, 'unit_name' => 'IT1', 'general_rent' => 18000]);
+        DB::table('account_claims')->insert(['id' => 1, 'user_id' => 77, 'owner_user_id' => 10, 'kind' => 'owner_add', 'unit_id' => 50,
+            'token_hash' => str_repeat('b', 64), 'status' => 'pending', 'expires_at' => now()->addDays(3), 'created_at' => now(), 'updated_at' => now()]);
+        // Another owner's request on their own unit is never touched.
+        DB::table('account_claims')->insert(['id' => 2, 'user_id' => 78, 'owner_user_id' => 20, 'kind' => 'owner_add', 'unit_id' => 2,
+            'token_hash' => str_repeat('c', 64), 'status' => 'pending', 'expires_at' => now()->addDays(3), 'created_at' => now(), 'updated_at' => now()]);
+
+        $this->runImport($this->csv()); // row 1 puts Imani in Import Court / IT1
+
+        $this->assertSame(50, (int) DB::table('tenants')->where('owner_user_id', 10)->whereNotNull('unit_id')->orderBy('id')->value('unit_id'));
+        $this->assertSame('cancelled', DB::table('account_claims')->where('id', 1)->value('status'));
+        $this->assertSame('pending', DB::table('account_claims')->where('id', 2)->value('status'));
+    }
+
     public function test_invites_go_only_to_new_reachable_logins(): void
     {
         $this->runImport($this->csv(), 'email');

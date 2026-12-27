@@ -229,6 +229,7 @@ select.ta-form-control {
 .ta-claim-note { width: 100%; font-size: 12.5px; line-height: 1.5; color: #0C447C; background: var(--blue-light); border: 0.5px solid var(--blue-border); border-radius: 10px; padding: 10px 12px; }
 .ta-claim-note strong { display: block; margin-bottom: 2px; }
 .ta-claim-note--warn { color: #993C1D; background: #FAECE7; border-color: #E8C4B8; }
+.ta-claim-note--hold { color: #7C4A03; background: #FFFAEF; border-color: #F3D9A4; margin-bottom: 8px; }
 .ta-claim-sent { display: block; margin-top: 4px; color: #5F6B7A; }
 .ta-pipe {
     border: 0.5px solid var(--gray-200); border-radius: 9px; padding: 10px 12px;
@@ -823,6 +824,14 @@ select.ta-form-control {
                                     </button>
                                     @endif
                                     @else
+                                    @php $heldClaim = (! $awaiting && ! $paying && (int) $app->status === HOUSE_HUNT_APPLICATION_PENDING) ? ($unitHolds[$app->property_unit_id] ?? null) : null; @endphp
+                                    @if($heldClaim)
+                                    {{-- Soft hold: the owner added someone with their own account for this unit and is waiting for them. --}}
+                                    <div class="ta-claim-note ta-claim-note--hold" data-unit-hold>
+                                        <strong>{{ __(':unit is waiting for :name to confirm.', ['unit' => $unit?->unit_name ?? __('This unit'), 'name' => $heldClaim->typedName() ?: __('a tenant you added')]) }}</strong>
+                                        {{ __('Approving this application gives the unit to this applicant and withdraws that request.') }}
+                                    </div>
+                                    @endif
                                     @if($app->account_confirmed_at && ! $awaiting && ! $paying)
                                     <div class="ta-claim-note" data-claim-confirmed>
                                         <strong>{{ __('Account confirmed.') }}</strong>

@@ -14,8 +14,11 @@ use Illuminate\Support\Facades\Schema;
  *  - kind 'house_hunt': a guest applied with an email or phone that belongs to an account. The application
  *    waits; once confirmed it carries that account (house_hunt_applications.user_id + account_confirmed_at).
  *  - kind 'owner_add': a landlord typed the details of someone who already has an account (a Tenant Helper,
- *    or another landlord's moved-out tenant). Nothing is created until they accept; then a DRAFT tenancy is
- *    made from `payload` (what the landlord typed) and the landlord finishes the wizard.
+ *    or another landlord's moved-out tenant). The landlord finishes the whole wizard first (unit, rent,
+ *    documents, first invoice); all of it is HELD here (`payload`, property_id/unit_id), never on the
+ *    account. When the holder accepts, the tenancy is made ACTIVE in that unit and the first invoice is
+ *    raised; if the unit was let meanwhile, it lands as a DRAFT for the landlord to finish.
+ *    unit_id is a SOFT hold: other assignments warn the landlord, and going ahead withdraws the request.
  *  - status 'accepted' with no message sent: a link proved by logging in (recordLink), kept so the account
  *    stays the holder's own: the landlord can't change its name, email or phone, and deleting or discarding
  *    the tenancy never deletes the account.
@@ -34,6 +37,8 @@ return new class extends Migration
                 $t->string('kind', 20);
                 $t->unsignedBigInteger('house_hunt_application_id')->nullable();
                 $t->unsignedBigInteger('tenant_id')->nullable();
+                $t->unsignedBigInteger('property_id')->nullable();
+                $t->unsignedBigInteger('unit_id')->nullable();
                 $t->json('payload')->nullable();
                 $t->string('token_hash', 64)->unique();
                 $t->string('status', 12)->default('pending');
@@ -45,6 +50,7 @@ return new class extends Migration
                 $t->index(['user_id', 'status']);
                 $t->index(['owner_user_id', 'status']);
                 $t->index('house_hunt_application_id');
+                $t->index(['unit_id', 'status']);
             });
         }
 

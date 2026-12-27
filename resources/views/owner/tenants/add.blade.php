@@ -493,6 +493,8 @@
         background: var(--gray-200);
         transform: translateY(-1px);
     }
+    .ten-claim-note { font-size: 13.5px; line-height: 1.55; color: #0C447C; background: #F3F8FD; border: 1px solid #B5D4F4; border-radius: 12px; padding: 12px 14px; margin: 0 0 16px; }
+    .ten-claim-note strong { display: block; margin-bottom: 2px; }
     /* Buttons are direct children of <form> — no wrapper div */
     form > .ten-btn,
     form > input.ten-btn {
@@ -665,6 +667,7 @@
                                  re-submits step 1 as an UPDATE (not a fresh create) and its own email/phone
                                  don't collide with themselves. stepChange sets every input[name=id]. --}}
                             <input type="hidden" name="id" value="">
+                            <input type="hidden" name="claim_id" value="">
 
                             <div class="ten-section">
                                 <div class="ten-section-title">{{ __('Tenant Information') }}</div>
@@ -834,6 +837,11 @@
 
                     <!-- ====== FIELDSET 2: Screening & Home Details ====== -->
                     <fieldset>
+                        {{-- Claim with consent: this person already has an account; the setup is held until they confirm. --}}
+                        <div class="ten-claim-note d-none" data-claim-hold-note role="status">
+                            <strong><span data-claim-hold-name>{{ __('This person') }}</span> {{ __('already has a Centresidence account.') }}</strong>
+                            {{ __('Finish the setup as usual. When you save, we ask them to confirm, and they become your tenant the moment they accept: nothing to come back to.') }}
+                        </div>
                         <!-- Tenant Screening — cross-network objective lookup (Global Tenant ID) -->
                         <div class="ten-screening-section">
                             <div class="ten-section-title">{{ __('Tenant Screening') }}</div>
@@ -843,7 +851,11 @@
                         <form class="ajax" action="{{ route('owner.tenant.store') }}" method="POST" data-handler="stepChange">
                             @csrf
                             <input type="hidden" name="step" class="d-none" value="2">
+                            <input type="hidden" name="release_hold" value="">
+                            <input type="hidden" id="claimHoldTitle" value="{{ __('This unit is on hold') }}">
+                            <input type="hidden" id="claimHoldConfirm" value="{{ __('Give it to this tenant') }}">
                             <input type="hidden" name="id" value="">
+                            <input type="hidden" name="claim_id" value="">
 
                             <div class="ten-section">
                                 <div class="ten-section-title">{{ __('Home Details') }}</div>
@@ -983,10 +995,16 @@
 
                     <!-- ====== FIELDSET 3: Documents ====== -->
                     <fieldset>
+                        {{-- Claim with consent: this person already has an account; the setup is held until they confirm. --}}
+                        <div class="ten-claim-note d-none" data-claim-hold-note role="status">
+                            <strong><span data-claim-hold-name>{{ __('This person') }}</span> {{ __('already has a Centresidence account.') }}</strong>
+                            {{ __('Finish the setup as usual. When you save, we ask them to confirm, and they become your tenant the moment they accept: nothing to come back to.') }}
+                        </div>
                         <form class="ajax" action="{{ route('owner.tenant.store') }}" method="POST" data-handler="stepChange" enctype="multipart/form-data">
                             @csrf
                             <input type="hidden" name="step" class="d-none" value="3">
                             <input type="hidden" name="id" value="">
+                            <input type="hidden" name="claim_id" value="">
 
                             <div class="ten-section">
                                 <div class="ten-section-title">{{ __('Personal Documents') }}</div>
@@ -1006,7 +1024,7 @@
                             </div>
 
                             <input type="button" name="previous" class="previousStep ten-btn ten-btn-ghost" value="{{ __('Back') }}">
-                            <input type="submit" class="ten-btn ten-btn-primary" value="{{ __('Save') }}">
+                            <input type="submit" class="ten-btn ten-btn-primary" value="{{ __('Save') }}" data-claim-finish data-send-label="{{ __('Save and send request') }}">
                         </form>
                     </fieldset>
 

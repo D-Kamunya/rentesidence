@@ -52,10 +52,18 @@
                     <p class="cs-claim__text">{{ __(':owner wants to add you as their tenant, using the email or phone number on your account.', ['owner' => $ownerName]) }}</p>
                     <div class="cs-claim__facts">
                         <div class="cs-claim__fact"><span>{{ __('Landlord') }}</span><span>{{ $ownerName }}</span></div>
+                        {{-- The setup the landlord finished: what the tenancy will be the moment they confirm. --}}
+                        @if (!empty($unit))<div class="cs-claim__fact" data-claim-home><span>{{ __('Home') }}</span><span>{{ $unit }}@if (!empty($property)), {{ $property }}@endif</span></div>@endif
+                        @if (!empty($terms['rent']))<div class="cs-claim__fact"><span>{{ __('Rent') }}</span><span>{{ $terms['rent'] }}</span></div>@endif
+                        @if (!empty($terms['moveIn']))<div class="cs-claim__fact"><span>{{ __('Starts') }}</span><span>{{ $terms['moveIn'] }}</span></div>@endif
+                        @if (!empty($terms['firstInvoice']))<div class="cs-claim__fact" data-claim-first-invoice><span>{{ __('First invoice') }}</span><span>{{ $terms['firstInvoice'] }}</span></div>
+                        @elseif (!empty($terms['deposit']))<div class="cs-claim__fact"><span>{{ __('Deposit') }}</span><span>{{ $terms['deposit'] }}</span></div>@endif
                         <div class="cs-claim__fact"><span>{{ __('They will see') }}</span><span>{{ __('Your name, email and phone') }}</span></div>
                         <div class="cs-claim__fact"><span>{{ __('Stays yours') }}</span><span>{{ __('Your login and history') }}</span></div>
                     </div>
-                    <p class="cs-claim__text">{{ __('Only confirm if you know this landlord and are renting from them.') }}</p>
+                    <p class="cs-claim__text">{{ !empty($unit)
+                        ? __('Only confirm if you know this landlord and are renting this home from them. Your tenancy starts as soon as you confirm.')
+                        : __('Only confirm if you know this landlord and are renting from them.') }}</p>
                 @endif
 
                 <form method="POST" action="{{ route('account.confirm.accept', ['token' => $token]) }}">
@@ -76,7 +84,11 @@
                 @if ($kind === \App\Models\AccountClaim::KIND_HOUSE_HUNT)
                     <p class="cs-claim__text">{{ __('Your application is now linked to your account. The landlord has been told, and we’ll message you about the next step.') }}</p>
                 @else
-                    <p class="cs-claim__text">{{ __('You’re now linked to your landlord. They will finish setting up your tenancy, and your rent will show when you sign in.') }}</p>
+                    @if (($outcome ?? null) === 'placed' && !empty($unit))
+                        <p class="cs-claim__text" data-claim-placed>{{ __('You’re now a tenant at :home. Your rent and invoices are waiting when you sign in.', ['home' => $unit . (!empty($property) ? ', ' . $property : '')]) }}</p>
+                    @else
+                        <p class="cs-claim__text">{{ __('You’re now linked to your landlord. They will finish setting up your tenancy, and your rent will show when you sign in.') }}</p>
+                    @endif
                 @endif
                 <a class="cs-claim__btn" href="{{ route('login') }}">{{ __('Sign in') }}</a>
 

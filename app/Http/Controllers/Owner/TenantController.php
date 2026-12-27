@@ -45,7 +45,7 @@ class TenantController extends Controller
             $data['subNavAllTenantMMActiveClass'] = 'mm-active';
             $data['subNavAllTenantActiveClass'] = 'active';
             $data['pageTitle'] = __('Tenants');
-            $data['properties'] = $this->propertyService->getAll();
+            $data['properties'] = $this->propertyService->getAll(false); // every property: a dropdown, not the 12-per-page card grid
             if (getOption('app_card_data_show', 1) == 1) {
             $data['tenants'] = $this->tenantService->getActiveAll($request); // pass $request
             }
@@ -239,7 +239,7 @@ class TenantController extends Controller
         //     ? $this->locationService->getCitiesByStateId($data['tenant']->permanent_state_id)->getData()->data->cities
         //     : [];
 
-        $data['properties'] = $this->propertyService->getAll();
+        $data['properties'] = $this->propertyService->getAll(false); // every property (was the 12-per-page grid list: property 13+ couldn't be chosen)
         $data['units'] = $this->propertyService->getPropertyWithUnitsById($data['tenant']->property_id)->getData()->data->units ?? [];
         // The tenant's OWN account (joined with consent): its name, email and phone are theirs to change.
         $data['selfManaged'] = app(\App\Services\AccountClaimService::class)
@@ -271,6 +271,9 @@ class TenantController extends Controller
             // exact amount that would be billed — mirroring the move-in modal.
             ->each(function ($u) use ($depSvc) {
                 $u->resolved_deposit = $depSvc->configuredDepositAmount($u, (float) $u->general_rent);
+                // Soft hold: still choosable, but the option says who it is waiting for.
+                $held = app(\App\Services\AccountClaimService::class)->heldClaimForUnit((int) $u->id, (int) auth()->id());
+                $u->held_for = $held ? ($held->typedName() ?: __('a tenant')) : null;
 
                 $isMonthly = (int) $u->rent_type === PROPERTY_UNIT_RENT_TYPE_MONTHLY;
                 $u->prorate_applies = $isMonthly;
@@ -330,8 +333,13 @@ class TenantController extends Controller
         } catch (\Throwable $e) {
             return back()->with('error', $e->getMessage());
         }
+        // Soft hold: the option named who the unit was waiting for; moving a tenant in withdraws that request.
+        $released = app(\App\Services\AccountClaimService::class)->releaseUnitHold((int) $newUnit->id, (int) auth()->id());
 
         $flash = __('Tenant transferred to :unit. Any standing invoices remain on their account.', ['unit' => $newUnit->unit_name ?? ('#' . $newUnit->id)]);
+        if ($released) {
+            $flash .= ' ' . __('The request to :name for this unit was withdrawn.', ['name' => implode(', ', $released)]);
+        }
 
         // Optional upfront billing for the new unit — reuses the move-in SSOT so the rent line,
         // one-time deposit guard, period idempotency and tenant notification are all identical to
