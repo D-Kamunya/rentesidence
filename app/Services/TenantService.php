@@ -400,7 +400,10 @@ class TenantService
             // and password: never the owner's to change. (The phone is where "resend login details" texts a new
             // password, so an owner editing it could take the account.) Reconnecting simply ignores what was typed.
             $selfManaged = $id != '' && app(\App\Services\AccountClaimService::class)->isPersonsOwnAccount((int) $user->id, (int) auth()->id(), (int) $tenant->id);
-            if ($isRelink) {
+            // Reconnecting an account this owner made that was never used: it's the owner's typing, so what they
+            // type now corrects it (user 2026-12-28). Any used account is kept exactly as it is.
+            $correctable = $isRelink && app(\App\Services\AccountClaimService::class)->isNeverUsedAccountOf((int) $user->id, (int) auth()->id());
+            if ($isRelink && ! $correctable) {
                 // Keep the account exactly as it is.
             } elseif ($selfManaged) {
                 $changed = trim((string) $request->first_name) !== trim((string) $user->first_name)
@@ -425,7 +428,8 @@ class TenantService
             // The plaintext is captured here (the only moment we hold it) so we can send it, then
             // it's never recoverable again. An owner-supplied reset on edit also forces a change.
             $plainPassword = null;
-            if ($id == '' && !$isRelink) {
+            // A corrected never-used account gets a fresh login too: the first one went to the details being corrected.
+            if ($id == '' && (! $isRelink || $correctable)) {
                 // Brand-new account: system password, sent + forced-changed on first login. A relink
                 // reuses an existing account, so we keep their current login (owner can "resend
                 // login details" if the returning tenant forgot it) — never silently reset it.
@@ -512,12 +516,14 @@ class TenantService
             }
             $data = $tenant;
             $data->step = 'nextStep1';
-            if ($isRelink) {
+            if ($isRelink && ! $correctable) {
                 // The wizard shows the account's own details (what was typed is not used).
                 $data->account = $user->only(['first_name', 'last_name', 'email', 'contact_number']);
             }
             $message = $isRelink
-                ? __(':name already had an account — reconnected it and started a new tenancy. Their own name, email, phone and login are kept, and their history carries over.', ['name' => $user->first_name])
+                ? ($correctable
+                    ? __(':name already had an account you made, never used: reconnected it with the details you typed.', ['name' => $user->first_name])
+                    : __(':name already had an account — reconnected it and started a new tenancy. Their own name, email, phone and login are kept, and their history carries over.', ['name' => $user->first_name]))
                 : ($request->id ? __(UPDATED_SUCCESSFULLY) : __(CREATED_SUCCESSFULLY));
             return $this->success($data, $message);
         } catch (Exception $e) {

@@ -124,10 +124,47 @@ class AccountClaimService
         if ($this->isConsentLinked($userId, $ownerId)) {
             return true;
         }
+        // An account this owner made that nobody ever used (a mistaken entry, a typo'd number) stays theirs to correct.
+        if ($this->isNeverUsedAccountOf($userId, $ownerId)) {
+            return false;
+        }
 
         return Tenant::withTrashed()->where('user_id', $userId)
             ->when($tenancyId, fn ($q) => $q->whereKeyNot($tenancyId))
             ->exists();
+    }
+
+    /** Sign-ins are only recorded (users.last_login_at) from Aug–Sep 2026: an older account with none may still have been used. */
+    public const SIGN_IN_TRACKED_FROM = '2026-10-01';
+
+    /**
+     * Made by this owner and never used by anyone (user 2026-12-28): never signed in and still on the temporary
+     * password, created since sign-ins are recorded, every tenancy (deleted ones too) with this owner, never joined
+     * anyone with consent or came from a house-hunt application (the applicant typed those details), and nothing
+     * ever paid. Such an account is the owner's typing, not yet a person's: the owner who made it may correct it,
+     * so a typo'd phone or email doesn't stay locked on a real person's line.
+     */
+    public function isNeverUsedAccountOf(int $userId, int $ownerId): bool
+    {
+        $user = User::withTrashed()->find($userId);
+        if (! $user || (int) $user->owner_user_id !== $ownerId || (int) $user->role !== USER_ROLE_TENANT
+            || ! empty($user->last_login_at) || (int) $user->must_change_password !== 1
+            || ! $user->created_at || $user->created_at->lt(\Carbon\Carbon::parse(self::SIGN_IN_TRACKED_FROM))) {
+            return false;
+        }
+        $tenancies = Tenant::withTrashed()->where('user_id', $userId);
+        if ((clone $tenancies)->where(fn ($q) => $q->whereNull('owner_user_id')->orWhere('owner_user_id', '!=', $ownerId))->exists()) {
+            return false; // another landlord's tenancy, or their own standalone one (made at sign-in)
+        }
+        if ($this->ready() && AccountClaim::where('user_id', $userId)->where('status', AccountClaim::STATUS_ACCEPTED)->exists()) {
+            return false;
+        }
+        if (HouseHuntApplication::withTrashed()->where(fn ($q) => $q->where('user_id', $userId)->orWhere('created_user_id', $userId))->exists()) {
+            return false;
+        }
+
+        return ! \App\Models\Invoice::withTrashed()->whereIn('tenant_id', (clone $tenancies)->select('id'))
+            ->where('status', INVOICE_STATUS_PAID)->exists();
     }
 
     /**

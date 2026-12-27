@@ -31,6 +31,9 @@ class ResetPasswordController extends Controller
     {
         $this->setNewPassword($user, $password);
         app(\App\Services\UserEmailVerifyService::class)->confirm($user);
+        // The reset signs them in: record it, so the account counts as used (an owner may correct only an account
+        // nobody ever used, AccountClaimService::isNeverUsedAccountOf).
+        $user->forceFill(['last_login_at' => now()])->saveQuietly();
     }
 
     /**

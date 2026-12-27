@@ -46,6 +46,8 @@ class TenantImportWriteTest extends TestCase
         $mk('tenants', ['user_id', 'owner_user_id', 'property_id', 'unit_id', 'rent_type', 'due_date', 'lease_start_date', 'lease_end_date',
             'general_rent', 'security_deposit', 'status', 'pay_token', 'rent_bills_from']);
         Schema::table('users', fn ($t) => $t->unique('email')); // as live: a second account on an email is a DB error
+        $mk('house_hunt_applications', ['user_id', 'created_user_id']);
+        Schema::table('users', function ($t) { $t->timestamp('last_login_at')->nullable(); });
         $mk('tenant_details', ['tenant_id']);
         $mk('invoice_types', ['owner_user_id', 'name', 'is_default', 'tax', 'status']);
         $mk('invoices', ['name', 'invoice_no', 'tenant_id', 'owner_user_id', 'property_id', 'property_unit_id', 'month', 'billing_period',
@@ -154,7 +156,7 @@ class TenantImportWriteTest extends TestCase
         $again = $this->runImport(str_replace('18000,monthly,5', '19500,monthly,5', $this->csv()));
 
         $this->assertSame(0, (int) $again->created_count);
-        $this->assertSame(2, (int) $again->updated_count);
+        $this->assertSame(2, (int) $again->updated_count, json_encode($again->error_report) . " c=" . $again->created_count . " s=" . $again->skipped_count . " " . $again->failure_reason);
         $this->assertSame(1, DB::table('properties')->where('owner_user_id', 10)->count());
         $this->assertSame(2, DB::table('tenants')->where('owner_user_id', 10)->count());
         $this->assertSame('19500', (string) (int) DB::table('property_units')->where('unit_name', 'IT1')
