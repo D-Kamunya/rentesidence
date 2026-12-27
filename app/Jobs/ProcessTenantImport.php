@@ -64,20 +64,33 @@ class ProcessTenantImport implements ShouldQueue
             $result  = $service->validateRows((int) $import->owner_user_id, $parsed['rows']);
             $limits  = $service->resolveLimits((int) $import->owner_user_id);
             $channel = $import->options['invite_channel'] ?? 'email';
+            // This period's rent: 'collected' (or in the opening balance) starts billing next period; 'bill' lets the
+            // rent run bill it. An import previewed before the choice existed keeps the old behaviour ('bill').
+            $thisMonth = in_array($import->options['this_month'] ?? null, ['collected', 'bill'], true) ? $import->options['this_month'] : 'bill';
+            $requested = []; // held requests (rows on someone else's account), sent once the rows are written
 
             $created = 0; $updated = 0; $skipped = 0; $processed = 0;
             $errorReport = $import->error_report ?? []; // preview validation errors carry over
             $invites = [];
 
+            $reported = array_flip(array_map(fn ($e) => (int) ($e['line'] ?? 0), $errorReport));
             foreach ($result['rows'] as $r) {
                 if (! empty($r['errors'])) {
-                    continue; // invalid rows are already in the error report; never written
+                    // Never written. Usually already in the preview's report; a row that turned bad since the preview
+                    // (an account appeared, or went live elsewhere) is reported too, never dropped without a reason.
+                    if (! isset($reported[(int) $r['line']])) {
+                        $skipped++;
+                        $errorReport[] = ['line' => $r['line'], 'errors' => $r['errors']];
+                    }
+                    continue;
                 }
 
                 try {
-                    $res = $service->importRow((int) $import->owner_user_id, $r['data'], $limits, $recurring);
+                    $res = $service->importRow((int) $import->owner_user_id, $r['data'], $limits, $recurring, $thisMonth);
 
-                    if ($res['action'] === 'created') {
+                    if ($res['action'] === 'requested') {
+                        $requested[] = (int) $res['claim_id'];
+                    } elseif ($res['action'] === 'created') {
                         $created++;
                     } elseif ($res['action'] === 'updated') {
                         $updated++;
@@ -122,11 +135,27 @@ class ProcessTenantImport implements ShouldQueue
                 'updated_count' => $updated, 'skipped_count' => $skipped,
                 'invites_queued' => count($invites),
                 'error_report'  => $errorReport,
+                'options'       => array_merge($import->options ?? [], ['requested' => count($requested), 'requests_sent' => 0]),
                 'status'        => ($skipped > 0 || (int) $import->error_rows > 0)
                     ? TenantImport::STATUS_COMPLETED_WITH_ERRORS
                     : TenantImport::STATUS_COMPLETED,
                 'finished_at'   => now(),
             ]);
+
+            // Requests go out like Add Tenant's (email + SMS + their bell) unless the owner chose not to notify yet:
+            // then they wait, unsent, under Tenants → "Waiting for them", each with its own Send.
+            if ($channel !== 'none' && $requested) {
+                $claims = app(\App\Services\AccountClaimService::class);
+                $sentCount = 0;
+                foreach (\App\Models\AccountClaim::whereIn('id', $requested)->get() as $claim) {
+                    try {
+                        $sentCount += $claims->finishHold($claim)['sent'] ? 1 : 0;
+                    } catch (\Throwable $e) {
+                        Log::warning('Tenant import request not sent', ['import' => $import->id, 'claim' => $claim->id, 'error' => $e->getMessage()]);
+                    }
+                }
+                $import->update(['options' => array_merge($import->fresh()->options ?? [], ['requests_sent' => $sentCount])]);
+            }
 
             // Fan out invites (separate credit-gated jobs; they bump the invite counters).
             foreach ($invites as $inv) {

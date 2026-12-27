@@ -118,7 +118,7 @@ class InvoiceRecurringService
     public function firstBillablePeriod($tenant): Carbon
     {
         $period = now()->startOfMonth();
-        $lease  = $this->leaseStart($tenant);
+        $lease  = $this->billingStart($tenant);
         return ($lease && $lease->copy()->startOfMonth()->gt($period)) ? $lease->copy()->startOfMonth() : $period;
     }
 
@@ -129,13 +129,62 @@ class InvoiceRecurringService
      */
     public function leaseNotStarted($tenant, int $recurringType): bool
     {
-        $lease = $this->leaseStart($tenant);
+        $lease = $this->billingStart($tenant);
         if (!$lease) {
             return false;
         }
         return $recurringType === INVOICE_RECURRING_TYPE_MONTHLY
             ? $lease->copy()->startOfMonth()->gt(now()->startOfMonth())
             : $lease->copy()->startOfDay()->gt(now()->startOfDay());
+    }
+
+    /**
+     * When rent may start billing: the later of the lease start and rent_bills_from (set when the owner chose
+     * "No charge this period", or an import's "this month already collected"). Every billing path reads this:
+     * the 06:00 run (leaseNotStarted), the first-invoice offer and pay-ahead (firstBillablePeriod).
+     */
+    private function billingStart($tenant): ?Carbon
+    {
+        $lease = $this->leaseStart($tenant);
+        $from  = null;
+        if (! empty($tenant->rent_bills_from)) {
+            try {
+                $from = Carbon::parse($tenant->rent_bills_from);
+            } catch (\Throwable $e) {
+                $from = null;
+            }
+        }
+        if ($lease && $from) {
+            return $from->gt($lease) ? $from : $lease;
+        }
+
+        return $from ?: $lease;
+    }
+
+    /**
+     * Nothing is charged for the tenancy's first billable period: rent starts at the next one, and every billing
+     * path waits for it (the run never bills the skipped period). Monthly → the next month; yearly → next year;
+     * custom → one cycle on. Returns the date rent now starts.
+     */
+    public function startRentNextPeriod($tenant, InvoiceRecurringSetting $setting): Carbon
+    {
+        $period = $this->firstBillablePeriod($tenant);
+        $next = match ((int) $setting->recurring_type) {
+            INVOICE_RECURRING_TYPE_MONTHLY => $period->copy()->addMonthNoOverflow()->startOfMonth(),
+            INVOICE_RECURRING_TYPE_YEARLY  => now()->addYear()->startOfYear(),
+            default                        => now()->startOfDay()->addDays(max(1, (int) $setting->cycle_day)),
+        };
+        if (self::canRecordBillingStart()) {
+            $tenant->forceFill(['rent_bills_from' => $next->toDateString()])->save();
+        }
+
+        return $next;
+    }
+
+    /** Schemas without the column (before the migration runs) simply keep the old behaviour. */
+    private static function canRecordBillingStart(): bool
+    {
+        return \Illuminate\Support\Facades\Schema::hasColumn('tenants', 'rent_bills_from'); // rare: only on a "no charge" choice
     }
 
     private function leaseStart($tenant): ?Carbon
@@ -213,6 +262,8 @@ class InvoiceRecurringService
             'tenant_name'      => trim(optional($tenant->user)->first_name . ' ' . optional($tenant->user)->last_name) ?: __('Tenant'),
             'unit_label'       => optional($tenant->unit)->unit_name ?: ('#' . $tenant->unit_id),
             'period_label'     => $period->format('F Y'),
+            // "No charge this period" starts rent here instead (said on the option, before choosing).
+            'next_period_label' => $isMonthly ? $period->copy()->addMonthNoOverflow()->format('F Y') : null,
             'is_monthly'       => $isMonthly,
             'full_amount'      => $fullAmount,
             'prorate'          => $prorate,   // null when not applicable
@@ -250,7 +301,9 @@ class InvoiceRecurringService
         $includeDeposit = $depositAmount !== null && $depositAmount > 0 && !$depSvc->tenantHasDeposit($tenant->id);
 
         if ($mode === 'skip' && !$includeDeposit) {
-            return ['ok' => true, 'message' => __('No move-in invoice created. Rent will bill on the next cycle.'), 'invoice_id' => null];
+            $skipped = $this->firstBillablePeriod($tenant);
+            $next = $this->startRentNextPeriod($tenant, $setting);
+            return ['ok' => true, 'message' => $this->noChargeMessage($setting, $skipped, $next), 'invoice_id' => null];
         }
 
         // Must match firstInvoiceContext (what the owner was shown) and the cron's lease guard.
@@ -259,8 +312,9 @@ class InvoiceRecurringService
         try {
             if ($mode === 'skip') {
                 // Deposit only — a one-time, non-period invoice (billing_period NULL) so it never
-                // occupies a rent-period slot (which would make the cron skip that month's rent).
+                // occupies a rent-period slot. No rent this period: rent starts at the next one.
                 $invoice = $this->createDepositOnlyInvoice($tenant, $setting, $depositAmount, $depSvc);
+                $this->startRentNextPeriod($tenant, $setting);
             } elseif ($mode === 'full') {
                 $invoice = $this->generateRentInvoiceForPeriod($tenant, $setting, $period);
             } elseif ($mode === 'prorate') {
@@ -314,6 +368,13 @@ class InvoiceRecurringService
                 : __('This tenant already has an invoice for this period — no new one was created.'),
             'invoice_id' => $invoice->id,
         ];
+    }
+
+    private function noChargeMessage(InvoiceRecurringSetting $setting, Carbon $skipped, Carbon $next): string
+    {
+        return (int) $setting->recurring_type === INVOICE_RECURRING_TYPE_MONTHLY
+            ? __('No charge for :period. Rent bills from :next.', ['period' => $skipped->format('F Y'), 'next' => $next->format('F Y')])
+            : __('No charge this period. Rent bills from :next.', ['next' => $next->format('j M Y')]);
     }
 
     /**
@@ -626,7 +687,8 @@ class InvoiceRecurringService
         }
         $amount = (float) $setting->amount;
 
-        $start = now()->startOfMonth();
+        // Never a month before rent starts (a later lease, or "No charge this period").
+        $start = $this->firstBillablePeriod($tenant);
         $end   = $start->copy()->addMonths($count - 1)->endOfMonth();
 
         $existing = Invoice::where('property_unit_id', $setting->property_unit_id)

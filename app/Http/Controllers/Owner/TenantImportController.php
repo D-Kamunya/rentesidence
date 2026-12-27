@@ -130,23 +130,31 @@ class TenantImportController extends Controller
             return redirect()->route('owner.tenant.import.status', $import->id);
         }
 
-        $request->validate(['invite_channel' => 'required|in:email,sms,both,none']);
-        $channel = $request->invite_channel;
+        $request->validate([
+            'invite_channel' => 'required|in:email,sms,both,none',
+            'this_month'     => 'nullable|in:collected,bill',
+        ]);
+        $channel   = $request->invite_channel;
+        $thisMonth = $request->input('this_month', 'collected');
 
-        // SMS pre-check: block the start (prompt a top-up) if the SMS invites can't be covered.
-        if (in_array($channel, ['sms', 'both'], true)) {
-            $need    = (int) ($import->summary['sms_invites'] ?? 0);
+        // SMS pre-check: block the start (prompt a top-up) if the SMS invites can't be covered. A request to
+        // someone with their own account always goes by SMS too (as from Add Tenant), whatever the invite channel.
+        $requests = $channel === 'none' ? 0 : (int) ($import->summary['requests'] ?? 0);
+        if (in_array($channel, ['sms', 'both'], true) || $requests > 0) {
+            $need    = (in_array($channel, ['sms', 'both'], true) ? (int) ($import->summary['sms_invites'] ?? 0) : 0) + $requests;
             $balance = SmsCreditsService::balance(auth()->id());
             if ($need > $balance) {
-                return back()->with('error', __(
-                    'This import would send :need SMS invite(s) but you have :bal SMS credit(s). Top up :short more, or choose Email invites.',
-                    ['need' => $need, 'bal' => $balance, 'short' => $need - $balance]
-                ))->with('sms_topup', true);
+                return back()->with('error', $requests > 0
+                    ? __('This import would send :need SMS message(s), :req of them requests to tenants who already have an account, but you have :bal SMS credit(s). Top up :short more, or choose “Don’t notify yet” and send the requests later.',
+                        ['need' => $need, 'req' => $requests, 'bal' => $balance, 'short' => $need - $balance])
+                    : __('This import would send :need SMS invite(s) but you have :bal SMS credit(s). Top up :short more, or choose Email invites.',
+                        ['need' => $need, 'bal' => $balance, 'short' => $need - $balance])
+                )->with('sms_topup', true);
             }
         }
 
         $import->update([
-            'options' => array_merge($import->options ?? [], ['invite_channel' => $channel]),
+            'options' => array_merge($import->options ?? [], ['invite_channel' => $channel, 'this_month' => $thisMonth]),
             'status'  => TenantImport::STATUS_PROCESSING,
         ]);
 
@@ -179,6 +187,7 @@ class TenantImportController extends Controller
             'created'        => (int) $import->created_count,
             'updated'        => (int) $import->updated_count,
             'skipped'        => (int) $import->skipped_count,
+            'requested'      => (int) (($import->options ?? [])['requested'] ?? 0),
             'error_rows'     => (int) $import->error_rows,
             'invites_queued' => (int) $import->invites_queued,
             'invites_sent'   => (int) $import->invites_sent,

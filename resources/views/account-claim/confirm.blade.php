@@ -58,6 +58,7 @@
                         @if (!empty($terms['moveIn']))<div class="cs-claim__fact"><span>{{ __('Starts') }}</span><span>{{ $terms['moveIn'] }}</span></div>@endif
                         @if (!empty($terms['firstInvoice']))<div class="cs-claim__fact" data-claim-first-invoice><span>{{ __('First invoice') }}</span><span>{{ $terms['firstInvoice'] }}</span></div>
                         @elseif (!empty($terms['deposit']))<div class="cs-claim__fact"><span>{{ __('Deposit') }}</span><span>{{ $terms['deposit'] }}</span></div>@endif
+                        @if (!empty($terms['openingBalance']))<div class="cs-claim__fact"><span>{{ __('Balance carried over') }}</span><span>{{ $terms['openingBalance'] }}</span></div>@endif
                         <div class="cs-claim__fact"><span>{{ __('They will see') }}</span><span>{{ __('Your name, email and phone') }}</span></div>
                         <div class="cs-claim__fact"><span>{{ __('Stays yours') }}</span><span>{{ __('Your login and history') }}</span></div>
                     </div>

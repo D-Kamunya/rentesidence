@@ -59,6 +59,7 @@ class ClaimWithConsentTest extends TestCase
             $t->date('lease_end_date')->nullable(); $t->integer('due_date')->nullable();
             $t->unsignedTinyInteger('late_fee_type')->nullable(); $t->decimal('late_fee', 14, 2)->nullable();
             $t->decimal('incident_receipt', 14, 2)->nullable(); $t->unsignedBigInteger('image_id')->nullable();
+            $t->date('rent_bills_from')->nullable();
         });
         Schema::table('tenant_details', function ($t) {
             foreach (['permanent', 'previous'] as $k) {
@@ -114,6 +115,13 @@ class ClaimWithConsentTest extends TestCase
     }
 
     /* ─────────────── helpers ─────────────── */
+
+    /** The owner put someone else in A1 by another route, so a yes can only make a draft. */
+    private function letA1Meanwhile(): void
+    {
+        $other = User::create(['first_name' => 'Otto', 'email' => 'otto' . uniqid() . '@example.test', 'role' => USER_ROLE_TENANT, 'status' => 1, 'owner_user_id' => $this->owner->id]);
+        Tenant::create(['user_id' => $other->id, 'owner_user_id' => $this->owner->id, 'property_id' => 1, 'unit_id' => 7, 'status' => TENANT_STATUS_ACTIVE]);
+    }
 
     private function helper(array $attrs = []): User
     {
@@ -531,7 +539,7 @@ class ClaimWithConsentTest extends TestCase
      * The owner adds someone who already has an account and SAVES the wizard (which sends the request).
      * Without $unit the setup stops at step 1 (the person lands as a draft when they accept).
      */
-    private function ownerAdd(array $fields = [], bool $unit = false, array $unitFields = []): AccountClaim
+    private function ownerAdd(array $fields = [], bool $unit = true, array $unitFields = []): AccountClaim
     {
         $r = $this->step1($fields);
         $this->assertTrue($r['status'], $r['message']);
@@ -565,19 +573,21 @@ class ClaimWithConsentTest extends TestCase
         $this->assertSame(AccountClaim::KIND_OWNER_ADD, $claim->kind);
         $this->assertSame('Nurse', $claim->payload['job']);
 
+        $this->assertTrue($this->step2([], $claim->id)['status']); // the home and rent
         $this->assertTrue($this->step3($claim->id)['status']); // Save
         $this->assertSame(1, $this->smsTo('0712345678'));
         $this->assertSame(0, Tenant::count());
     }
 
-    public function test_accepting_makes_a_draft_for_the_owner_from_what_they_typed(): void
+    public function test_accepting_carries_what_the_owner_typed_into_the_tenancy(): void
     {
         $hana = $this->helper();
         $this->ownerAdd();
+        $this->letA1Meanwhile(); // the draft path, where what was typed is all there is
 
         $this->assertTrue($this->svc()->accept($this->tokenSentTo('0712345678'))['ok']);
 
-        $tenant = Tenant::first();
+        $tenant = Tenant::where('user_id', $hana->id)->first();
         $this->assertSame($hana->id, (int) $tenant->user_id);
         $this->assertSame($this->owner->id, (int) $tenant->owner_user_id);
         $this->assertSame(TENANT_STATUS_DRAFT, (int) $tenant->status);
@@ -656,10 +666,26 @@ class ClaimWithConsentTest extends TestCase
     {
         $hana = $this->helper(['email' => null, 'contact_number' => null]);
         $claim = $this->svc()->holdForOwnerAdd((int) $this->owner->id, $hana, ['first_name' => 'Hana', 'last_name' => 'H']);
+        $claim->forceFill(['unit_id' => 7, 'property_id' => 1])->save();
         $this->svc()->finishHold($claim, null);
 
         $this->assertSame([$claim->id], $this->svc()->pendingForHolder($hana)->pluck('id')->all());
         $this->assertSame(1, DB::table('notifications')->where('user_id', $hana->id)->count());
+    }
+
+    public function test_a_request_is_only_sent_once_its_home_is_chosen(): void
+    {
+        $hana = $this->helper();
+        $claimId = (int) $this->step1([])['data']['claim_id'];
+
+        $r = $this->step3($claimId); // straight to Save, no unit
+        $this->assertFalse($r['status']);
+        $this->assertStringContainsString('Choose the unit and rent first', $r['message']);
+        $this->assertNull(AccountClaim::find($claimId)->sent_at);
+        $this->assertSame(0, $this->smsTo('0712345678'));
+
+        $this->expectException(\App\Exceptions\AccountClaimRefused::class);
+        $this->svc()->resend(AccountClaim::find($claimId)); // the "Send" button can't skip it either
     }
 
     public function test_a_setup_the_landlord_has_not_sent_is_neither_shown_nor_answerable(): void
@@ -796,12 +822,46 @@ class ClaimWithConsentTest extends TestCase
         $this->assertFalse($this->svc()->isPersonsOwnAccount((int) Tenant::find($fresh)->user_id, (int) $this->owner->id, $fresh));
     }
 
+    /** An owner only ever deletes a tenancy, never the account (user 2026-12-28), even a mistaken entry. */
+    public function test_deleting_a_tenancy_never_deletes_the_account_even_a_mistaken_entry(): void
+    {
+        $tenancy = (int) $this->step1(['first_name' => 'Nora', 'last_name' => 'New', 'email' => 'nora@example.test', 'contact_number' => '0711000222'])['data']['id'];
+        $userId = (int) Tenant::find($tenancy)->user_id;
+
+        $this->be($this->owner);
+        $r = (new TenantService())->delete(new Request(['tenant_id' => $tenancy, 'email' => 'nora@example.test']))->getData(true);
+        $this->assertTrue($r['status']);
+
+        $u = User::withTrashed()->find($userId);
+        $this->assertFalse($u->trashed()); // before: deleted with a "bare mis-entry"
+        $u->ensureStandaloneTenancy();
+        $this->assertTrue($u->fresh()->canSignInAsTenant()); // the account works with no tenancy
+        $this->assertNotNull(Tenant::withTrashed()->find($tenancy)->deleted_at); // the tenancy is what goes
+    }
+
+    public function test_discarding_a_draft_never_deletes_the_account(): void
+    {
+        $tenancy = (int) $this->step1(['first_name' => 'Nora', 'last_name' => 'New', 'email' => 'nora@example.test', 'contact_number' => '0711000222'])['data']['id'];
+        $userId = (int) Tenant::find($tenancy)->user_id;
+
+        $this->be($this->owner);
+        $this->assertTrue((new TenantService())->discardDraft($tenancy)->getData(true)['status']);
+
+        $u = User::withTrashed()->find($userId);
+        $this->assertNotNull($u); // before: force-deleted
+        $this->assertFalse($u->trashed());
+        $this->assertNull(Tenant::withTrashed()->find($tenancy));
+        $u->ensureStandaloneTenancy();
+        $this->assertTrue($u->fresh()->canSignInAsTenant());
+    }
+
     public function test_discarding_a_consent_draft_never_deletes_the_holders_account(): void
     {
         $hana = $this->helper();
         $this->ownerAdd();
+        $this->letA1Meanwhile();
         $this->svc()->accept($this->tokenSentTo('0712345678'));
-        $tenant = Tenant::first();
+        $tenant = Tenant::where('user_id', $hana->id)->first();
 
         $this->be($this->owner);
         $r = (new TenantService())->discardDraft($tenant->id)->getData(true);
@@ -1036,7 +1096,70 @@ class ClaimWithConsentTest extends TestCase
         $this->assertTrue($this->svc()->accept($this->tokenSentTo('0712345678'))['ok']);
         $this->assertSame(TENANT_STATUS_ACTIVE, (int) Tenant::first()->status);
         $this->assertSame(0, \App\Models\Invoice::count());
-        $this->assertTrue(DB::table('notifications')->where('body', 'like', '%rent bills on the next cycle%')->exists());
+        // No charge for the first period really means none: the rent run waits for the next one.
+        $this->assertNotNull(Tenant::first()->rent_bills_from);
+        $this->assertTrue(DB::table('notifications')->where('body', 'like', '%Rent bills from%')->exists());
+    }
+
+    /** A request from a bulk import: its answer for the import month's rent and its opening balance, as the import holds them. */
+    private function heldFromImport(string $mode, float $openingBalance = 0): AccountClaim
+    {
+        $claim = $this->heldForA1([], null);
+        $p = (array) $claim->payload;
+        $p['first_invoice'] = ['mode' => $mode, 'custom_amount' => null, 'deposit_amount' => null, 'import_period' => '2026-12-01'];
+        if ($openingBalance > 0) {
+            $p['opening_balance'] = $openingBalance;
+        }
+        $claim->payload = $p;
+        $claim->save();
+
+        return $claim;
+    }
+
+    public function test_an_import_request_accepted_in_the_import_month_skips_it_and_raises_the_opening_balance(): void
+    {
+        $this->helper();
+        $claim = $this->heldFromImport('skip', 4500);
+        $this->assertSame('KES 4,500.00', $this->svc()->describe($claim)['terms']['openingBalance'] ?? null); // shown before the yes
+
+        $this->assertTrue($this->svc()->accept($this->tokenSentTo('0712345678'))['ok']);
+        $t = Tenant::where('owner_user_id', $this->owner->id)->first();
+        $this->assertSame('2027-01-01', substr((string) $t->rent_bills_from, 0, 10));
+        $invoices = \App\Models\Invoice::where('tenant_id', $t->id)->get();
+        $this->assertCount(1, $invoices);                       // the balance, no rent for December
+        $this->assertEquals(4500, $invoices[0]->amount);
+        $this->assertNull($invoices[0]->billing_period);
+        $this->assertTrue(DB::table('notifications')->where('user_id', $this->owner->id)->where('body', 'like', '%opening balance%')->exists());
+    }
+
+    /** "Already collected" was said of the import month: accepted in January, January's rent is owed and billed. */
+    public function test_an_import_request_accepted_in_a_later_month_bills_that_month(): void
+    {
+        $this->helper();
+        $claim = $this->heldFromImport('skip');
+        Carbon::setTestNow(Carbon::parse('2027-01-03 09:00:00'));
+        $this->assertStringContainsString('rent', $this->svc()->describe($claim->fresh())['terms']['firstInvoice']); // not "no charge"
+        $this->assertStringNotContainsString('no charge', $this->svc()->describe($claim->fresh())['terms']['firstInvoice']);
+
+        $this->assertTrue($this->svc()->accept($this->tokenSentTo('0712345678'))['ok']);
+        $t = Tenant::where('owner_user_id', $this->owner->id)->first();
+        $this->assertNull($t->rent_bills_from);
+        $inv = \App\Models\Invoice::where('tenant_id', $t->id)->first();
+        $this->assertNotNull($inv);
+        $this->assertSame('2027-01-01', substr((string) $inv->billing_period, 0, 10));
+    }
+
+    public function test_an_unbilled_import_month_before_a_late_yes_is_named_to_the_owner(): void
+    {
+        $this->helper();
+        $this->heldFromImport('full');
+        Carbon::setTestNow(Carbon::parse('2027-01-03 09:00:00'));
+
+        $this->assertTrue($this->svc()->accept($this->tokenSentTo('0712345678'))['ok']);
+        $t = Tenant::where('owner_user_id', $this->owner->id)->first();
+        $this->assertSame(1, \App\Models\Invoice::where('tenant_id', $t->id)->count()); // January, never December silently
+        $this->assertTrue(DB::table('notifications')->where('user_id', $this->owner->id)
+            ->where('body', 'like', '%Rent for December 2026 wasn’t billed%')->exists());
     }
 
     public function test_no_choice_made_means_no_invoice_and_the_owner_is_pointed_to_raise_one(): void
@@ -1370,13 +1493,14 @@ class ClaimWithConsentTest extends TestCase
     public function test_drafts_are_listed_with_finish_and_discard(): void
     {
         $hana = $this->helper();
-        $this->ownerAdd(); // no unit chosen: lands as a draft on accept
+        $this->ownerAdd();
+        $this->letA1Meanwhile();
         $this->svc()->accept($this->tokenSentTo('0712345678'));
         $this->be($this->owner);
 
         $html = view('owner.partials.drafts-note')->render();
         $this->assertStringContainsString('Hana Helper', $html);
-        $this->assertStringContainsString(route('owner.tenant.edit', Tenant::first()->id), $html);
+        $this->assertStringContainsString(route('owner.tenant.edit', Tenant::where('user_id', $hana->id)->first()->id), $html);
         $this->assertStringContainsString(route('owner.tenant.draft.discard'), $html);
 
         $this->be($this->otherOwner); // never another owner's drafts

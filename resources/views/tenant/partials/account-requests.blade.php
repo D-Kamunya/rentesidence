@@ -47,6 +47,7 @@
             @if (!empty($d['terms']['moveIn']))<div class="acr__fact"><span>{{ __('Starts') }}</span><span>{{ $d['terms']['moveIn'] }}</span></div>@endif
             @if (!empty($d['terms']['firstInvoice']))<div class="acr__fact"><span>{{ __('First invoice') }}</span><span>{{ $d['terms']['firstInvoice'] }}</span></div>
             @elseif (!empty($d['terms']['deposit']))<div class="acr__fact"><span>{{ __('Deposit') }}</span><span>{{ $d['terms']['deposit'] }}</span></div>@endif
+            @if (!empty($d['terms']['openingBalance']))<div class="acr__fact"><span>{{ __('Balance carried over') }}</span><span>{{ $d['terms']['openingBalance'] }}</span></div>@endif
         </div>
         <div class="acr__actions">
             <form method="POST" action="{{ route('tenant.account-request.accept', $acClaim->id) }}">
