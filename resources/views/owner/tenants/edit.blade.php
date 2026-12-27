@@ -687,23 +687,29 @@
                                 <!-- Personal Information -->
                                 <div class="ten-inner-card">
                                     <div class="ten-inner-title">{{ __('Personal Information') }}</div>
+                                    @if(!empty($selfManaged))
+                                    <div data-self-managed style="padding:11px 12px;margin:0 0 14px;border:0.5px solid #d7e3f2;background:#F5F9FD;border-radius:8px;font-size:12.5px;color:#0C447C;line-height:1.45;display:flex;gap:7px;align-items:flex-start;">
+                                        <i class="ri-user-shared-line" style="margin-top:1px;"></i>
+                                        <span>{{ __(':name joined with their own Centresidence account, so their name, email, phone and login are theirs to change in their profile.', ['name' => $tenant->first_name]) }}</span>
+                                    </div>
+                                    @endif
                                     <div class="row">
                                         <div class="col-md-6">
                                             <div class="ten-field">
                                                 <label class="ten-label">{{ __('First Name') }}</label>
-                                                <input type="text" name="first_name" value="{{ $tenant->first_name }}" class="ten-input form-control" role="alert" placeholder="{{ __('First Name') }}">
+                                                <input type="text" name="first_name" value="{{ $tenant->first_name }}" class="ten-input form-control" @if(!empty($selfManaged)) readonly style="background:#F3F4F6;cursor:not-allowed;" @endif role="alert" placeholder="{{ __('First Name') }}">
                                             </div>
                                         </div>
                                         <div class="col-md-6">
                                             <div class="ten-field">
                                                 <label class="ten-label">{{ __('Last Name') }}</label>
-                                                <input type="text" name="last_name" value="{{ $tenant->last_name }}" class="ten-input form-control" placeholder="{{ __('Last Name') }}">
+                                                <input type="text" name="last_name" value="{{ $tenant->last_name }}" class="ten-input form-control" @if(!empty($selfManaged)) readonly style="background:#F3F4F6;cursor:not-allowed;" @endif placeholder="{{ __('Last Name') }}">
                                             </div>
                                         </div>
                                         <div class="col-md-6">
                                             <div class="ten-field">
                                                 <label class="ten-label">{{ __('Contact Number') }}</label>
-                                                <input type="text" name="contact_number" value="{{ $tenant->contact_number }}" class="ten-input form-control" placeholder="{{ __('Contact Number') }}">
+                                                <input type="text" name="contact_number" value="{{ $tenant->contact_number }}" class="ten-input form-control" @if(!empty($selfManaged)) readonly style="background:#F3F4F6;cursor:not-allowed;" @endif placeholder="{{ __('Contact Number') }}">
                                             </div>
                                         </div>
                                         <div class="col-md-6">
@@ -727,7 +733,7 @@
                                         <div class="col-md-6">
                                             <div class="ten-field">
                                                 <label class="ten-label">{{ __('Email') }}</label>
-                                                <input type="email" name="email" value="{{ $tenant->email }}" class="ten-input form-control" placeholder="{{ __('Email') }}">
+                                                <input type="email" name="email" value="{{ $tenant->email }}" class="ten-input form-control" @if(!empty($selfManaged)) readonly style="background:#F3F4F6;cursor:not-allowed;" @endif placeholder="{{ __('Email') }}">
                                             </div>
                                         </div>
                                         <div class="col-md-6">
@@ -735,7 +741,9 @@
                                                 <label class="ten-label">{{ __('Password') }}</label>
                                                 <div style="padding:11px 12px;border:0.5px solid #d7e3f2;background:#F5F9FD;border-radius:8px;font-size:12px;color:#0C447C;line-height:1.45;display:flex;gap:7px;align-items:flex-start;">
                                                     <i class="ri-shield-keyhole-line" style="margin-top:1px;"></i>
-                                                    <span>{{ __('Managed by the tenant. To reset it, use "Resend Login" on their profile — a new password is generated and sent by email & SMS.') }}</span>
+                                                    <span>{{ !empty($selfManaged)
+                                                        ? __('Managed by the tenant on their own account. If they forget it, they reset it from the sign-in page.')
+                                                        : __('Managed by the tenant. To reset it, use "Resend Login" on their profile — a new password is generated and sent by email & SMS.') }}</span>
                                                 </div>
                                             </div>
                                         </div>

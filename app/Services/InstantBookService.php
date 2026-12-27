@@ -270,16 +270,17 @@ class InstantBookService
                 return $this->manual(__('you are out of agreements this month — top up to keep instant booking running'));
             }
 
-            // ACCOUNT-TAKEOVER GUARD: approval reuses an existing account matched by email and updates
-            // its phone — the phone the signing code goes to. Without the owner's eyes, only reuse an
-            // account the applicant is LOGGED INTO (and whose email they applied with).
+            // ACCOUNT-TAKEOVER GUARD: only book onto an account the applicant PROVED is theirs: they were
+            // logged into it and applied with its email, or they confirmed through the link sent to the
+            // account's own email and phone (account_confirmed_at). A guest whose email OR phone belongs to
+            // an account waits for that confirmation (AccountClaimService); it books itself once confirmed.
             if ($app->user_id) {
                 $u = User::find($app->user_id);
-                if (! $u || strcasecmp((string) $u->email, (string) $app->email) !== 0) {
+                if (! $u || (! $app->account_confirmed_at && strcasecmp((string) $u->email, (string) $app->email) !== 0)) {
                     return $this->manual(__('the applicant applied with an email that is not their account email'));
                 }
-            } elseif (User::where('email', $app->email)->exists()) {
-                return $this->manual(__('an account already exists for :email — confirm it is really them', ['email' => $app->email]));
+            } elseif (app(AccountClaimService::class)->matchAccounts($app->email, $app->contact_number)->isNotEmpty()) {
+                return $this->manual(__('the applicant already has an account, so they must confirm it’s them before booking'));
             }
 
             // ONE LIVE HOLD PER PHONE — nobody squats several units at once.

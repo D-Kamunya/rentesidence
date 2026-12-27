@@ -31,7 +31,7 @@
                 <li class="{{ @$navInviteLandlordMMActiveClass }}">
                     <a href="{{ route('tenant.invite-landlord.index') }}" class="{{ @$navInviteLandlordActiveClass }}">
                         <i class="ri-user-shared-line"></i>
-                        <span>{{ empty($ownerless) ? __('Refer a Landlord') : __('Invite Your Landlord') }}</span>
+                        <span>{{ (empty($ownerless) || auth()->user()->isAwaitingLandlord()) ? __('Refer a Landlord') : __('Invite Your Landlord') }}</span>
                     </a>
                 </li>
                 @endif

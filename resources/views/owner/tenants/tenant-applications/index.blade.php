@@ -226,6 +226,10 @@ select.ta-form-control {
 
 /* ── Screening + agreement pipeline blocks ──────────────────────────── */
 .ta-badge-awaiting { background: var(--blue-light); color: var(--blue); border: 0.5px solid var(--blue-border); }
+.ta-claim-note { width: 100%; font-size: 12.5px; line-height: 1.5; color: #0C447C; background: var(--blue-light); border: 0.5px solid var(--blue-border); border-radius: 10px; padding: 10px 12px; }
+.ta-claim-note strong { display: block; margin-bottom: 2px; }
+.ta-claim-note--warn { color: #993C1D; background: #FAECE7; border-color: #E8C4B8; }
+.ta-claim-sent { display: block; margin-top: 4px; color: #5F6B7A; }
 .ta-pipe {
     border: 0.5px solid var(--gray-200); border-radius: 9px; padding: 10px 12px;
     background: var(--gray-50); font-size: 12px; color: var(--gray-700); margin-top: 6px;
@@ -484,6 +488,10 @@ select.ta-form-control {
                             $agr      = $app->agreement;
                             $lookup   = $app->screened_at ? $app->screeningLookup : null;
                             $moveInv  = $paying ? $app->moveInInvoice : null;
+                            // Claim with consent: the applicant's details belong to an account; its holder must confirm.
+                            $claim    = (! $awaiting && ! $paying) ? ($accountClaims[$app->id] ?? null) : null;
+                            $confirming = $claim && $claim->status === \App\Models\AccountClaim::STATUS_PENDING;
+                            $notThem    = $claim && $claim->status === \App\Models\AccountClaim::STATUS_DECLINED && ! $app->account_confirmed_at;
                         @endphp
 
                         <div class="col-12 col-md-6 col-xl-4 ta-card-col">
@@ -505,6 +513,11 @@ select.ta-form-control {
                                     <span class="ta-badge ta-badge-awaiting">
                                         <span style="width:5px;height:5px;border-radius:50%;display:inline-block;background:var(--blue)"></span>
                                         {{ __('Awaiting signature') }}
+                                    </span>
+                                    @elseif($confirming)
+                                    <span class="ta-badge ta-badge-awaiting" data-claim-badge>
+                                        <span style="width:5px;height:5px;border-radius:50%;display:inline-block;background:var(--blue)"></span>
+                                        {{ __('Confirming account') }}
                                     </span>
                                     @else
                                     <span class="ta-badge ta-badge-pending">
@@ -786,7 +799,36 @@ select.ta-form-control {
                                             </button>
                                             @endif
                                         </div>
+                                    @elseif($confirming || $notThem)
+                                    {{-- Claim with consent: their email or phone belongs to an existing account. Approval
+                                         waits until its holder confirms on the link sent to the account's own email + phone. --}}
+                                    <div class="ta-claim-note {{ $notThem ? 'ta-claim-note--warn' : '' }}" data-claim-note>
+                                        @if($notThem)
+                                            <strong>{{ __('The account holder says this wasn’t them.') }}</strong>
+                                            {{ __('This email or phone number belongs to someone else’s account, and they said they didn’t apply. Reject it, or ask the applicant to apply again with their own email and phone number.') }}
+                                        @else
+                                            <strong>{{ __('Waiting for them to confirm their account.') }}</strong>
+                                            {{ __('This applicant’s email or phone number is already on a Centresidence account. We sent a link to that account’s own email and phone; you can approve once they confirm.') }}
+                                            @if(! $claim->isLive())
+                                                <span class="ta-claim-sent" style="color:#854F0B;font-weight:600;">{{ __('The link has expired. Resend it to try again.') }}</span>
+                                            @elseif($claim->sent_at)
+                                                <span class="ta-claim-sent">{{ __('Last sent :when.', ['when' => $claim->sent_at->diffForHumans()]) }}</span>
+                                            @endif
+                                        @endif
+                                    </div>
+                                    @if($confirming)
+                                    <button type="button" class="ta-btn ta-btn-ghost" data-claim-resend
+                                            data-paused-lock onclick="taAction(@js(route('owner.tenant.applications.resend-confirmation', $app->id)), null)">
+                                        {{ __('Resend link') }}
+                                    </button>
+                                    @endif
                                     @else
+                                    @if($app->account_confirmed_at && ! $awaiting && ! $paying)
+                                    <div class="ta-claim-note" data-claim-confirmed>
+                                        <strong>{{ __('Account confirmed.') }}</strong>
+                                        {{ __('The applicant confirmed this is their Centresidence account. Approving uses the name, email and phone on that account, which may differ from what was typed here.') }}
+                                    </div>
+                                    @endif
                                     {{-- Assign → opens assign modal --}}
                                     <button type="button"
                                             class="ta-btn ta-btn-primary"

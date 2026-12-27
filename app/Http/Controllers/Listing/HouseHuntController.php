@@ -301,6 +301,22 @@ class HouseHuntController extends Controller
 
             DB::commit();
 
+            // Claim with consent: a guest whose email or phone belongs to an account is never linked to it
+            // silently. Its holder gets a "Was this you?" link on the account's OWN email and phone; the
+            // owner sees the application waiting for it. The applicant sees the same reply as anyone
+            // (no hint that an account exists).
+            if (auth()->guest() && $unitOwnerId) {
+                try {
+                    $claims  = app(\App\Services\AccountClaimService::class);
+                    $matches = $claims->matchAccounts($application->email, $application->contact_number);
+                    if ($matches->count() === 1 && ! $claims->notLinkableReason($matches->first(), $unitOwnerId)) {
+                        $claims->requestForApplication($application, $matches->first(), $unitOwnerId);
+                    }
+                } catch (\Throwable $e) {
+                    \Illuminate\Support\Facades\Log::warning('Account confirmation request failed', ['application_id' => $application->id, 'error' => $e->getMessage()]);
+                }
+            }
+
             // Guests are offered a free account on the success screen (never created for them).
             $join = auth()->guest() ? ['join_url' => route('tenant.join', ['for' => 'moving', 'email' => $application->email])] : [];
 
