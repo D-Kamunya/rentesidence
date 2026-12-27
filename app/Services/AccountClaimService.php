@@ -279,6 +279,7 @@ class AccountClaimService
      */
     public function finishHold(AccountClaim $claim, $file = null): array
     {
+        $this->assertReadyToSend($claim);
         if ($file) {
             $upload = (new \App\Models\FileManager())->upload('Tenant', $file);
             if (! $upload['status']) {
@@ -396,6 +397,7 @@ class AccountClaimService
             'tenant_name'        => $claim->typedName() ?: __('Tenant'),
             'unit_label'         => $unit->unit_name ?: ('#' . $unit->id),
             'period_label'       => $period->format('F Y'),
+            'next_period_label'  => $isMonthly ? $period->copy()->addMonthNoOverflow()->format('F Y') : null,
             'is_monthly'         => $isMonthly,
             'full_amount'        => $full,
             'prorate'            => ($isMonthly && $moveIn->day > 1) ? $svc->proratedRent($full, $moveIn) : null,
@@ -434,7 +436,7 @@ class AccountClaimService
             $name = $claim->typedName() ?: __('they');
 
             return ['ok' => true, 'message' => $mode === 'skip' && ! $depositAmount
-                ? __('Saved. Rent bills on the next cycle once :name accepts.', ['name' => $name])
+                ? __('Saved. No charge for their first period: rent bills from the next one once :name accepts.', ['name' => $name])
                 : __('Saved. We’ll raise the first invoice the moment :name accepts.', ['name' => $name])];
         }
 
@@ -482,12 +484,24 @@ class AccountClaimService
         if ($claim->sent_at && $claim->sent_at->gt(now()->subMinutes(self::RESEND_COOLDOWN_MINUTES))) {
             throw new \App\Exceptions\AccountClaimRefused(__('The link was sent a few minutes ago. Give them a little time, then try again.'));
         }
+        $this->assertReadyToSend($claim);
         $token = Str::random(48);
         $claim->token_hash = AccountClaim::hashToken($token);
         $claim->expires_at = now()->addDays(self::TTL_DAYS);
         $claim->save();
 
         return $this->send($claim, $token);
+    }
+
+    /**
+     * A landlord's add request goes out only with its home chosen: their yes then starts the tenancy at once
+     * (2026-12-28). Without a unit the yes could only make a draft the landlord must come back to finish.
+     */
+    private function assertReadyToSend(AccountClaim $claim): void
+    {
+        if ($claim->kind === AccountClaim::KIND_OWNER_ADD && ! $claim->unit_id) {
+            throw new \App\Exceptions\AccountClaimRefused(__('Choose the unit and rent first (step 2), then send the request.'));
+        }
     }
 
     /** Landlord withdraws an owner-add request, or an application is dropped. */
@@ -703,6 +717,9 @@ class AccountClaimService
             $terms['rent'] = $rent > 0 ? currencyPrice($rent) : null;
             $terms['moveIn'] = $held->lease_start_date ? \Carbon\Carbon::parse($held->lease_start_date)->format('j M Y') : null;
             $fi = ((array) $claim->payload)['first_invoice'] ?? null;
+            if (is_array($fi) && ! empty($fi['import_period'])) {
+                $fi['mode'] = $this->importedFirstInvoiceMode($held, $fi)[0]; // what their yes will do today
+            }
             if (is_array($fi) && ! empty($fi['mode'])) {
                 $preview = $this->firstInvoicePreview($claim);
                 $first = match ($fi['mode']) {
@@ -722,10 +739,13 @@ class AccountClaimService
                     }
                     $terms['firstInvoice'] = implode(' + ', $parts);
                 } else {
-                    $terms['firstInvoice'] = __('none now; rent bills on the next cycle');
+                    $terms['firstInvoice'] = __('no charge for the first period; rent bills from the next one');
                 }
             } elseif ($deposit > 0) {
                 $terms['deposit'] = currencyPrice($deposit);
+            }
+            if (($ob = (float) (((array) $claim->payload)['opening_balance'] ?? 0)) > 0) {
+                $terms['openingBalance'] = currencyPrice($ob); // arrears the landlord carried over: shown before they agree
             }
         }
 
@@ -871,6 +891,10 @@ class AccountClaimService
             try {
                 app(InvoiceRecurringService::class)->ensureUnitRecurringSetting($tenant, true);
                 $fi = ((array) $claim->payload)['first_invoice'] ?? null;
+                $missedLine = '';
+                if (is_array($fi) && ! empty($fi['import_period'])) {
+                    [$fi['mode'], $missedLine] = $this->importedFirstInvoiceMode($tenant, $fi);
+                }
                 if (is_array($fi) && ! empty($fi['mode'])) {
                     $r = app(InvoiceRecurringService::class)->generateFirstInvoice(
                         $tenant, (string) $fi['mode'],
@@ -883,16 +907,27 @@ class AccountClaimService
                         $link = route('owner.tenant.details', [$tenant->id, 'tab' => 'profile']);
                         $cta  = __('Open :name', ['name' => $name]);
                     } elseif ($r['ok']) {
-                        $invoiceLine = __('As you chose, rent bills on the next cycle.');
+                        $invoiceLine = __('As you chose:') . ' ' . $r['message'];
                         $link = route('owner.tenant.details', [$tenant->id, 'tab' => 'profile']);
                         $cta  = __('Open :name', ['name' => $name]);
                     } else {
                         $invoiceLine = __('We couldn’t raise the first invoice you chose (:reason). Raise it from your tenant list.', ['reason' => $r['message']]);
                     }
                 }
+                $invoiceLine = trim($invoiceLine . ' ' . $missedLine);
             } catch (\Throwable $e) {
                 Log::error('Owner-add accepted: billing setup failed', ['claim' => $claim->id, 'tenant' => $tenant->id, 'error' => $e->getMessage()]);
                 $invoiceLine = __('We couldn’t set up their billing automatically. Raise the first invoice from your tenant list.');
+            }
+            // The opening balance from the owner's import (arrears they carried over), held until now.
+            if (($ob = (float) (((array) $claim->payload)['opening_balance'] ?? 0)) > 0) {
+                try {
+                    app(\App\Services\Import\TenantImportService::class)->raiseOpeningBalance($tenant, $ob);
+                    $invoiceLine .= ' ' . __('Their opening balance from your import (:amount) was raised too.', ['amount' => currencyPrice($ob)]);
+                } catch (\Throwable $e) {
+                    Log::error('Owner-add accepted: opening balance failed', ['claim' => $claim->id, 'tenant' => $tenant->id, 'error' => $e->getMessage()]);
+                    $invoiceLine .= ' ' . __('We couldn’t raise their opening balance (:amount): add it from their invoices.', ['amount' => currencyPrice($ob)]);
+                }
             }
             if ($unit) {
                 try {
@@ -917,12 +952,45 @@ class AccountClaimService
         }
 
         $held = $claim->unit_id ? PropertyUnit::find($claim->unit_id) : null;
+        $ob = (float) (((array) $claim->payload)['opening_balance'] ?? 0);
+        $obLine = $ob > 0 ? ' ' . __('Their opening balance from your import (:amount) wasn’t raised: add it once they’re in a unit.', ['amount' => currencyPrice($ob)]) : '';
         $this->notifyOwner($ownerId,
             __(':name accepted — finish adding them', ['name' => $name]),
-            $outcome === 'unit_taken'
+            ($outcome === 'unit_taken'
                 ? __(':name confirmed it’s them, but :unit was let to someone else meanwhile. Choose a unit to finish: they’re under Tenants, in “Not finished yet”.', ['name' => $name, 'unit' => $held && $held->unit_name ? $held->unit_name : __('the unit you chose')])
-                : __(':name confirmed it’s them and agreed to be your tenant. Choose the unit and rent to finish: they’re under Tenants, in “Not finished yet”.', ['name' => $name]),
+                : __(':name confirmed it’s them and agreed to be your tenant. Choose the unit and rent to finish: they’re under Tenants, in “Not finished yet”.', ['name' => $name])) . $obLine,
             route('owner.tenant.edit', $tenant->id), __('Finish adding :name', ['name' => $name]));
+    }
+
+    /**
+     * An import's answer for "this period's rent" was given for the IMPORT's period; the yes can come later.
+     * "Already collected" frees only that period: accepted in a later one, the rent they now owe is billed.
+     * "Bill it" bills the period they accept in; a monthly period between the import and the yes is named to
+     * the owner, never billed silently.
+     *
+     * @return array{0:string, 1:string}  [mode, a line for the owner ('' when nothing was missed)]
+     */
+    private function importedFirstInvoiceMode(Tenant $tenant, array $fi): array
+    {
+        $imported = \Carbon\Carbon::parse($fi['import_period'])->startOfMonth();
+        $svc      = app(InvoiceRecurringService::class);
+        $setting  = \App\Models\InvoiceRecurringSetting::where('property_unit_id', $tenant->unit_id)->where('status', ACTIVE)->first();
+        $yearly   = $setting && (int) $setting->recurring_type === INVOICE_RECURRING_TYPE_YEARLY;
+        $period   = $svc->firstBillablePeriod($tenant);
+        $same     = $yearly ? $period->year === $imported->year : $period->isSameMonth($imported);
+
+        if (($fi['mode'] ?? '') === 'skip') {
+            return [$same ? 'skip' : 'full', ''];
+        }
+        $lease = $tenant->lease_start_date ? \Carbon\Carbon::parse($tenant->lease_start_date)->startOfMonth() : null;
+        if (! $same && ! $yearly && $period->gt($imported) && (! $lease || $lease->lte($imported))) {
+            $to = $period->copy()->subMonthNoOverflow();
+            $months = $to->isSameMonth($imported) ? $imported->format('F Y') : $imported->format('F Y') . ' – ' . $to->format('F Y');
+
+            return ['full', __('Rent for :months wasn’t billed (they accepted after it): raise it as a one-off invoice if it’s owed.', ['months' => $months])];
+        }
+
+        return ['full', ''];
     }
 
     /** The name the landlord / applicant typed, for messages to the landlord. */

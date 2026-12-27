@@ -61,6 +61,7 @@ class InvoiceLeaseStartGuardTest extends TestCase
             $t->unsignedBigInteger('unit_id')->nullable();
             $t->unsignedTinyInteger('status')->nullable();
             $t->date('lease_start_date')->nullable();
+            $t->date('rent_bills_from')->nullable();
             $t->decimal('general_rent', 14, 2)->nullable();
             $t->decimal('security_deposit', 14, 2)->nullable();
             $t->unsignedTinyInteger('security_deposit_type')->nullable();
@@ -110,6 +111,24 @@ class InvoiceLeaseStartGuardTest extends TestCase
             $t->unsignedBigInteger('order_id')->nullable();
             $t->softDeletes();
             $t->timestamps();
+        });
+        Schema::create('property_units', function ($t) {
+            $t->id(); $t->unsignedBigInteger('property_id')->nullable(); $t->string('unit_name')->nullable();
+            $t->decimal('general_rent', 14, 2)->nullable(); $t->decimal('security_deposit', 14, 2)->nullable();
+            $t->unsignedTinyInteger('security_deposit_type')->nullable(); $t->unsignedTinyInteger('rent_type')->nullable();
+            $t->integer('monthly_due_day')->nullable(); $t->softDeletes(); $t->timestamps();
+        });
+        Schema::create('invoice_types', function ($t) {
+            $t->id(); $t->unsignedBigInteger('owner_user_id')->nullable(); $t->string('name')->nullable();
+            $t->decimal('tax', 8, 2)->default(0); $t->boolean('is_default')->default(false); $t->integer('status')->default(1);
+            $t->softDeletes(); $t->timestamps();
+        });
+        Schema::create('tenant_deposits', function ($t) {
+            $t->id(); $t->unsignedBigInteger('owner_user_id')->nullable(); $t->unsignedBigInteger('tenant_id');
+            $t->unsignedBigInteger('property_id')->nullable(); $t->unsignedBigInteger('property_unit_id')->nullable();
+            $t->unsignedBigInteger('invoice_id')->nullable(); $t->unsignedBigInteger('invoice_item_id')->nullable();
+            $t->decimal('amount', 14, 2)->default(0); $t->string('status')->nullable();
+            $t->timestamp('held_at')->nullable(); $t->timestamp('released_at')->nullable(); $t->timestamps();
         });
         Schema::create('invoice_items', function ($t) {
             $t->id();
@@ -198,5 +217,96 @@ class InvoiceLeaseStartGuardTest extends TestCase
         Carbon::setTestNow(Carbon::parse('2027-01-02 09:00:00'));
         Artisan::call('generate:invoice');
         $this->assertSame(1, Invoice::where('tenant_id', $tenant->id)->count());
+    }
+
+    /** An import's Opening Balance is arrears, not rent: it held a yearly tenant's rent off for the whole year (2026-12-28). */
+    public function test_an_opening_balance_never_stands_in_for_yearly_or_custom_rent(): void
+    {
+        $yearly = $this->makeTenant(21, '2026-01-01', INVOICE_RECURRING_TYPE_YEARLY);
+        $custom = $this->makeTenant(22, '2026-01-01', INVOICE_RECURRING_TYPE_CUSTOM);
+        DB::table('invoice_recurring_settings')->where('property_unit_id', 22)->update(['cycle_day' => 30]);
+        DB::table('invoice_types')->insertOrIgnore(['id' => 1, 'owner_user_id' => $yearly->owner_user_id, 'name' => 'Rent']); // the rent lines' type
+        $obType = DB::table('invoice_types')->insertGetId(['owner_user_id' => $yearly->owner_user_id, 'name' => 'Opening Balance']);
+        foreach ([$yearly, $custom] as $t) {
+            $inv = Invoice::create(['tenant_id' => $t->id, 'owner_user_id' => $t->owner_user_id, 'property_id' => 1, 'property_unit_id' => $t->unit_id,
+                'amount' => 4500, 'status' => INVOICE_STATUS_PENDING, 'billing_period' => null]);
+            DB::table('invoice_items')->insert(['invoice_id' => $inv->id, 'invoice_type_id' => $obType, 'amount' => 4500, 'description' => 'Balance carried over on import']);
+        }
+
+        Artisan::call('generate:invoice');
+
+        foreach ([$yearly, $custom] as $t) {
+            $this->assertSame(2, Invoice::where('tenant_id', $t->id)->count(), 'unit ' . $t->unit_id); // the balance + the rent
+        }
+        Artisan::call('generate:invoice'); // and the rent itself still counts: never twice
+        $this->assertSame(2, Invoice::where('tenant_id', $yearly->id)->count());
+        $this->assertSame(2, Invoice::where('tenant_id', $custom->id)->count());
+    }
+
+    /* ── "No charge this period" really means no charge (2026-12-28). Before: nothing was created and the next
+       06:00 run billed the full month anyway, because it only skips a month that already has a rent invoice. ── */
+
+    public function test_no_charge_this_period_is_never_billed_by_the_next_run(): void
+    {
+        $tenant = $this->makeTenant(14, '2026-12-01');
+        $res = app(InvoiceRecurringService::class)->generateFirstInvoice($tenant, 'skip');
+        $this->assertTrue($res['ok']);
+        $this->assertStringContainsString('January 2027', $res['message']);
+
+        Carbon::setTestNow(Carbon::parse('2026-12-03 06:00:00'));
+        Artisan::call('generate:invoice');
+        $this->assertSame(0, Invoice::where('tenant_id', $tenant->id)->count());
+
+        Carbon::setTestNow(Carbon::parse('2027-01-02 06:00:00'));
+        Artisan::call('generate:invoice');
+        $this->assertSame(['2027-01-01'], Invoice::where('tenant_id', $tenant->id)->pluck('billing_period')->map(fn ($d) => substr($d, 0, 10))->all());
+    }
+
+    public function test_no_charge_with_a_deposit_raises_only_the_deposit(): void
+    {
+        $tenant = $this->makeTenant(15, '2026-12-01');
+        $res = app(InvoiceRecurringService::class)->generateFirstInvoice($tenant, 'skip', null, 5000);
+        $this->assertTrue($res['ok'], $res['message']);
+
+        Carbon::setTestNow(Carbon::parse('2026-12-03 06:00:00'));
+        Artisan::call('generate:invoice');
+        $this->assertSame(1, Invoice::where('tenant_id', $tenant->id)->count()); // the deposit, no December rent
+        $this->assertNull(Invoice::where('tenant_id', $tenant->id)->value('billing_period'));
+    }
+
+    public function test_no_charge_for_a_lease_that_starts_next_month_skips_that_month(): void
+    {
+        $tenant = $this->makeTenant(16, '2027-01-01');
+        app(InvoiceRecurringService::class)->generateFirstInvoice($tenant, 'skip');
+
+        Carbon::setTestNow(Carbon::parse('2027-01-02 06:00:00'));
+        Artisan::call('generate:invoice');
+        $this->assertSame(0, Invoice::where('tenant_id', $tenant->id)->count());
+        Carbon::setTestNow(Carbon::parse('2027-02-02 06:00:00'));
+        Artisan::call('generate:invoice');
+        $this->assertSame(1, Invoice::where('tenant_id', $tenant->id)->where('billing_period', '2027-02-01')->count());
+    }
+
+    public function test_after_no_charge_the_first_invoice_and_pay_ahead_start_next_month(): void
+    {
+        $svc = app(InvoiceRecurringService::class);
+        $tenant = $this->makeTenant(17, '2026-12-01');
+        $svc->generateFirstInvoice($tenant, 'skip');
+        $tenant->refresh();
+
+        $this->assertSame('January 2027', $svc->firstInvoiceContext($tenant)['period_label']);
+        $this->assertSame('2027-01-01', $svc->upcomingRentMonths($tenant, 3)[0]['period']);
+    }
+
+    public function test_pay_ahead_never_offers_a_month_before_the_lease(): void
+    {
+        $tenant = $this->makeTenant(18, '2027-02-01');
+        $this->assertSame('2027-02-01', app(InvoiceRecurringService::class)->upcomingRentMonths($tenant, 3)[0]['period']);
+    }
+
+    public function test_the_first_invoice_offer_says_when_rent_starts_if_nothing_is_charged(): void
+    {
+        $tenant = $this->makeTenant(19, '2026-12-01');
+        $this->assertSame('January 2027', app(InvoiceRecurringService::class)->firstInvoiceContext($tenant)['next_period_label']);
     }
 }

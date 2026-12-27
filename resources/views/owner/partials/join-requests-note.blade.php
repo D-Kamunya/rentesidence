@@ -33,6 +33,9 @@
                 <span style="flex:1;min-width:180px;color:#5F6B7A;font-size:13px;">
                     @if ($jr->status === \App\Models\AccountClaim::STATUS_DECLINED)
                         <span style="color:#993C1D;font-weight:600;">{{ __('Said no') }}</span> · {{ $jr->responded_at?->diffForHumans() }}
+                    @elseif (! $jr->sent_at && ! $jr->unit_id)
+                        {{-- A request goes out only with its home chosen (AccountClaimService::assertReadyToSend). --}}
+                        <span style="color:#854F0B;font-weight:600;">{{ __('Not finished') }}</span> · {{ __('no unit was chosen. Withdraw it and add them again from Add Tenant.') }}
                     @elseif (! $jr->sent_at)
                         <span style="color:#854F0B;font-weight:600;">{{ __('Not sent yet') }}</span> · {{ __('the setup wasn’t saved') }}
                     @elseif (! $jrLive)
@@ -42,8 +45,10 @@
                     @endif
                 </span>
                 @if ($jr->status === \App\Models\AccountClaim::STATUS_PENDING)
+                    @if ($jr->sent_at || $jr->unit_id)
                     <button type="button" class="cs-jr-act" data-url="{{ route('owner.tenant.join-request.resend', $jr->id) }}"
                             style="background:none;border:0;padding:0;color:#185FA5;font-weight:600;cursor:pointer;">{{ $jr->sent_at ? __('Resend') : __('Send') }}</button>
+                    @endif
                     <button type="button" class="cs-jr-act" data-url="{{ route('owner.tenant.join-request.cancel', $jr->id) }}" data-confirm="1"
                             style="background:none;border:0;padding:0;color:#993C1D;font-weight:600;cursor:pointer;">{{ __('Withdraw') }}</button>
                 @endif

@@ -796,28 +796,16 @@ class TenantService
             }
             $userId = $tenant->user_id;
 
-            // The tenancy is disposable, the PERSON is not. Preserve the tenant's identity + credit
-            // profile (the Global Tenant ID moat) whenever they have any financial footprint — we
-            // only ever remove the tenancy, never a person's rental payment history. Only a bare
-            // mis-entry (single tenancy, zero invoices) may take the person account with it.
-            $personTenantIds = Tenant::withTrashed()->where('user_id', $userId)->pluck('id');
-            $hasHistory = $personTenantIds->count() > 1
-                || Invoice::whereIn('tenant_id', $personTenantIds)->exists();
+            // The tenancy is disposable, the PERSON is not (user 2026-12-28): an owner only ever deletes a tenancy,
+            // never the account, even a mistaken entry. Deleting an account is Centresidence's call (admin).
 
             // Remove the tenancy + its owner-scoped detail (soft delete — invoices stay linked and
             // still feed the person's profile via withTrashed()).
             TenantDetails::where('tenant_id', $tenant->id)->delete();
             $tenant->delete();
 
-            // An account its holder brought (joined with consent) is never deleted by an owner: the tenancy goes,
-            // the person keeps their login (back to standalone).
-            if (app(\App\Services\AccountClaimService::class)->isConsentLinked((int) $userId, (int) auth()->id())) {
-                if (! Tenant::where('user_id', $userId)->where('owner_user_id', auth()->id())->exists()) {
-                    User::where('id', $userId)->where('owner_user_id', auth()->id())->update(['owner_user_id' => null]);
-                }
-            } elseif (! $hasHistory) {
-                User::where('id', $userId)->delete();
-            }
+            // The person keeps their login.
+            $this->releaseAccount((int) $userId, (int) auth()->id());
 
             DB::commit();
             $message = __(DELETED_SUCCESSFULLY);
@@ -829,6 +817,21 @@ class TenantService
         }
     }
 
+
+    /**
+     * An owner removes a tenancy, never the account (user 2026-12-28); sign-in heals it to the standalone
+     * baseline. An account its holder brought (joined with consent) is unlinked once nothing of theirs is left
+     * here. One this owner made keeps its lineage, so re-adding a mistaken entry reconnects without a request.
+     */
+    private function releaseAccount(int $userId, int $ownerId): void
+    {
+        if (! app(\App\Services\AccountClaimService::class)->isConsentLinked($userId, $ownerId)) {
+            return;
+        }
+        if (! Tenant::where('user_id', $userId)->where('owner_user_id', $ownerId)->exists()) {
+            User::where('id', $userId)->where('owner_user_id', $ownerId)->update(['owner_user_id' => null]);
+        }
+    }
     /**
      * Discard a half-built DRAFT tenant (the owner started adding one but decided not to proceed —
      * e.g. after screening showed they're unsuitable). Scoped strictly to the owner's own DRAFT
@@ -852,24 +855,11 @@ class TenantService
 
             $userId = $tenant->user_id;
 
-            // Safety: only remove the person if this draft is their entire footprint (no other
-            // tenancy, no invoices) — mirrors delete()'s person-preserving rule.
-            $personTenantIds = Tenant::withTrashed()->where('user_id', $userId)->pluck('id');
-            $hasHistory = $personTenantIds->count() > 1
-                || Invoice::whereIn('tenant_id', $personTenantIds)->exists();
-            // An account its holder brought (joined with consent) was never the owner's to remove: unlink only.
-            $ownAccount = app(\App\Services\AccountClaimService::class)->isConsentLinked((int) $userId, (int) auth()->id());
-
             TenantDetails::where('tenant_id', $tenant->id)->delete();
             $tenant->forceDelete();
 
-            if ($ownAccount) {
-                if (! Tenant::where('user_id', $userId)->where('owner_user_id', auth()->id())->exists()) {
-                    User::where('id', $userId)->where('owner_user_id', auth()->id())->update(['owner_user_id' => null]);
-                }
-            } elseif (! $hasHistory) {
-                User::where('id', $userId)->forceDelete();
-            }
+            // Only the draft goes: the account stays (user 2026-12-28).
+            $this->releaseAccount((int) $userId, (int) auth()->id());
 
             DB::commit();
             return $this->success([], __('Draft discarded.'));

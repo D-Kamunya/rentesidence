@@ -211,7 +211,7 @@
                             <input type="radio" name="fi_mode" value="skip">
                             <span class="fi-opt__body">
                                 <span class="fi-opt__title">{{ __('No charge this period') }}
-                                    <span class="fi-opt__note">{{ __('Rent bills on the next cycle') }}</span>
+                                    <span class="fi-opt__note" id="fiSkipNote" data-from="{{ __('Rent bills from :month', ['month' => '__M__']) }}">{{ __('Rent bills from the next period') }}</span>
                                 </span>
                             </span>
                         </label>
@@ -368,6 +368,10 @@
             }
 
             $('#fiSubhead').text(ctx.tenant_name + ' · ' + ctx.unit_label + ' · ' + ctx.period_label);
+            // "No charge this period": say exactly when rent starts instead.
+            if (ctx.next_period_label) {
+                $('#fiSkipNote').text(String($('#fiSkipNote').data('from')).replace('__M__', ctx.next_period_label));
+            }
             $('[data-fi="full"]').text(fmtMoney(ctx.full_amount));
 
             if (ctx.prorate) {
