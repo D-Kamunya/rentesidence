@@ -690,7 +690,7 @@
                                     @if(!empty($selfManaged))
                                     <div data-self-managed style="padding:11px 12px;margin:0 0 14px;border:0.5px solid #d7e3f2;background:#F5F9FD;border-radius:8px;font-size:12.5px;color:#0C447C;line-height:1.45;display:flex;gap:7px;align-items:flex-start;">
                                         <i class="ri-user-shared-line" style="margin-top:1px;"></i>
-                                        <span>{{ __(':name joined with their own Centresidence account, so their name, email, phone and login are theirs to change in their profile.', ['name' => $tenant->first_name]) }}</span>
+                                        <span>{{ __(':name has their own Centresidence account, so their name, email, phone and login are theirs to change in their profile.', ['name' => $tenant->first_name]) }}</span>
                                     </div>
                                     @endif
                                     <div class="row">

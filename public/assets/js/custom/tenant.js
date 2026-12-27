@@ -37,6 +37,14 @@ function stepChange(data) {
         output = output + data["message"];
         type = "success";
         $("input[name='id']").val(data.data.id);
+        // Reconnected their own past tenant: the account keeps its own name, email and phone (the account is
+        // the person's, the tenancy comes and goes), so the form shows those and locks them.
+        if (data.data.account) {
+            var $f1 = $("input[name='step'][value='1']").closest("form");
+            $.each(data.data.account, function (k, v) {
+                $f1.find("[name='" + k + "']").val(v || "").prop("readonly", true).css({ background: "#F3F4F6", cursor: "not-allowed" });
+            });
+        }
         // Someone who already has their own account (claim with consent): the owner finishes the whole
         // setup, held on the request; Save sends it, and their yes makes the tenancy active.
         if (data.data.claim_id) {

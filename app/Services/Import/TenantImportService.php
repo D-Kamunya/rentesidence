@@ -531,9 +531,11 @@ class TenantImportService
             } else {
                 $user = $existingUser;
             }
-            // A tenant who joined with their own account (claim with consent) keeps their own name and email:
-            // an import must not swap the email that "forgot password" uses (account takeover).
-            $ownAccount = ! $isNew && app(\App\Services\AccountClaimService::class)->isConsentLinked((int) $user->id, (int) $ownerUserId);
+            // The account is the person's (2026-12-28): one that joined with consent or has a tenancy beyond the one
+            // this row writes keeps its own name, email and phone. An import must never swap the email or phone that
+            // "forgot password" uses (account takeover).
+            $writing = $isNew ? null : Tenant::where('owner_user_id', $ownerUserId)->where('user_id', $user->id)->value('id');
+            $ownAccount = ! $isNew && app(\App\Services\AccountClaimService::class)->isPersonsOwnAccount((int) $user->id, (int) $ownerUserId, $writing ? (int) $writing : null);
             if (! $ownAccount) {
                 $user->first_name     = $get('tenant_first_name');
                 $user->last_name      = $get('tenant_last_name');
