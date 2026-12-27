@@ -157,6 +157,31 @@ class InstantBookTest extends TestCase
         $this->assertStringContainsString('already has an account', $r['reason']);
     }
 
+    /** Soft hold (2026-12-28): a unit the owner is holding for someone they added is never booked automatically. */
+    public function test_a_unit_held_for_someone_the_owner_added_falls_back(): void
+    {
+        Schema::create('account_claims', function ($t) {
+            $t->id(); $t->unsignedBigInteger('user_id'); $t->unsignedBigInteger('owner_user_id'); $t->string('kind', 20);
+            $t->unsignedBigInteger('house_hunt_application_id')->nullable(); $t->unsignedBigInteger('tenant_id')->nullable();
+            $t->unsignedBigInteger('property_id')->nullable(); $t->unsignedBigInteger('unit_id')->nullable();
+            $t->json('payload')->nullable(); $t->string('token_hash', 64)->unique(); $t->string('status', 12)->default('pending');
+            $t->timestamp('sent_at')->nullable(); $t->timestamp('expires_at')->nullable(); $t->timestamp('responded_at')->nullable();
+            $t->timestamps();
+        });
+        DB::table('account_claims')->insert(['user_id' => 99, 'owner_user_id' => 10, 'kind' => 'owner_add', 'unit_id' => 7,
+            'token_hash' => str_repeat('a', 64), 'status' => 'pending', 'expires_at' => now()->addDays(3), 'payload' => '{"first_name":"Tom"}']);
+
+        $this->pipeline->shouldNotReceive('approve');
+        $r = $this->svc()->attempt($this->apply());
+        $this->assertFalse($r['booked']);
+        $this->assertStringContainsString('waiting for a tenant you added', $r['reason']);
+
+        // Once that request ends (expired here), booking works again.
+        DB::table('account_claims')->update(['expires_at' => now()->subMinute()]);
+        $this->pipeline->shouldReceive('approve')->once()->andReturn(['tenant' => null]);
+        $this->assertTrue($this->svc()->attempt($this->apply(['email' => 'b@example.test', 'contact_number' => '254700000222']))['booked']);
+    }
+
     /** Claim with consent (2026-12-28): a guest whose PHONE (any spelling) is on an account waits too. */
     public function test_an_existing_account_behind_a_guest_phone_falls_back(): void
     {

@@ -32,9 +32,12 @@ class TenantJoinRequestController extends Controller
         if (! $c) {
             return $this->error([], __('Request not found.'));
         }
+        $first = ! $c->sent_at;
         try {
             return $this->claims->resend($c)
-                ? $this->success([], __('We sent the request again to the email and phone on their account.'))
+                ? $this->success([], $first
+                    ? __('We sent the request to the email and phone on their account.')
+                    : __('We sent the request again to the email and phone on their account.'))
                 : $this->error([], __('We couldn’t send the request just now. Try again later.'));
         } catch (\App\Exceptions\AccountClaimRefused $e) {
             return $this->error([], $e->getMessage());
@@ -42,6 +45,40 @@ class TenantJoinRequestController extends Controller
             \Log::error('Join-request resend failed', ['claim' => $c->id, 'error' => $e->getMessage()]);
             return $this->error([], __('We couldn’t send the request just now. Try again later.'));
         }
+    }
+
+    /** The move-in invoice modal for a held request: the figures, from the held unit and terms. */
+    public function firstInvoicePreview(int $claim)
+    {
+        $c = $this->own($claim);
+        if (! $c || ! $c->isPending()) {
+            return $this->success(['context' => null], '');
+        }
+
+        return $this->success([
+            'context'            => $this->claims->firstInvoicePreview($c),
+            'currency_symbol'    => getCurrencySymbol(),
+            'currency_placement' => getCurrencyPlacement(),
+        ], '');
+    }
+
+    /** The owner's move-in invoice choice for a held request: raised the moment the holder accepts. */
+    public function firstInvoiceStore(\Illuminate\Http\Request $request, int $claim)
+    {
+        $request->validate([
+            'mode'            => 'required|in:full,prorate,custom,skip',
+            'custom_amount'   => 'nullable|numeric|min:1',
+            'include_deposit' => 'nullable|boolean',
+            'deposit_amount'  => 'nullable|numeric|min:1',
+        ]);
+        $c = $this->own($claim);
+        if (! $c) {
+            return $this->error([], __('Request not found.'));
+        }
+        $deposit = $request->boolean('include_deposit') && $request->deposit_amount > 0 ? (float) $request->deposit_amount : null;
+        $r = $this->claims->holdFirstInvoice($c, $request->mode, $request->mode === 'custom' ? (float) $request->custom_amount : null, $deposit);
+
+        return $r['ok'] ? $this->success([], $r['message']) : $this->error([], $r['message']);
     }
 
     public function cancel(int $claim)

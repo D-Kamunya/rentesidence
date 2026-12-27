@@ -140,6 +140,9 @@ class TenantApplicationService
                 ->findOrFail($terms['unit_id']);
 
             $this->assertUnitFree($unit, $app->id);
+            // Soft hold: approving is the owner giving a held unit to this applicant (the card warned them),
+            // so the request waiting on it is withdrawn. Inside the transaction: undone if approval fails.
+            app(AccountClaimService::class)->releaseUnitHold((int) $unit->id, (int) $ownerId);
 
             // NB: the old `!getOwnerLimit(...) > 0` only tripped at exactly 0 (precedence) — match `< 1`.
             // Owner passed explicitly: instant-book approves with the APPLICANT (or a guest) logged in.
@@ -977,7 +980,7 @@ class TenantApplicationService
     }
 
     /** Tenancy-confirmed notice (owner's template if configured) — behind the email toggle. */
-    private function sendTenancyConfirmed(int $ownerId, User $user, PropertyUnit $unit, Tenant $tenant): void
+    public function sendTenancyConfirmed(int $ownerId, User $user, PropertyUnit $unit, Tenant $tenant): void
     {
         if (getOption('send_email_status', 0) != ACTIVE) {
             return;

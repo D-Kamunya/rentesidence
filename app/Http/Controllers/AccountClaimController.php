@@ -30,9 +30,12 @@ class AccountClaimController extends Controller
         $r = $this->claims->accept($token);
 
         return view('account-claim.confirm', [
-            'state'   => $r['ok'] ? 'accepted' : 'refused',
-            'kind'    => $r['kind'],
-            'message' => $r['message'],
+            'state'    => $r['ok'] ? 'accepted' : 'refused',
+            'kind'     => $r['kind'],
+            'message'  => $r['message'],
+            'outcome'  => $r['outcome'] ?? null,
+            'unit'     => $r['unit'] ?? null,
+            'property' => $r['property'] ?? null,
         ]);
     }
 

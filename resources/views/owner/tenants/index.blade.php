@@ -28,6 +28,7 @@
 
                     @include('owner.partials.held-logins-note', ['context' => 'tenants'])
                     @include('owner.partials.join-requests-note')
+                    @include('owner.partials.drafts-note')
                     @include('owner.partials.unbilled-tenants-note', ['context' => 'tenants'])
 
                     {{-- Toolbar --}}
@@ -153,6 +154,9 @@
          owner choose the first charge. Optional — closing = "bill on the next cycle". --}}
     <input type="hidden" id="firstInvoicePreviewRoute" value="{{ route('owner.tenant.first-invoice.preview', ['id' => '__TID__']) }}">
     <input type="hidden" id="firstInvoiceStoreRoute" value="{{ route('owner.tenant.first-invoice.store', ['id' => '__TID__']) }}">
+    {{-- The same choice for an add request held for someone with their own account (raised when they accept). --}}
+    <input type="hidden" id="firstInvoiceClaimPreviewRoute" value="{{ route('owner.tenant.join-request.first-invoice.preview', ['claim' => '__TID__']) }}">
+    <input type="hidden" id="firstInvoiceClaimStoreRoute" value="{{ route('owner.tenant.join-request.first-invoice.store', ['claim' => '__TID__']) }}">
     <div class="modal fade" id="firstInvoiceModal" tabindex="-1" aria-labelledby="firstInvoiceModalLabel" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content" style="border:none;border-radius:14px;overflow:hidden;">
@@ -165,6 +169,10 @@
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ __('Close') }}"></button>
                 </div>
                 <div class="modal-body" style="padding:20px 22px;">
+                    {{-- Held request: nothing is billed until the person accepts. --}}
+                    <div id="fiHeldNote" class="ow-badge ow-badge--blue" style="display:none;width:100%;justify-content:flex-start;padding:10px 12px;margin-bottom:10px;white-space:normal;line-height:1.5;">
+                        <span></span>
+                    </div>
                     {{-- Already-invoiced info state --}}
                     <div id="fiAlreadyInvoiced" class="ow-badge ow-badge--blue" style="display:none;width:100%;justify-content:flex-start;padding:10px 12px;margin-bottom:6px;">
                         <span></span>
@@ -323,7 +331,11 @@
     // lets the owner pick full / pro-rated / custom / skip, then generates the invoice.
     $(document).ready(function () {
         const params = new URLSearchParams(window.location.search);
-        const tenantId = params.get('first_invoice');
+        // ?first_invoice=<tenant> for a tenancy; ?first_invoice_claim=<request> for an add request held for
+        // someone who still has to confirm (the choice is kept and raised the moment they accept).
+        const claimId  = params.get('first_invoice_claim');
+        const isClaim  = !!claimId && /^\d+$/.test(claimId);
+        const tenantId = isClaim ? claimId : params.get('first_invoice');
         if (!tenantId || !/^\d+$/.test(tenantId)) return;
 
         const curSymbol = @json(getCurrencySymbol());
@@ -339,13 +351,21 @@
         // Clean the query param so a refresh doesn't reopen the modal.
         const cleanUrl = () => {
             params.delete('first_invoice');
+            params.delete('first_invoice_claim');
             const qs = params.toString();
             history.replaceState({}, '', window.location.pathname + (qs ? '?' + qs : ''));
         };
 
-        $.get(rt($('#firstInvoicePreviewRoute').val()), function (res) {
+        $.get(rt($(isClaim ? '#firstInvoiceClaimPreviewRoute' : '#firstInvoicePreviewRoute').val()), function (res) {
             const ctx = res && res.data ? res.data.context : null;
             if (!ctx) { cleanUrl(); return; }   // not applicable → stay silent
+
+            if (ctx.held) {
+                $('#fiHeldNote span').text(@json(__('Nothing is billed yet. We raise this the moment :name accepts; a pro-rated amount is worked out from the day they accept.')).replace(':name', ctx.tenant_name));
+                $('#fiHeldNote').css('display', 'flex');
+                $('#fiSubmit').text(@json(__('Save choice')));
+                $('#fiSubmit').closest('.modal-content').find('[data-bs-dismiss="modal"].ow-btn').text(@json(__('Decide later')));
+            }
 
             $('#fiSubhead').text(ctx.tenant_name + ' · ' + ctx.unit_label + ' · ' + ctx.period_label);
             $('[data-fi="full"]').text(fmtMoney(ctx.full_amount));
@@ -425,7 +445,7 @@
             }
             $btn.prop('disabled', true);
             $.ajax({
-                url: rt($('#firstInvoiceStoreRoute').val()),
+                url: rt($(isClaim ? '#firstInvoiceClaimStoreRoute' : '#firstInvoiceStoreRoute').val()),
                 type: 'POST',
                 data: payload,
                 success: function (res) {

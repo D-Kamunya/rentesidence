@@ -850,6 +850,9 @@
                         <form class="ajax" action="{{ route('owner.tenant.store') }}" method="POST" data-handler="stepChange">
                             @csrf
                             <input type="hidden" name="step" class="d-none" value="2">
+                            <input type="hidden" name="release_hold" value="">
+                            <input type="hidden" id="claimHoldTitle" value="{{ __('This unit is on hold') }}">
+                            <input type="hidden" id="claimHoldConfirm" value="{{ __('Give it to this tenant') }}">
                             <input type="hidden" name="id" value="{{ $tenant->id }}">
                             <input type="hidden" name="edit_form" value="{{ $tenant->id }}">
 
@@ -1009,6 +1012,8 @@
                             <input type="hidden" name="step" class="d-none" value="3">
                             <input type="hidden" name="id" value="{{ $tenant->id }}">
                             <input type="hidden" name="edit_form" value="{{ $tenant->id }}">
+                            {{-- Finishing a draft creates a NEW tenancy: the list then offers the move-in invoice. --}}
+                            <input type="hidden" name="was_draft" value="{{ (int) $tenant->status === TENANT_STATUS_DRAFT ? 1 : 0 }}">
 
                             <div class="ten-section">
                                 <div class="ten-section-title">{{ __('Personal Documents') }}</div>
