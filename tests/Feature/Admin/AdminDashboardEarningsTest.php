@@ -100,4 +100,12 @@ class AdminDashboardEarningsTest extends TestCase
             $this->assertEqualsWithDelta($after, $c->earningsBetween(now()->startOfMonth(), now()->endOfMonth()), 0.001, "$name counts the same in the trend");
         }
     }
+
+    public function test_no_marketplace_sales_reads_as_money_not_a_bare_zero(): void
+    {
+        // currencyPrice(0) prints a bare "0", which showed as "Commission on 0 in sales" on live (user, 2026-12-28).
+        $note = $this->invokeHidden(new DashboardController(), 'platformEarnings')['streams']['marketplace']['note'];
+        $this->assertStringContainsString('0.00', $note);
+        $this->assertStringNotContainsString('on 0 in', $note);
+    }
 }

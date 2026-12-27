@@ -195,6 +195,11 @@
                         </div>
                     @endforeach
                 </div>
+                <div class="ad-key">
+                    <span><i class="is-now"></i>{{ __(':m so far', ['m' => now()->format('F')]) }}</span>
+                    <span><i></i>{{ __('Earlier months') }}</span>
+                </div>
+                <div class="ad-roles__title">{{ __(':m by account type', ['m' => now()->format('F')]) }}</div>
                 <div class="ad-roles">
                     @foreach ($signups['by_role'] as $r)
                         <span>{{ $r['label'] }} <b>{{ $r['count'] }}</b></span>
@@ -214,6 +219,8 @@
                 <a href="{{ route('admin.packages.index') }}" class="qa__tile dh-btn"><i class="ri-vip-crown-2-line"></i>{{ __('Packages') }}</a>
                 <a href="{{ route('admin.support.index') }}" class="qa__tile dh-btn"><i class="ri-customer-service-2-line"></i>{{ __('Support') }}</a>
                 <a href="{{ route('admin.feature-announcements.index') }}" class="qa__tile dh-btn"><i class="ri-volume-up-line"></i>{{ __('Announce') }}</a>
+                <a href="{{ route('admin.incidents.index') }}" class="qa__tile dh-btn"><i class="ri-error-warning-line"></i>{{ __('System health') }}</a>
+                <a href="{{ route('admin.setting.general-setting') }}" class="qa__tile dh-btn"><i class="ri-settings-3-line"></i>{{ __('Settings') }}</a>
             </div>
         </div>
     </div>
@@ -343,6 +350,11 @@
     .ad-bars__bar { width: 100%; max-width: 44px; border-radius: 8px 8px 3px 3px; background: #C9DDF2; }
     .ad-bars__col.is-now .ad-bars__bar { background: linear-gradient(180deg, #185FA5 0%, #3B82C4 100%); }
     .ad-bars__col small { font-size: 11px; color: #94a3b8; text-transform: uppercase; }
+    .ad-key { display: flex; gap: 16px; font-size: 12px; color: #64748b; margin-bottom: 14px; }
+    .ad-key span { display: inline-flex; align-items: center; gap: 6px; }
+    .ad-key i { width: 12px; height: 12px; border-radius: 3px; background: #C9DDF2; }
+    .ad-key i.is-now { background: #185FA5; }
+    .ad-roles__title { font-size: 12px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: .05em; margin-bottom: 8px; }
     .ad-roles { display: flex; flex-wrap: wrap; gap: 6px; }
     .ad-roles span { font-size: 12px; color: #475569; background: #F8FAFC; border: 1px solid #e8edf3; border-radius: 20px; padding: 4px 10px; }
     .ad-roles b { color: #10294D; margin-left: 3px; }
