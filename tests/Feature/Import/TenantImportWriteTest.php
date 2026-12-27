@@ -199,6 +199,26 @@ class TenantImportWriteTest extends TestCase
         $this->assertSame(1, DB::table('tenants')->where('user_id', 41)->where('owner_user_id', 10)->count()); // the tenancy still lands
     }
 
+    /** The account is constant, the tenancy comes and goes (2026-12-28): an import onto my past tenant's account keeps their details. */
+    public function test_an_import_onto_a_returning_tenants_account_keeps_their_name_and_email(): void
+    {
+        Schema::create('account_claims', function ($t) {
+            $t->id(); $t->unsignedBigInteger('user_id'); $t->unsignedBigInteger('owner_user_id'); $t->string('kind', 20);
+            $t->string('token_hash', 64)->unique(); $t->string('status', 12)->default('pending'); $t->timestamps();
+        });
+        DB::table('users')->insert(['id' => 42, 'first_name' => 'Hana', 'last_name' => 'Own', 'email' => 'hana@example.test',
+            'contact_number' => '0711000102', 'role' => USER_ROLE_TENANT, 'owner_user_id' => 10]);
+        // She rented from someone before (moved out): the account already has a life beyond this owner's import.
+        DB::table('tenants')->insert(['user_id' => 42, 'owner_user_id' => 99, 'status' => TENANT_STATUS_CLOSE]);
+
+        $import = $this->runImport($this->csv()); // row 2 has Hana's line, "Baraka Two" and baraka@example.test
+
+        $this->assertSame(0, (int) $import->skipped_count, json_encode($import->error_report));
+        $hana = DB::table('users')->where('id', 42)->first();
+        $this->assertSame(['Hana', 'Own', 'hana@example.test', '0711000102'], [$hana->first_name, $hana->last_name, $hana->email, $hana->contact_number]);
+        $this->assertSame(1, DB::table('tenants')->where('user_id', 42)->where('owner_user_id', 10)->count()); // the tenancy still lands
+    }
+
     /** Soft hold (2026-12-28): importing someone into a unit held for a pending request withdraws that request. */
     public function test_importing_into_a_held_unit_withdraws_the_request_waiting_on_it(): void
     {

@@ -395,11 +395,14 @@ class TenantService
                 $details = new TenantDetails();
             }
 
-            // User. An account that joined with its holder's consent (or applied logged in) is the tenant's
-            // OWN: its name, email and phone are theirs to change, never the owner's. The phone is where
-            // "resend login details" texts a new password, so an owner editing it could take the account.
-            $selfManaged = $id != '' && app(\App\Services\AccountClaimService::class)->isConsentLinked((int) $user->id, (int) auth()->id());
-            if ($selfManaged) {
+            // User. The account is the person's; the tenancy is what comes and goes (2026-12-28). A reconnected
+            // account, or one that joined with consent or has any other tenancy, keeps its OWN name, email, phone
+            // and password: never the owner's to change. (The phone is where "resend login details" texts a new
+            // password, so an owner editing it could take the account.) Reconnecting simply ignores what was typed.
+            $selfManaged = $id != '' && app(\App\Services\AccountClaimService::class)->isPersonsOwnAccount((int) $user->id, (int) auth()->id(), (int) $tenant->id);
+            if ($isRelink) {
+                // Keep the account exactly as it is.
+            } elseif ($selfManaged) {
                 $changed = trim((string) $request->first_name) !== trim((string) $user->first_name)
                     || trim((string) $request->last_name) !== trim((string) $user->last_name)
                     || strcasecmp(trim((string) $request->email), trim((string) $user->email)) !== 0
@@ -509,8 +512,12 @@ class TenantService
             }
             $data = $tenant;
             $data->step = 'nextStep1';
+            if ($isRelink) {
+                // The wizard shows the account's own details (what was typed is not used).
+                $data->account = $user->only(['first_name', 'last_name', 'email', 'contact_number']);
+            }
             $message = $isRelink
-                ? __(':name already had an account — reconnected it and started a new tenancy; their history carries over.', ['name' => $user->first_name])
+                ? __(':name already had an account — reconnected it and started a new tenancy. Their own name, email, phone and login are kept, and their history carries over.', ['name' => $user->first_name])
                 : ($request->id ? __(UPDATED_SUCCESSFULLY) : __(CREATED_SUCCESSFULLY));
             return $this->success($data, $message);
         } catch (Exception $e) {
@@ -884,8 +891,9 @@ class TenantService
         if (! $user) {
             return ['ok' => false, 'message' => __('Tenant account not found.')];
         }
-        // The tenant's OWN account (joined with consent): the owner never resets its password.
-        if (app(\App\Services\AccountClaimService::class)->isConsentLinked((int) $user->id, (int) auth()->id())) {
+        // The person's OWN account (joined with consent, or reconnected / with any other tenancy): the owner never
+        // resets its password; they reset it themselves from the sign-in page (their own email or phone).
+        if (app(\App\Services\AccountClaimService::class)->isPersonsOwnAccount((int) $user->id, (int) auth()->id(), (int) $tenant->id)) {
             return ['ok' => false, 'message' => __(':name manages their own login. They can reset their password from the sign-in page.', ['name' => $user->first_name])];
         }
         if (empty($user->email) && empty($user->contact_number)) {
