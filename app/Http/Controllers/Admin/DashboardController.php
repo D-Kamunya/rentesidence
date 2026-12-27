@@ -5,7 +5,6 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Notification;
 use App\Models\OwnerCreditTransaction;
-use App\Models\Package;
 use App\Models\Property;
 use App\Models\PropertyUnit;
 use App\Models\SubscriptionOrder;
@@ -76,22 +75,153 @@ class DashboardController extends Controller
         // Account growth over time — marketing-response signal.
         $data['signups'] = $this->signupGrowth();
 
-        $data['packages'] = Package::limit(10)->get();
-        $data['hasPendingWithdrawals'] = WithdrawalRequest::where('status', 'pending')->exists();
         $data['affiliatePendingCount'] = AffiliateWithdrawal::where('status', AFFILIATE_WITHDRAWAL_PENDING)->count();
         $data['affiliatePendingAmount'] = AffiliateWithdrawal::where('status', AFFILIATE_WITHDRAWAL_PENDING)->sum('amount');
 
         $data['earnings'] = $this->platformEarnings();
+        $data['earningsTrend'] = $this->earningsTrend();
 
-        $data['orders'] =  SubscriptionOrder::query()
-            ->leftJoin('packages', 'subscription_orders.package_id', '=', 'packages.id')
-            ->leftJoin('gateways', 'subscription_orders.gateway_id', '=', 'gateways.id')
-            ->leftJoin('users', 'subscription_orders.user_id', '=', 'users.id')
-            ->select(['subscription_orders.*', 'packages.name as packageName', 'gateways.title as gatewayTitle', 'gateways.slug as gatewaySlug'])
-            ->limit(10)
-            ->get();
+        // Payouts waiting on the admin: owners' wallet withdrawals + affiliates' commission withdrawals.
+        $data['ownerPendingCount']  = WithdrawalRequest::where('status', 'pending')->count();
+        $data['ownerPendingAmount'] = (float) WithdrawalRequest::where('status', 'pending')->sum('amount');
+
+        $data['attention'] = $this->attentionItems();
+        $data['activity']  = $this->recentActivity();
 
         return view('admin.dashboard')->with($data);
+    }
+
+    /**
+     * What's waiting on the admin, from the SAME counts as the sidebar badges (NavBadgeService::forAdmin), so the
+     * dashboard and the menu never disagree. Only non-zero items, most money-critical first.
+     */
+    private function attentionItems(): array
+    {
+        $b = app(\App\Services\NavBadgeService::class)->forAdmin();
+        $items = [
+            ['key' => 'owner_withdrawals',      'icon' => 'ri-bank-card-line',     'tone' => 'warn', 'route' => 'admin.wallet.commissions',
+             'label' => __('owner withdrawal(s) waiting to be paid')],
+            ['key' => 'affiliate_withdrawals',  'icon' => 'ri-hand-coin-line',     'tone' => 'warn', 'route' => 'admin.affiliate.withdrawals',
+             'label' => __('affiliate withdrawal(s) waiting')],
+            ['key' => 'marketplace_refunds',    'icon' => 'ri-refund-2-line',      'tone' => 'warn', 'route' => 'admin.marketplace.refunds',
+             'label' => __('marketplace refund(s) to approve')],
+            ['key' => 'referral_payouts',       'icon' => 'ri-gift-line',          'tone' => 'warn', 'route' => 'admin.referral-payouts.index',
+             'label' => __('referral item(s) to handle')],
+            ['key' => 'incidents',              'icon' => 'ri-error-warning-line',         'tone' => 'bad',  'route' => 'admin.incidents.index',
+             'label' => __('open system incident(s)')],
+            ['key' => 'owner_check',            'icon' => 'ri-shield-star-line',  'tone' => 'info', 'route' => 'admin.owner.index',
+             'label' => __('new owner(s) to check before going public')],
+            ['key' => 'support',                'icon' => 'ri-customer-service-2-line', 'tone' => 'info', 'route' => 'admin.support.index',
+             'label' => __('support ticket(s) awaiting a reply')],
+            ['key' => 'affiliate_applications', 'icon' => 'ri-user-star-line',     'tone' => 'info', 'route' => 'admin.affiliates.applications.index',
+             'label' => __('affiliate application(s) to review')],
+            ['key' => 'blocked_affiliates',     'icon' => 'ri-lock-line',          'tone' => 'info', 'route' => 'admin.affiliates.performance',
+             'label' => __('affiliate(s) blocked on the academy')],
+            ['key' => 'enquiries',              'icon' => 'ri-mail-unread-line',   'tone' => 'info', 'route' => 'admin.message.index',
+             'label' => __('unread enquiry(ies)')],
+        ];
+        $out = [];
+        foreach ($items as $it) {
+            $n = (int) ($b[$it['key']] ?? 0);
+            if ($n > 0 && \Illuminate\Support\Facades\Route::has($it['route'])) {
+                $out[] = $it + ['count' => $n, 'url' => route($it['route'])];
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * The platform's latest moments: accounts joining, plans paid, withdrawals asked for. Newest first, 6 shown.
+     * Kinds reuse the shared dashboard kit's icon styles (tenant = a person, paid = money, ticket = needs action).
+     */
+    private function recentActivity(): array
+    {
+        $roleLabel = [USER_ROLE_OWNER => __('owner'), USER_ROLE_TENANT => __('tenant'), USER_ROLE_AFFILIATE => __('affiliate'),
+            USER_ROLE_MAINTAINER => __('caretaker'), USER_ROLE_FINANCE_PARTNER => __('finance partner')];
+        $events = [];
+
+        foreach (User::where('role', '!=', USER_ROLE_ADMIN)->latest('id')->limit(6)->get(['id', 'first_name', 'last_name', 'role', 'created_at']) as $u) {
+            $events[] = [
+                'kind' => 'tenant', 'icon' => 'ri-user-add-line', 'badge' => __('Joined'),
+                'title' => __('New :role', ['role' => $roleLabel[(int) $u->role] ?? __('account')]),
+                'sub' => trim($u->first_name . ' ' . $u->last_name),
+                'at' => $u->created_at,
+                'url' => match ((int) $u->role) {
+                    USER_ROLE_OWNER => route('admin.owner.index'),
+                    USER_ROLE_AFFILIATE => route('admin.affiliates.index'),
+                    default => null,
+                },
+            ];
+        }
+
+        $paid = SubscriptionOrder::query()
+            ->leftJoin('packages', 'subscription_orders.package_id', '=', 'packages.id')
+            ->leftJoin('users', 'subscription_orders.user_id', '=', 'users.id')
+            ->where('subscription_orders.payment_status', ORDER_PAYMENT_STATUS_PAID)
+            ->latest('subscription_orders.id')->limit(6)
+            ->get(['subscription_orders.total', 'subscription_orders.created_at', 'packages.name as packageName', 'users.first_name', 'users.last_name']);
+        foreach ($paid as $o) {
+            $events[] = [
+                'kind' => 'paid', 'icon' => 'ri-vip-crown-2-line', 'badge' => __('Paid'),
+                'title' => __(':plan plan paid', ['plan' => $o->packageName ?: __('A')]),
+                'sub' => trim(currencyPrice($o->total) . ' · ' . trim($o->first_name . ' ' . $o->last_name), ' ·'),
+                'at' => $o->created_at,
+                'url' => route('admin.subscriptions.orders'),
+            ];
+        }
+
+        foreach (WithdrawalRequest::where('status', 'pending')->latest('id')->limit(4)->get(['amount', 'created_at']) as $w) {
+            $events[] = [
+                'kind' => 'ticket', 'icon' => 'ri-bank-card-line', 'badge' => __('Waiting'),
+                'title' => __('Owner withdrawal requested'),
+                'sub' => currencyPrice($w->amount),
+                'at' => $w->created_at,
+                'url' => route('admin.wallet.commissions'),
+            ];
+        }
+
+        usort($events, fn ($a, $b) => strtotime((string) $b['at']) <=> strtotime((string) $a['at']));
+
+        return array_slice($events, 0, 6);
+    }
+
+    /** Platform earnings for each of the last six months (same streams and rules as platformEarnings). */
+    private function earningsTrend(): array
+    {
+        $trend = [];
+        for ($i = 5; $i >= 0; $i--) {
+            $start = now()->subMonthsNoOverflow($i)->startOfMonth();
+            $trend[] = ['label' => $start->format('M'), 'total' => $this->earningsBetween($start, (clone $start)->endOfMonth())];
+        }
+
+        return $trend;
+    }
+
+    /** Every stream's earnings between two moments; missing tables count as zero (never errors). */
+    public function earningsBetween(\Carbon\Carbon $from, \Carbon\Carbon $to): float
+    {
+        $sum = (float) SubscriptionOrder::where('payment_status', ORDER_PAYMENT_STATUS_PAID)->whereBetween('created_at', [$from, $to])->sum('total');
+        if (Schema::hasTable('wallet_transactions')) {
+            $sum += (float) WalletTransaction::marketplace()->whereBetween('created_at', [$from, $to])->sum('commission_amount');
+            $sum += (float) WalletTransaction::where('transaction_source', 'token')->whereBetween('created_at', [$from, $to])->sum('commission_amount');
+        }
+        if (Schema::hasTable('centresidence_owner_infrastructure_invoices')
+            && Schema::hasColumn('centresidence_owner_infrastructure_invoices', 'paid_total')) {
+            $sum += (float) DB::table('centresidence_owner_infrastructure_invoices')->whereBetween('paid_at', [$from, $to])->sum('paid_total');
+        }
+        if (Schema::hasTable('partner_remittance_batches') && Schema::hasColumn('partner_remittance_batches', 'origination_fee')) {
+            $b = DB::table('partner_remittance_batches')->whereBetween('created_at', [$from, $to]);
+            $sum += (float) (clone $b)->sum('origination_fee') + (float) (clone $b)->sum('servicing_fee');
+        }
+        if (Schema::hasTable('owner_credit_transactions')) {
+            foreach (array_keys((array) config('credits.buckets', [])) as $key) {
+                $sum += (float) OwnerCreditTransaction::bucket($key)->where('type', 'purchase')->where('status', 'success')
+                    ->whereBetween('created_at', [$from, $to])->sum('amount_paid');
+            }
+        }
+
+        return $sum;
     }
 
     /**

@@ -7,818 +7,281 @@
             <div class="page-content-wrapper bg-white p-30 radius-20">
                 <div class="container">
 
-@push('style')
-<style>
-    /* ── Centresidence Design Tokens ── */
-    :root {
-        --blue:          #185FA5;
-        --blue-hover:    #0F4A84;
-        --blue-light:    #E6F1FB;
-        --blue-border:   #B5D4F4;
-        --blue-faint:    #185ea56e;
-        --blue-ghost:    #185ea51c;
-        --green:         #1D9E75;
-        --green-dark:    #0F6E56;
-        --green-light:   #E1F5EE;
-        --amber:         #854F0B;
-        --amber-light:   #FAEEDA;
-        --amber-border:  #F5D9A8;
-        --red:           #993C1D;
-        --red-light:     #FAECE7;
-        --purple:        #534AB7;
-        --purple-hover:  #3C3489;
-        --gray-900:      #111827;
-        --gray-800:      #1f2937;
-        --gray-700:      #374151;
-        --gray-500:      #6b7280;
-        --gray-400:      #9ca3af;
-        --gray-200:      #e5e7eb;
-        --gray-100:      #f3f4f6;
-        --gray-50:       #fafafa;
-        --white:         #ffffff;
+@php
+    // currencyPrice(0) returns a bare 0 (it treats 0 as null): keep money looking like money here.
+    $cp = fn ($v) => (float) $v != 0 ? currencyPrice($v) : (getCurrencyPlacement() == 'after' ? '0.00 ' . getCurrencySymbol() : getCurrencySymbol() . '0.00');
+    $adUser  = auth()->user();
+    $adFirst = trim($adUser->first_name ?? '');
+    if ($adFirst === '' || in_array(strtolower(rtrim($adFirst, '.')), ['mr','mrs','ms','miss','dr','eng','prof','rev','hon','sir','madam','mx'], true)) {
+        $adFirst = trim(($adUser->first_name ?? '') . ' ' . ($adUser->last_name ?? '')) ?: __('there');
     }
+    $adHour  = (int) now()->format('G');
+    $adGreet = $adHour < 12 ? __('Good morning') : ($adHour < 17 ? __('Good afternoon') : __('Good evening'));
+    $adOcc   = $totalUnit > 0 ? (int) min(100, round(($totalTenant / $totalUnit) * 100)) : 0;
+    $adWaiting = count($attention);
 
-    /* ── Page Shell ── */
-    .dash-page { padding: 4px 0 0; }
+    $spark = function (array $vals) {
+        $n = count($vals); $max = max($vals ?: [0]) ?: 1;
+        $pts = [];
+        foreach ($vals as $i => $v) {
+            $x = $n > 1 ? round($i * (120 / ($n - 1)), 1) : 0;
+            $y = round(30 - ($v / $max) * 26, 1);
+            $pts[] = "$x,$y";
+        }
+        return ['line' => implode(' ', $pts), 'area' => '0,34 ' . implode(' ', $pts) . ' 120,34'];
+    };
 
-    /* ── Page Header ── */
-    .dash-header {
-        display: flex;
-        align-items: flex-start;
-        justify-content: space-between;
-        margin-bottom: 24px;
-        flex-wrap: wrap;
-        gap: 12px;
-    }
-    .dash-header__title {
-        font-size: 22px;
-        font-weight: 500;
-        color: var(--gray-900);
-        margin: 0 0 4px;
-        line-height: 1.2;
-    }
-    .dash-header__sub {
-        font-size: 13px;
-        color: var(--gray-500);
-        margin: 0;
-    }
+    $signDelta   = $signups['this_month'] - $signups['last_month'];
+    $setupPct    = $totalOwner > 0 ? (int) min(100, round(($ownersFullySetup / $totalOwner) * 100)) : 0;
+    $payoutTotal = $ownerPendingAmount + (float) $affiliatePendingAmount;
+    $payoutCount = $ownerPendingCount + (int) $affiliatePendingCount;
 
-    /* ── Alert Banners ── */
-    .dash-alerts {
-        display: flex;
-        flex-direction: column;
-        gap: 10px;
-        margin-bottom: 22px;
-    }
-    .dash-alert {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        border-radius: 10px;
-        padding: 12px 16px;
-        animation: slideDown .3s ease;
-        border: 0.5px solid;
-    }
-    @keyframes slideDown {
-        from { opacity:0; transform:translateY(-8px); }
-        to   { opacity:1; transform:translateY(0);    }
-    }
-    .dash-alert--owner {
-        background: var(--amber-light);
-        border-color: var(--amber-border);
-    }
-    .dash-alert--affiliate {
-        background: #F0EFFF;
-        border-color: #C4B5FD;
-    }
-    .dash-alert__icon {
-        width: 32px; height: 32px;
-        border-radius: 8px;
-        display: flex; align-items: center; justify-content: center;
-        flex-shrink: 0;
-    }
-    .dash-alert__icon svg { width: 16px; height: 16px; stroke-width: 2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
-    .dash-alert--owner .dash-alert__icon { background: #f5d9a8; }
-    .dash-alert--owner .dash-alert__icon svg { stroke: var(--amber); }
-    .dash-alert--affiliate .dash-alert__icon { background: #DDD6FE; }
-    .dash-alert--affiliate .dash-alert__icon svg { stroke: var(--purple); }
-    .dash-alert__body { flex: 1; min-width: 0; }
-    .dash-alert__title { font-size: 13px; font-weight: 600; margin: 0 0 2px; }
-    .dash-alert--owner .dash-alert__title { color: var(--amber); }
-    .dash-alert--affiliate .dash-alert__title { color: var(--purple); }
-    .dash-alert__desc { font-size: 12px; margin: 0; }
-    .dash-alert--owner .dash-alert__desc { color: #a0620d; }
-    .dash-alert--affiliate .dash-alert__desc { color: #5B3E9E; }
-    .dash-alert__link {
-        display: inline-flex; align-items: center; gap: 5px;
-        font-size: 12px; font-weight: 500;
-        border-radius: 7px; padding: 6px 12px;
-        text-decoration: none; white-space: nowrap;
-        transition: all .15s;
-        border: 0.5px solid;
-        flex-shrink: 0;
-    }
-    .dash-alert__link svg { width: 11px; height: 11px; stroke: currentColor; stroke-width: 2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
-    .dash-alert--owner .dash-alert__link { color: var(--amber); background: #f5d9a8; border-color: var(--amber-border); }
-    .dash-alert--owner .dash-alert__link:hover { background: #edc98c; }
-    .dash-alert--affiliate .dash-alert__link { color: var(--white); background: var(--purple); border-color: var(--purple); }
-    .dash-alert--affiliate .dash-alert__link:hover { background: var(--purple-hover); }
+    $kpis = [
+        ['key' => 'exp', 'icon' => 'ri-money-dollar-circle-fill', 'label' => __('Earned this month'),
+         'value' => $cp($earnings['total_month']),
+         'sub' => __(':a all-time across every stream', ['a' => $cp($earnings['total_all'])]),
+         'spark' => $spark(array_column($earningsTrend, 'total'))],
+        ['key' => 'col', 'icon' => 'ri-user-add-fill', 'label' => __('New accounts'),
+         'value' => number_format($signups['this_month']),
+         'sub' => $signDelta === 0 ? __('Same as last month') : ($signDelta > 0 ? __('+:n vs last month', ['n' => $signDelta]) : __(':n vs last month', ['n' => $signDelta])),
+         'warn' => $signDelta < 0,
+         'spark' => $spark(array_column($signups['trend'], 'count'))],
+        ['key' => 'occ', 'icon' => 'ri-checkbox-circle-fill', 'label' => __('Owners collecting rent'),
+         'value' => $setupPct . '%',
+         'sub' => __(':n of :t owners fully set up', ['n' => $ownersFullySetup, 't' => $totalOwner]),
+         'dots' => [$ownersFullySetup, $totalOwner]],
+        ['key' => 'out', 'icon' => 'ri-bank-card-fill', 'label' => __('Payouts waiting'),
+         'value' => $cp($payoutTotal),
+         'sub' => $payoutCount > 0
+             ? __(':o owner · :a affiliate', ['o' => $ownerPendingCount, 'a' => (int) $affiliatePendingCount])
+             : __('Nothing waiting'),
+         'warn' => $payoutCount > 0,
+         'ok' => $payoutCount === 0,
+         'link' => $payoutCount > 0 ? route('admin.wallet.commissions') : null],
+    ];
 
-    /* ── Alert count badge ── */
-    .dash-alert__count {
-        display: inline-flex; align-items: center; justify-content: center;
-        min-width: 20px; height: 20px;
-        background: var(--white);
-        color: var(--purple);
-        font-size: 11px; font-weight: 700;
-        border-radius: 99px;
-        padding: 0 6px;
-        margin-left: 2px;
-    }
+    $streamMax = max(array_map(fn ($s) => (float) $s['all'], $earnings['streams']) ?: [0]) ?: 1;
+    $signMax   = max(array_column($signups['trend'], 'count') ?: [0]) ?: 1;
+    $planMax   = (int) ($ownersByPackage->max('c') ?: 1);
+@endphp
 
-    /* ── Stat Cards ── */
-    .dash-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 22px; }
-    @media (max-width: 1100px) { .dash-stats { grid-template-columns: repeat(2, 1fr); } }
-    @media (max-width: 540px)  { .dash-stats { grid-template-columns: 1fr; } }
-
-    .dash-stat {
-        background: var(--white);
-        border: 0.5px solid var(--blue-faint);
-        border-radius: 14px;
-        padding: 20px;
-        display: flex;
-        flex-direction: column;
-        gap: 14px;
-        transition: all .25s ease;
-        box-shadow:
-            0 4px 12px rgba(0,0,0,.04),
-            0 0 0 1px rgba(24,95,165,.05),
-            0 6px 18px rgba(24,95,165,.06);
-        position: relative;
-        overflow: hidden;
-    }
-    .dash-stat:hover {
-        border-color: var(--blue);
-        transform: translateY(-3px);
-        box-shadow:
-            0 10px 25px rgba(0,0,0,.06),
-            0 0 0 1px rgba(24,95,165,.12),
-            0 12px 30px rgba(24,95,165,.18);
-    }
-    .dash-stat__top { display: flex; align-items: center; justify-content: space-between; }
-    .dash-stat__icon {
-        width: 40px; height: 40px;
-        border-radius: 10px;
-        display: flex; align-items: center; justify-content: center;
-    }
-    .dash-stat__icon svg { width: 20px; height: 20px; }
-    .dash-stat__icon--blue   { background: var(--blue-light);  }
-    .dash-stat__icon--blue svg   { stroke: var(--blue);  fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-    .dash-stat__icon--green  { background: var(--green-light); }
-    .dash-stat__icon--green svg  { stroke: var(--green); fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-    .dash-stat__icon--amber  { background: var(--amber-light); }
-    .dash-stat__icon--amber svg  { stroke: var(--amber); fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-    .dash-stat__icon--purple { background: #EEEDF9; }
-    .dash-stat__icon--purple svg { stroke: var(--purple); fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-    .dash-stat__icon--teal { background: #D5F0EC; }
-    .dash-stat__icon--teal svg { stroke: #0F766E; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-    .dash-stat__icon--indigo { background: #E5E9FB; }
-    .dash-stat__icon--indigo svg { stroke: #3B4CB8; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-
-    /* ── Growth & uptake ── */
-    .dash-growth { display: grid; grid-template-columns: 1.4fr 1fr; gap: 16px; margin-bottom: 22px; align-items: start; }
-    @media (max-width: 900px) { .dash-growth { grid-template-columns: 1fr; } }
-    .grow-body { padding: 18px 20px 20px; }
-    .grow-delta { font-size: 12px; font-weight: 600; }
-    .grow-delta.is-up { color: var(--green, #0F766E); }
-    .grow-delta.is-down { color: #B42318; }
-    .grow-head { display: flex; align-items: baseline; gap: 8px; margin: 6px 0 16px; }
-    .grow-big { font-size: 30px; font-weight: 800; color: var(--gray-900); line-height: 1; }
-    .grow-cap { font-size: 12px; color: var(--gray-400); text-transform: uppercase; letter-spacing: .05em; }
-    .grow-bars { display: flex; align-items: flex-end; gap: 10px; height: 108px; }
-    .grow-bar { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; }
-    .grow-bar__track { width: 100%; flex: 1; display: flex; align-items: flex-end; background: var(--gray-100, #f1f2f4); border-radius: 6px; overflow: hidden; }
-    .grow-bar__fill { width: 100%; background: linear-gradient(180deg, #2b7fe0, #185FA5); border-radius: 6px 6px 0 0; transition: height .4s ease; }
-    .grow-bar__num { font-size: 11.5px; font-weight: 700; color: var(--gray-700, #3A3F47); font-variant-numeric: tabular-nums; }
-    .grow-bar__lbl { font-size: 10.5px; color: var(--gray-400); text-transform: uppercase; letter-spacing: .03em; }
-    .grow-roles { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; padding-top: 14px; border-top: 0.5px solid var(--gray-100, #eee); }
-    .grow-role { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--gray-500); background: var(--gray-50, #f7f8fa); border: 0.5px solid var(--gray-100, #eee); border-radius: 999px; padding: 4px 11px; }
-    .grow-role b { color: var(--gray-900); font-variant-numeric: tabular-nums; }
-    .grow-plans { display: flex; flex-direction: column; gap: 13px; }
-    .grow-plan__top { display: flex; justify-content: space-between; font-size: 13px; color: var(--gray-700, #3A3F47); margin-bottom: 5px; }
-    .grow-plan__top b { color: var(--gray-900); font-variant-numeric: tabular-nums; }
-    .grow-plan__track { height: 7px; background: var(--gray-100, #f1f2f4); border-radius: 999px; overflow: hidden; }
-    .grow-plan__fill { height: 100%; background: linear-gradient(90deg, #1D9E75, #0F6E56); border-radius: 999px; transition: width .4s ease; }
-    .grow-empty { font-size: 13px; color: var(--gray-400); padding: 14px 0; }
-
-    .dash-stat__badge {
-        font-size: 10px; font-weight: 500;
-        text-transform: uppercase; letter-spacing: .07em;
-        color: var(--gray-400);
-        background: var(--gray-100);
-        border: 0.5px solid var(--gray-200);
-        border-radius: 99px;
-        padding: 2px 8px;
-    }
-    .dash-stat__value {
-        font-size: 32px; font-weight: 700; color: var(--gray-900);
-        line-height: 1; margin: 0;
-    }
-    .dash-stat__label {
-        font-size: 12.5px; font-weight: 500; color: var(--gray-500);
-        margin: 0;
-    }
-
-    /* ── Cleanup Button ── */
-    .btn-cleanup {
-        display: inline-flex; align-items: center; gap: 6px;
-        font-size: 12px; font-weight: 500;
-        padding: 7px 15px; border-radius: 7px;
-        border: 0.5px solid var(--gray-200);
-        background: var(--gray-100); color: var(--gray-700);
-        cursor: pointer; transition: all .13s;
-        text-decoration: none;
-    }
-    .btn-cleanup svg { width: 13px; height: 13px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-    .btn-cleanup:hover { background: var(--gray-200); color: var(--gray-900); transform: translateY(-1px); }
-
-    /* ── Section grid (Orders + Packages) ── */
-    .dash-grid { display: grid; grid-template-columns: 1fr 420px; gap: 16px; }
-    @media (max-width: 992px) { .dash-grid { grid-template-columns: 1fr; } }
-
-    /* ── Card ── */
-    .dash-card {
-        background: var(--white);
-        border: 0.5px solid var(--blue-faint);
-        border-radius: 12px;
-        overflow: hidden;
-        box-shadow:
-            0 4px 12px rgba(0,0,0,.04),
-            0 0 0 1px rgba(24,95,165,.05),
-            0 6px 18px rgba(24,95,165,.06);
-    }
-    .dash-card__head {
-        display: flex; align-items: center; justify-content: space-between;
-        padding: 16px 20px;
-        border-bottom: 0.5px solid var(--gray-200);
-        background: var(--gray-50);
-    }
-    .dash-card__head-title {
-        font-size: 14px; font-weight: 600; color: var(--gray-900); margin: 0;
-    }
-    .dash-card__view-all {
-        display: inline-flex; align-items: center; gap: 4px;
-        font-size: 12px; font-weight: 500; color: var(--blue);
-        text-decoration: none; transition: gap .15s;
-    }
-    .dash-card__view-all svg { width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-    .dash-card__view-all:hover { gap: 7px; color: var(--blue-hover); }
-
-    /* ── Table ── */
-    .dash-table { width: 100%; border-collapse: collapse; }
-    .dash-table thead th {
-        padding: .65rem 1rem;
-        font-size: 10px; font-weight: 500;
-        text-transform: uppercase; letter-spacing: .07em;
-        color: var(--gray-500);
-        background: var(--gray-50);
-        border-bottom: 0.5px solid var(--gray-200);
-        text-align: left; white-space: nowrap;
-    }
-    .dash-table tbody td {
-        padding: .8rem 1rem;
-        font-size: 13px; color: var(--gray-700);
-        border-bottom: 0.5px solid var(--gray-100);
-        vertical-align: middle;
-    }
-    .dash-table tbody tr:last-child td { border-bottom: none; }
-    .dash-table tbody tr:hover td { background: var(--gray-100); }
-    .dash-table-empty {
-        text-align: center;
-        color: var(--gray-400);
-        font-size: 13px;
-        padding: 32px 0 !important;
-    }
-
-    .dash-pkg-name { font-size: 14px; font-weight: 600; color: var(--gray-800); }
-
-    /* ── Badges ── */
-    .inv-badge {
-        display: inline-flex; align-items: center; gap: 4px;
-        font-size: 11px; font-weight: 500;
-        padding: 3px 9px; border-radius: 99px; white-space: nowrap;
-        border: 0.5px solid transparent;
-    }
-    .inv-badge--paid    { background: var(--green-light);  color: var(--green-dark); }
-    .inv-badge--pending { background: var(--amber-light);  color: var(--amber);      border-color: var(--amber-border); }
-    .inv-badge--cancel  { background: var(--gray-100);     color: var(--gray-500);   border-color: var(--gray-200); }
-
-    .inv-badge .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .7; }
-
-    /* ── View all footer row ── */
-    .dash-card__footer {
-        padding: 12px 20px;
-        border-top: 0.5px solid var(--gray-200);
-        background: var(--gray-50);
-        text-align: center;
-    }
-
-    /* ── Price cell ── */
-    .dash-price { font-weight: 600; color: var(--gray-800); }
-
-    /* ── Platform earnings quick-view ── */
-    .earn-section { margin-bottom: 22px; }
-    .earn-hero {
-        display: flex; align-items: center; justify-content: space-between; gap: 20px;
-        background: linear-gradient(135deg, #185FA5 0%, #0F4A84 100%);
-        border-radius: 16px; padding: 22px 26px; margin-bottom: 16px;
-        box-shadow: 0 10px 30px rgba(24,95,165,.22);
-    }
-    .earn-hero__eyebrow { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: rgba(255,255,255,.72); margin: 0 0 8px; display: block; }
-    .earn-hero__amount { font-size: 34px; font-weight: 700; color: #fff; line-height: 1; }
-    .earn-hero__period { font-size: 13px; font-weight: 500; color: rgba(255,255,255,.75); margin-left: 8px; }
-    .earn-hero__all { font-size: 13px; color: rgba(255,255,255,.82); margin-top: 9px; }
-    .earn-hero__icon { width: 60px; height: 60px; border-radius: 14px; background: rgba(255,255,255,.14); display: flex; align-items: center; justify-content: center; flex: none; }
-    .earn-hero__icon svg { width: 30px; height: 30px; stroke: #fff; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-
-    .earn-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
-    @media (max-width: 1100px) { .earn-grid { grid-template-columns: repeat(2, 1fr); } }
-    @media (max-width: 540px)  { .earn-grid { grid-template-columns: 1fr; } }
-    .earn-card {
-        background: #fff; border: 0.5px solid var(--blue-faint); border-top: 3px solid var(--gray-200);
-        border-radius: 14px; padding: 18px;
-        box-shadow: 0 4px 12px rgba(0,0,0,.04), 0 6px 18px rgba(24,95,165,.06);
-    }
-    .earn-card--blue   { border-top-color: var(--blue);   }
-    .earn-card--green  { border-top-color: var(--green);  }
-    .earn-card--amber  { border-top-color: var(--amber);  }
-    .earn-card--violet { border-top-color: var(--purple); }
-    .earn-card--teal   { border-top-color: #0F766E;        }
-    .earn-card__head { display: flex; align-items: center; gap: 9px; margin-bottom: 14px; }
-    .earn-card__ic { width: 32px; height: 32px; border-radius: 9px; display: flex; align-items: center; justify-content: center; flex: none; }
-    .earn-card__ic svg { width: 17px; height: 17px; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-    .earn-card--blue   .earn-card__ic { background: var(--blue-light);  } .earn-card--blue   .earn-card__ic svg { stroke: var(--blue);       }
-    .earn-card--green  .earn-card__ic { background: var(--green-light); } .earn-card--green  .earn-card__ic svg { stroke: var(--green-dark); }
-    .earn-card--amber  .earn-card__ic { background: var(--amber-light); } .earn-card--amber  .earn-card__ic svg { stroke: var(--amber);      }
-    .earn-card--violet .earn-card__ic { background: #EEEDF9;            } .earn-card--violet .earn-card__ic svg { stroke: var(--purple);     }
-    .earn-card--teal   .earn-card__ic { background: #D5F0EC;            } .earn-card--teal   .earn-card__ic svg { stroke: #0F766E;           }
-    .earn-card__label { font-size: 13px; font-weight: 600; color: var(--gray-800); }
-    .earn-card__amt { font-size: 22px; font-weight: 700; color: var(--gray-900); line-height: 1; }
-    .earn-card__sub { font-size: 10px; color: var(--gray-400); text-transform: uppercase; letter-spacing: .06em; margin-top: 5px; }
-    .earn-card__all { font-size: 12px; color: var(--gray-500); margin-top: 9px; padding-top: 9px; border-top: 0.5px solid var(--gray-100); }
-    .earn-card__note { font-size: 11.5px; color: var(--gray-400); margin-top: 6px; line-height: 1.45; }
-    .earn-buckets { margin-top: 11px; display: flex; flex-direction: column; gap: 6px; }
-    .earn-bucket { display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; color: var(--gray-500); }
-    .earn-bucket span:last-child { font-weight: 600; color: var(--gray-700); }
-</style>
-@endpush
-
-<div class="dash-page">
-
-    {{-- ── Page Header ── --}}
-    <div class="dash-header">
-        <div>
-            <h1 class="dash-header__title">{{ __('Dashboard') }}</h1>
-            <p class="dash-header__sub">{{ __('Welcome back') }}, <strong>{{ auth()->user()->name }}</strong> 👋</p>
+{{-- ══ Personal hero: greeting + the platform at a glance, earnings on the glass panel ══ --}}
+<div class="dh-hero has-photo mb-4">
+    <div class="dh-slide is-on" style="background-image:url('{{ asset('assets/images/storefront-cover.jpg') }}');"></div>
+    <div class="dh-hero__shade"></div>
+    <div class="dh-hero__body">
+        <div class="dh-hero__main">
+            <div class="dh-hero__eyebrow">{{ __('Welcome back, :n', ['n' => $adFirst]) }} · {{ now()->format('l, j F') }}</div>
+            <h2 class="dh-hero__title">{{ $adGreet }}, {{ $adFirst }}</h2>
+            <p class="dh-hero__sub">
+                @if ($adWaiting)
+                    {{ trans_choice('Here’s the platform today. :n thing is waiting on you.|Here’s the platform today. :n things are waiting on you.', $adWaiting, ['n' => $adWaiting]) }}
+                @else
+                    {{ __('Here’s the platform today. Nothing is waiting on you.') }}
+                @endif
+            </p>
+            <div class="dh-hero__chips">
+                <span class="dh-chip"><i class="ri-user-star-line"></i> {{ number_format($totalOwner) }} {{ Str::plural(__('owner'), $totalOwner) }}</span>
+                <span class="dh-chip"><i class="ri-home-4-line"></i> {{ number_format($totalUnit) }} {{ Str::plural(__('home'), $totalUnit) }}</span>
+                <span class="dh-chip"><i class="ri-group-line"></i> {{ number_format($totalTenant) }} {{ __('active tenants') }}</span>
+                <span class="dh-chip dh-chip--{{ $adOcc >= 90 ? 'good' : ($adOcc >= 70 ? 'mid' : 'low') }}"><i class="ri-user-smile-line"></i> {{ $adOcc }}% {{ __('occupied') }}</span>
+            </div>
         </div>
-        <button id="cleanup-btn" class="btn-cleanup">
-            <svg viewBox="0 0 24 24"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 .49-3.51"/></svg>
-            {{ __('Run Cleanup') }}
-        </button>
+        <div class="dh-hero__side">
+            <div class="dh-hero__wallet">
+                <div class="dh-hero__label"><i class="ri-line-chart-line"></i> {{ __('Platform earnings · :m', ['m' => now()->format('F')]) }}</div>
+                <div class="dh-hero__money">{{ $cp($earnings['total_month']) }}</div>
+                <div class="dh-hero__fine">{{ __(':a all-time', ['a' => $cp($earnings['total_all'])]) }}</div>
+            </div>
+        </div>
     </div>
+</div>
 
-    {{-- ══════════════════════════════════════════════
-         ALERT BANNERS
-         ══════════════════════════════════════════════ --}}
-    @if (($hasPendingOwnerWithdrawals ?? false) || ($affiliatePendingCount ?? 0) > 0)
-    <div class="dash-alerts">
-
-        {{-- Owner Withdrawal Alert --}}
-        @if (!empty($hasPendingWithdrawals) && $hasPendingWithdrawals)
-        <div class="dash-alert dash-alert--owner">
-            <div class="dash-alert__icon">
-                <svg viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-            </div>
-            <div class="dash-alert__body">
-                <p class="dash-alert__title">{{ __('Pending Owner Withdrawal Requests') }}</p>
-                <p class="dash-alert__desc">{{ __('One or more owner withdrawal requests are awaiting your review and approval.') }}</p>
-            </div>
-            <a href="{{ route('admin.wallet.commissions') }}" class="dash-alert__link">
-                {{ __('Review Now') }}
-                <svg viewBox="0 0 24 24"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
-            </a>
-        </div>
-        @endif
-
-        {{-- Affiliate Withdrawal Alert --}}
-        @if (($affiliatePendingCount ?? 0) > 0)
-        <div class="dash-alert dash-alert--affiliate">
-            <div class="dash-alert__icon">
-                <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12l7 7 7-7"/></svg>
-            </div>
-            <div class="dash-alert__body">
-                <p class="dash-alert__title">
-                    {{ __('Pending Affiliate Withdrawals') }}
-                    <span class="dash-alert__count">{{ $affiliatePendingCount }}</span>
-                </p>
-                <p class="dash-alert__desc">
-                    {{ __(':count affiliate withdrawal request(s) totaling KSh :amount are awaiting your approval.', [
-                        'count' => $affiliatePendingCount,
-                        'amount' => number_format($affiliatePendingAmount ?? 0, 2)
-                    ]) }}
-                </p>
-            </div>
-            <a href="{{ route('admin.affiliate.withdrawals') }}" class="dash-alert__link">
-                {{ __('Review Now') }}
-                <svg viewBox="0 0 24 24"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
-            </a>
-        </div>
-        @endif
-
-    </div>
-    @endif
-
-    {{-- ══════════════════════════════════════════════
-         PLATFORM EARNINGS — quick view across every revenue stream
-         ══════════════════════════════════════════════ --}}
-    @php $earn = $earnings ?? ['streams' => [], 'total_all' => 0, 'total_month' => 0]; @endphp
-    <div class="earn-section">
-        <div class="earn-hero">
-            <div>
-                <span class="earn-hero__eyebrow">{{ __('Platform earnings') }}</span>
-                <div class="earn-hero__amount">{{ currencyPrice($earn['total_month']) }}<span class="earn-hero__period">{{ __('this month') }}</span></div>
-                <div class="earn-hero__all">{{ currencyPrice($earn['total_all']) }} {{ __('all-time across every revenue stream') }}</div>
-            </div>
-            <div class="earn-hero__icon">
-                <svg viewBox="0 0 24 24"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
-            </div>
-        </div>
-        <div class="earn-grid">
-            @foreach ($earn['streams'] as $key => $s)
-            <div class="earn-card earn-card--{{ $s['accent'] }}">
-                <div class="earn-card__head">
-                    <span class="earn-card__ic">
-                        @switch($key)
-                            @case('subscriptions')<svg viewBox="0 0 24 24"><path d="M12 2l2.4 4.9 5.4.8-3.9 3.8.9 5.4-4.8-2.5-4.8 2.5.9-5.4L4.2 7.7l5.4-.8z"/></svg>@break
-                            @case('marketplace')<svg viewBox="0 0 24 24"><path d="M3 9l1-5h16l1 5"/><path d="M4 9v11h16V9"/><path d="M9 20v-6h6v6"/></svg>@break
-                            @case('infrastructure')<svg viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>@break
-                            @case('financing')<svg viewBox="0 0 24 24"><line x1="3" y1="21" x2="21" y2="21"/><path d="M5 21V10M19 21V10M12 3L3 8h18z"/><line x1="9" y1="21" x2="9" y2="10"/><line x1="15" y1="21" x2="15" y2="10"/></svg>@break
-                            @default<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v10M9.5 10h4a2 2 0 0 1 0 4h-4"/></svg>
-                        @endswitch
-                    </span>
-                    <span class="earn-card__label">{{ $s['label'] }}</span>
+{{-- ══ The four questions an admin opens the dashboard for ══ --}}
+<div class="kpi-scope">
+    <span><i class="ri-global-line"></i> {{ __('The whole platform') }}</span>
+    <em>{{ now()->format('F Y') }}</em>
+</div>
+<div class="row g-3 mb-4">
+    @foreach ($kpis as $k)
+        <div class="col-12 col-sm-6 col-xl-3">
+            @if (!empty($k['link']))<a href="{{ $k['link'] }}" class="dh-btn text-decoration-none d-block h-100">@endif
+            <div class="kpi kpi--{{ $k['key'] }} h-100">
+                <div class="kpi__top">
+                    <span class="kpi__icon"><i class="{{ $k['icon'] }}"></i></span>
+                    <div style="min-width:0;">
+                        <div class="kpi__label">{{ $k['label'] }}</div>
+                        <div class="kpi__value">{{ $k['value'] }}</div>
+                        <div class="kpi__sub {{ !empty($k['warn']) ? 'is-warn' : '' }} {{ !empty($k['ok']) ? 'is-ok' : '' }}">{{ $k['sub'] }}</div>
+                    </div>
                 </div>
-                <div class="earn-card__amt">{{ currencyPrice($s['month']) }}</div>
-                <div class="earn-card__sub">{{ __('this month') }}</div>
-                <div class="earn-card__all">{{ currencyPrice($s['all']) }} {{ __('all-time') }}</div>
-                <div class="earn-card__note">{{ $s['note'] }}</div>
-                @if (!empty($s['buckets']))
-                <div class="earn-buckets">
-                    @foreach ($s['buckets'] as $b)
-                    <div class="earn-bucket"><span>{{ $b['label'] }}</span><span>{{ currencyPrice($b['all']) }}</span></div>
-                    @endforeach
-                </div>
+                @if (!empty($k['spark']))
+                    <svg class="kpi__spark" viewBox="0 0 120 34" preserveAspectRatio="none" aria-hidden="true">
+                        <polygon points="{{ $k['spark']['area'] }}" class="kpi__area"/>
+                        <polyline points="{{ $k['spark']['line'] }}" class="kpi__line"/>
+                    </svg>
+                @elseif (!empty($k['dots']))
+                    @php [$on, $all] = $k['dots']; $shown = min($all, 40); @endphp
+                    <div class="kpi__units" title="{{ $on }}/{{ $all }}">
+                        @for ($u = 0; $u < $shown; $u++)
+                            <span class="{{ $u < round($on * $shown / max($all, 1)) ? 'on' : '' }}"></span>
+                        @endfor
+                    </div>
                 @endif
             </div>
+            @if (!empty($k['link']))</a>@endif
+        </div>
+    @endforeach
+</div>
+
+{{-- ══ Waiting on you: the sidebar's own counts, as square bands ══ --}}
+@if ($adWaiting)
+    <div class="ad-attn mb-4">
+        <div class="ad-attn__head"><i class="ri-notification-3-line"></i> {{ __('Waiting on you') }}</div>
+        @foreach ($attention as $a)
+            <a href="{{ $a['url'] }}" class="ad-attn__row ad-attn__row--{{ $a['tone'] }} dh-btn">
+                <i class="{{ $a['icon'] }}"></i>
+                <span><b>{{ number_format($a['count']) }}</b> {{ $a['label'] }}</span>
+                @if ($a['key'] === 'affiliate_withdrawals' && $affiliatePendingAmount > 0)
+                    <em>{{ $cp($affiliatePendingAmount) }}</em>
+                @elseif ($a['key'] === 'owner_withdrawals' && $ownerPendingAmount > 0)
+                    <em>{{ $cp($ownerPendingAmount) }}</em>
+                @endif
+                <span class="ad-attn__go">{{ __('Open') }} ›</span>
+            </a>
+        @endforeach
+    </div>
+@endif
+
+{{-- ══ Revenue streams · New accounts · Quick actions ══ --}}
+<div class="row g-3 mb-4">
+    <div class="col-lg-4">
+        <div class="dash-card h-100">
+            <div class="dash-card__head d-flex align-items-center justify-content-between">
+                <span>{{ __('Revenue streams') }}</span>
+                <span class="dash-card__meta">{{ now()->format('F') }} · {{ __('all-time') }}</span>
+            </div>
+            @foreach ($earnings['streams'] as $key => $st)
+                <div class="ad-stream ad-stream--{{ $st['accent'] }}">
+                    <span class="ad-stream__ic"><i class="{{ $st['icon'] }}"></i></span>
+                    <span class="ad-stream__body">
+                        <span class="ad-stream__top"><b>{{ $st['label'] }}</b><strong>{{ $cp($st['month']) }}</strong></span>
+                        <span class="ad-stream__bar"><span style="width: {{ $st['all'] > 0 ? max(2, round($st['all'] / $streamMax * 100)) : 0 }}%;"></span></span>
+                        <span class="ad-stream__note">{{ $st['note'] }}<em>{{ $cp($st['all']) }}</em></span>
+                    </span>
+                </div>
             @endforeach
         </div>
     </div>
 
-    {{-- ── Pipeline at a glance: affiliates → owners → leads ── --}}
-    <div style="display:flex;align-items:baseline;gap:10px;margin:6px 2px 14px;flex-wrap:wrap;">
-        <h5 style="font-size:15px;font-weight:700;color:#111827;margin:0;">{{ __('Pipeline at a glance') }}</h5>
-        <span style="font-size:12px;color:#9ca3af;">{{ __('Affiliates → Owners → Leads') }}</span>
-    </div>
-    <div class="dash-stats" style="margin-bottom:26px;">
-
-        {{-- Affiliate academy: certified vs still in training --}}
-        <div class="dash-stat">
-            <div class="dash-stat__top">
-                <div class="dash-stat__icon dash-stat__icon--purple">
-                    <svg viewBox="0 0 24 24"><path d="M22 10L12 5 2 10l10 5 10-5z"/><path d="M6 12v5c0 1 2.7 2.5 6 2.5s6-1.5 6-2.5v-5"/></svg>
+    <div class="col-lg-5">
+        <div class="dash-card h-100">
+            <div class="dash-card__head d-flex align-items-center justify-content-between">
+                <span>{{ __('New accounts') }}</span>
+                <span class="dash-card__meta">{{ __('Last 6 months') }}</span>
+            </div>
+            <div class="p-3 p-xl-4">
+                <div class="ad-big">{{ number_format($signups['this_month']) }} <em>{{ __('this month') }}</em>
+                    @if ($signDelta !== 0)
+                        <span class="ad-delta {{ $signDelta > 0 ? 'is-up' : 'is-down' }}">{{ $signDelta > 0 ? '▲ +' . $signDelta : '▼ ' . $signDelta }} {{ __('vs last month') }}</span>
+                    @endif
                 </div>
-                <span class="dash-stat__badge">{{ __('Academy') }}</span>
-            </div>
-            <div>
-                <p class="dash-stat__value">{{ $academyCertified }}</p>
-                <p class="dash-stat__label">{{ __('Affiliates certified') }} <span style="color:#9ca3af;">· {{ $academyInTraining }} {{ __('in training') }}</span></p>
-            </div>
-        </div>
-
-        {{-- Owners who have fully set up to collect rent (property + tenant + payment account) --}}
-        <div class="dash-stat">
-            <div class="dash-stat__top">
-                <div class="dash-stat__icon dash-stat__icon--green">
-                    <svg viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
-                </div>
-                <span class="dash-stat__badge">{{ __('Owners') }}</span>
-            </div>
-            <div>
-                <p class="dash-stat__value">{{ $ownersFullySetup }}</p>
-                <p class="dash-stat__label">{{ __('Owners fully set up') }} <span style="color:#9ca3af;">· {{ __('of') }} {{ $totalOwner }}</span></p>
-            </div>
-        </div>
-
-        {{-- Total leads in the pipeline --}}
-        <div class="dash-stat">
-            <div class="dash-stat__top">
-                <div class="dash-stat__icon dash-stat__icon--blue">
-                    <svg viewBox="0 0 24 24"><path d="M3 11l19-9-9 19-2-8-8-2z"/></svg>
-                </div>
-                <span class="dash-stat__badge">{{ __('Leads') }}</span>
-            </div>
-            <div>
-                <p class="dash-stat__value">{{ $pipelineLeads }}</p>
-                <p class="dash-stat__label">{{ __('Total leads') }}</p>
-            </div>
-        </div>
-    </div>
-
-    {{-- ── Stat Cards ── --}}
-    <div class="dash-stats">
-
-        <div class="dash-stat">
-            <div class="dash-stat__top">
-                <div class="dash-stat__icon dash-stat__icon--blue">
-                    <svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-                </div>
-                <span class="dash-stat__badge">{{ __('Owners') }}</span>
-            </div>
-            <div>
-                <p class="dash-stat__value">{{ $totalOwner }}</p>
-                <p class="dash-stat__label">{{ __('Total Owners') }}</p>
-            </div>
-        </div>
-
-        <div class="dash-stat">
-            <div class="dash-stat__top">
-                <div class="dash-stat__icon dash-stat__icon--purple">
-                    <svg viewBox="0 0 24 24"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
-                </div>
-                <span class="dash-stat__badge">{{ __('Properties') }}</span>
-            </div>
-            <div>
-                <p class="dash-stat__value">{{ $totalProperty }}</p>
-                <p class="dash-stat__label">{{ __('Total Properties') }}</p>
-            </div>
-        </div>
-
-        <div class="dash-stat">
-            <div class="dash-stat__top">
-                <div class="dash-stat__icon dash-stat__icon--amber">
-                    <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M3 9h18M3 15h18M15 3v18"/></svg>
-                </div>
-                <span class="dash-stat__badge">{{ __('Units') }}</span>
-            </div>
-            <div>
-                <p class="dash-stat__value">{{ $totalUnit }}</p>
-                <p class="dash-stat__label">{{ __('Total Units') }}</p>
-            </div>
-        </div>
-
-        <div class="dash-stat">
-            <div class="dash-stat__top">
-                <div class="dash-stat__icon dash-stat__icon--green">
-                    <svg viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-                </div>
-                <span class="dash-stat__badge">{{ __('Tenants') }}</span>
-            </div>
-            <div>
-                <p class="dash-stat__value">{{ $totalTenant }}</p>
-                <p class="dash-stat__label">{{ __('Active Tenants') }}</p>
-            </div>
-        </div>
-
-        {{-- Free "Tenant Helper" accounts (self-registered, no landlord) --}}
-        <div class="dash-stat">
-            <div class="dash-stat__top">
-                <div class="dash-stat__icon dash-stat__icon--teal">
-                    <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 12 0v1"/><path d="M19 8v6M22 11h-6"/></svg>
-                </div>
-                <span class="dash-stat__badge">{{ __('Free') }}</span>
-            </div>
-            <div>
-                <p class="dash-stat__value">{{ $freeTenant }}</p>
-                <p class="dash-stat__label">{{ __('Free Tenants (Helper)') }}</p>
-            </div>
-        </div>
-
-        {{-- Standalone tenants — ownerless-with-lineage (moved-out / released from an owner) --}}
-        <div class="dash-stat">
-            <div class="dash-stat__top">
-                <div class="dash-stat__icon dash-stat__icon--blue">
-                    <svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21v-1a6 6 0 0 1 10-4.4"/><path d="M15 12l3 3 5-5"/></svg>
-                </div>
-                <span class="dash-stat__badge">{{ __('Standalone') }}</span>
-            </div>
-            <div>
-                <p class="dash-stat__value">{{ $standaloneTenant }}</p>
-                <p class="dash-stat__label">{{ __('Standalone Tenants') }}</p>
-            </div>
-        </div>
-
-        {{-- Affiliates --}}
-        <div class="dash-stat">
-            <div class="dash-stat__top">
-                <div class="dash-stat__icon dash-stat__icon--purple">
-                    <svg viewBox="0 0 24 24"><path d="M18 8a3 3 0 1 0-2.83-4M6 8a3 3 0 1 1 2.83-4M12 22v-6M9 13l3 3 3-3M12 2v11"/></svg>
-                </div>
-                <span class="dash-stat__badge">{{ __('Affiliates') }}</span>
-            </div>
-            <div>
-                <p class="dash-stat__value">{{ $totalAffiliate }}</p>
-                <p class="dash-stat__label">{{ __('Total Affiliates') }}</p>
-            </div>
-        </div>
-
-        {{-- Maintainers --}}
-        <div class="dash-stat">
-            <div class="dash-stat__top">
-                <div class="dash-stat__icon dash-stat__icon--amber">
-                    <svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 1-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.3 2.3-2-2 2.3-2.3z"/></svg>
-                </div>
-                <span class="dash-stat__badge">{{ __('Caretakers') }}</span>
-            </div>
-            <div>
-                <p class="dash-stat__value">{{ $totalMaintainer }}</p>
-                <p class="dash-stat__label">{{ __('Total Caretakers') }}</p>
-            </div>
-        </div>
-
-        {{-- Finance partners --}}
-        <div class="dash-stat">
-            <div class="dash-stat__top">
-                <div class="dash-stat__icon dash-stat__icon--indigo">
-                    <svg viewBox="0 0 24 24"><path d="M3 21h18M4 21V10l8-6 8 6v11M9 21v-6h6v6"/></svg>
-                </div>
-                <span class="dash-stat__badge">{{ __('Finance') }}</span>
-            </div>
-            <div>
-                <p class="dash-stat__value">{{ $totalFinancePartner }}</p>
-                <p class="dash-stat__label">{{ __('Finance Partners') }}</p>
-            </div>
-        </div>
-
-    </div>
-
-    {{-- ── Growth & uptake ── --}}
-    @php $sg = $signups ?? ['this_month' => 0, 'last_month' => 0, 'by_role' => [], 'trend' => []]; @endphp
-    @php
-        $sgDelta = $sg['this_month'] - $sg['last_month'];
-        $sgMax = max(1, collect($sg['trend'])->max('count') ?? 1);
-        $obpMax = max(1, ($ownersByPackage ?? collect())->max('c') ?? 1);
-    @endphp
-    <div class="dash-growth">
-        {{-- New accounts (trend) --}}
-        <div class="dash-card">
-            <div class="dash-card__head">
-                <h4 class="dash-card__head-title">{{ __('New accounts') }}</h4>
-                <span class="grow-delta {{ $sgDelta >= 0 ? 'is-up' : 'is-down' }}">
-                    {{ $sgDelta >= 0 ? '▲' : '▼' }} {{ abs($sgDelta) }} {{ __('vs last month') }}
-                </span>
-            </div>
-            <div class="grow-body">
-                <div class="grow-head">
-                    <span class="grow-big">{{ number_format($sg['this_month']) }}</span>
-                    <span class="grow-cap">{{ __('this month') }}</span>
-                </div>
-                <div class="grow-bars">
-                    @foreach ($sg['trend'] as $t)
-                        <div class="grow-bar">
-                            <div class="grow-bar__track">
-                                <div class="grow-bar__fill" style="height:{{ max(4, round(($t['count'] / $sgMax) * 100)) }}%;" title="{{ $t['count'] }}"></div>
-                            </div>
-                            <span class="grow-bar__num">{{ $t['count'] }}</span>
-                            <span class="grow-bar__lbl">{{ $t['label'] }}</span>
+                <div class="ad-bars">
+                    @foreach ($signups['trend'] as $i => $t)
+                        <div class="ad-bars__col {{ $loop->last ? 'is-now' : '' }}">
+                            <b>{{ $t['count'] }}</b>
+                            <span class="ad-bars__bar" style="height: {{ $t['count'] > 0 ? max(4, round($t['count'] / $signMax * 100)) : 2 }}%;"></span>
+                            <small>{{ $t['label'] }}</small>
                         </div>
                     @endforeach
                 </div>
-                @if (!empty($sg['by_role']))
-                    <div class="grow-roles">
-                        @foreach ($sg['by_role'] as $r)
-                            <div class="grow-role"><span>{{ $r['label'] }}</span><b>{{ $r['count'] }}</b></div>
-                        @endforeach
-                    </div>
-                @endif
-            </div>
-        </div>
-
-        {{-- Owners by package --}}
-        <div class="dash-card">
-            <div class="dash-card__head">
-                <h4 class="dash-card__head-title">{{ __('Owners by plan') }}</h4>
-            </div>
-            <div class="grow-body">
-            @if (($ownersByPackage ?? collect())->isEmpty())
-                <p class="grow-empty">{{ __('No active owner plans yet.') }}</p>
-            @else
-                <div class="grow-plans">
-                    @foreach ($ownersByPackage as $p)
-                        <div class="grow-plan">
-                            <div class="grow-plan__top"><span>{{ $p->name ?: __('Unnamed plan') }}</span><b>{{ $p->c }}</b></div>
-                            <div class="grow-plan__track"><div class="grow-plan__fill" style="width:{{ max(3, round(($p->c / $obpMax) * 100)) }}%;"></div></div>
-                        </div>
+                <div class="ad-roles">
+                    @foreach ($signups['by_role'] as $r)
+                        <span>{{ $r['label'] }} <b>{{ $r['count'] }}</b></span>
                     @endforeach
                 </div>
-            @endif
             </div>
         </div>
     </div>
 
-    {{-- ── Orders + Packages ── --}}
-    @if (isAddonInstalled('PROTYSAAS') > 1)
-    <div class="dash-grid">
-
-        {{-- Orders Table --}}
-        <div class="dash-card">
-            <div class="dash-card__head">
-                <h4 class="dash-card__head-title">{{ __('Recent Orders') }}</h4>
-                <a href="{{ route('admin.subscriptions.orders') }}" class="dash-card__view-all">
-                    {{ __('View All') }}
-                    <svg viewBox="0 0 24 24"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
-                </a>
-            </div>
-            <div class="table-responsive">
-                <table class="dash-table">
-                    <thead>
-                        <tr>
-                            <th>{{ __('Package') }}</th>
-                            <th>{{ __('Total') }}</th>
-                            <th>{{ __('Gateway') }}</th>
-                            <th>{{ __('Status') }}</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @forelse ($orders as $order)
-                        <tr>
-                            <td>
-                                <span style="font-size:14px;font-weight:600;color:var(--blue);">
-                                    {{ $order->packageName }}
-                                </span>
-                            </td>
-                            <td class="dash-price">{{ currencyPrice($order->total) }}</td>
-                            <td>{{ $order->gatewayTitle }}</td>
-                            <td>
-                                @if ($order->payment_status == ORDER_PAYMENT_STATUS_PAID)
-                                    <span class="inv-badge inv-badge--paid"><span class="dot"></span>{{ __('Paid') }}</span>
-                                @elseif ($order->payment_status == ORDER_PAYMENT_STATUS_PENDING)
-                                    <span class="inv-badge inv-badge--pending"><span class="dot"></span>{{ __('Pending') }}</span>
-                                @else
-                                    <span class="inv-badge inv-badge--cancel"><span class="dot"></span>{{ __('Cancelled') }}</span>
-                                @endif
-                            </td>
-                        </tr>
-                        @empty
-                        <tr>
-                            <td colspan="4" class="dash-table-empty">{{ __('No orders found') }}</td>
-                        </tr>
-                        @endforelse
-                    </tbody>
-                </table>
+    <div class="col-lg-3">
+        <div class="qa h-100">
+            <div class="qa__title">{{ __('Quick actions') }}</div>
+            <div class="qa__grid">
+                <a href="{{ route('admin.owner.index') }}" class="qa__tile dh-btn"><i class="ri-user-star-line"></i>{{ __('Owners') }}</a>
+                <a href="{{ route('admin.wallet.commissions') }}" class="qa__tile dh-btn"><i class="ri-bank-card-line"></i>{{ __('Withdrawals') }}</a>
+                <a href="{{ route('admin.subscriptions.orders') }}" class="qa__tile dh-btn"><i class="ri-file-list-3-line"></i>{{ __('All orders') }}</a>
+                <a href="{{ route('admin.packages.index') }}" class="qa__tile dh-btn"><i class="ri-vip-crown-2-line"></i>{{ __('Packages') }}</a>
+                <a href="{{ route('admin.support.index') }}" class="qa__tile dh-btn"><i class="ri-customer-service-2-line"></i>{{ __('Support') }}</a>
+                <a href="{{ route('admin.feature-announcements.index') }}" class="qa__tile dh-btn"><i class="ri-volume-up-line"></i>{{ __('Announce') }}</a>
             </div>
         </div>
-
-        {{-- Packages Table --}}
-        <div class="dash-card">
-            <div class="dash-card__head">
-                <h4 class="dash-card__head-title">{{ __('Packages') }}</h4>
-                <a href="{{ route('admin.packages.index') }}" class="dash-card__view-all">
-                    {{ __('View All') }}
-                    <svg viewBox="0 0 24 24"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
-                </a>
-            </div>
-            <div class="table-responsive">
-                <table class="dash-table">
-                    <thead>
-                        <tr>
-                            <th>{{ __('Name') }}</th>
-                            <th>{{ __('Monthly') }}</th>
-                            <th>{{ __('Yearly') }}</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @forelse ($packages as $package)
-                        <tr>
-                            <td>
-                                <span class="dash-pkg-name">{{ Str::limit($package->name, 22, '…') }}</span>
-                            </td>
-                            <td class="dash-price">{{ currencyPrice($package->monthly_price) }}</td>
-                            <td class="dash-price">{{ currencyPrice($package->yearly_price) }}</td>
-                        </tr>
-                        @empty
-                        <tr>
-                            <td colspan="3" class="dash-table-empty">{{ __('No packages found') }}</td>
-                        </tr>
-                        @endforelse
-                    </tbody>
-                </table>
-            </div>
-        </div>
-
     </div>
-    @endif
+</div>
 
-</div>{{-- /.dash-page --}}
+{{-- ══ Recent activity · Pipeline & plans · Platform toolkit ══ --}}
+<div class="row g-3">
+    <div class="col-lg-4">
+        <div class="dash-card h-100">
+            <div class="dash-card__head d-flex align-items-center justify-content-between">
+                <span>{{ __('Recent activity') }}</span>
+            </div>
+            @forelse ($activity as $ev)
+                @if ($ev['url'])<a href="{{ $ev['url'] }}" class="act dh-btn text-decoration-none">@else<div class="act">@endif
+                    <span class="act__ic act__ic--{{ $ev['kind'] }}"><i class="{{ $ev['icon'] }}"></i></span>
+                    <span class="act__body">
+                        <span class="act__t">{{ $ev['title'] }}</span>
+                        <span class="act__s">{{ $ev['sub'] }}{{ $ev['sub'] ? ' · ' : '' }}{{ \Carbon\Carbon::parse($ev['at'])->diffForHumans() }}</span>
+                    </span>
+                    <span class="act__b act__b--{{ $ev['kind'] }}">{{ $ev['badge'] }}</span>
+                @if ($ev['url'])</a>@else</div>@endif
+            @empty
+                <div class="text-center py-5" style="color:#9ca3af;font-size:14px;">{{ __('Nothing yet: activity shows up here as accounts join and plans are paid.') }}</div>
+            @endforelse
+        </div>
+    </div>
+
+    <div class="col-lg-5">
+        <div class="dash-card h-100">
+            <div class="dash-card__head d-flex align-items-center justify-content-between">
+                <span>{{ __('Pipeline & plans') }}</span>
+                <span class="dash-card__meta">{{ __('Affiliates → owners → leads') }}</span>
+            </div>
+            <div class="p-3 p-xl-4">
+                <div class="pc__stats ad-pipe">
+                    <a href="{{ route('admin.academy.index') }}" class="dh-btn"><b>{{ $academyCertified }}</b>{{ __('Affiliates certified') }}<small>{{ __(':n in training', ['n' => $academyInTraining]) }}</small></a>
+                    <a href="{{ route('admin.owner.index') }}" class="dh-btn"><b>{{ $ownersFullySetup }}</b>{{ __('Owners set up') }}<small>{{ __('of :n', ['n' => $totalOwner]) }}</small></a>
+                    <a href="{{ route('admin.leads.index') }}" class="dh-btn"><b>{{ $pipelineLeads }}</b>{{ __('Leads') }}<small>{{ __('in the pipeline') }}</small></a>
+                </div>
+                <div class="ad-plans">
+                    <div class="ad-plans__title">{{ __('Owners by plan') }}</div>
+                    @forelse ($ownersByPackage as $pk)
+                        <div class="ad-plan">
+                            <span>{{ $pk->name }}</span><b>{{ $pk->c }}</b>
+                            <span class="pc__bar"><span style="width: {{ round($pk->c / $planMax * 100) }}%;"></span></span>
+                        </div>
+                    @empty
+                        <div style="color:#9ca3af;font-size:13px;">{{ __('No active plans yet.') }}</div>
+                    @endforelse
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-3">
+        <div class="tk h-100">
+            <div class="tk__title">{{ __('Platform toolkit') }}</div>
+            <a href="{{ route('admin.owner.index') }}" class="tk__row dh-btn"><i class="ri-building-2-line"></i>{{ __('Properties') }}<b>{{ number_format($totalProperty) }}</b></a>
+            <div class="tk__row"><i class="ri-home-4-line"></i>{{ __('Units') }}<b>{{ number_format($totalUnit) }}</b></div>
+            <div class="tk__row" title="{{ __('Self-registered tenants with no landlord') }}"><i class="ri-user-heart-line"></i>{{ __('Tenant Helpers') }}<b>{{ number_format($freeTenant) }}</b></div>
+            <div class="tk__row" title="{{ __('Moved out or released from a landlord') }}"><i class="ri-user-shared-line"></i>{{ __('Standalone tenants') }}<b>{{ number_format($standaloneTenant) }}</b></div>
+            <a href="{{ route('admin.affiliates.index') }}" class="tk__row dh-btn"><i class="ri-team-line"></i>{{ __('Affiliates') }}<b>{{ number_format($totalAffiliate) }}</b></a>
+            <div class="tk__row"><i class="ri-user-settings-line"></i>{{ __('Caretakers') }}<b>{{ number_format($totalMaintainer) }}</b></div>
+            <a href="{{ route('admin.centresidence.partners') }}" class="tk__row dh-btn"><i class="ri-bank-line"></i>{{ __('Finance partners') }}<b>{{ number_format($totalFinancePartner) }}</b></a>
+            <button type="button" id="cleanup-btn" class="tk__cta border-0 w-100"><i class="ri-refresh-line"></i> {{ __('Clear caches') }}</button>
+        </div>
+    </div>
+</div>
 
                 </div>{{-- /.container --}}
             </div>{{-- /.page-content-wrapper --}}
@@ -827,28 +290,90 @@
 </div>{{-- /.main-content --}}
 @endsection
 
+@push('style')
+<style>
+    /* Base card (the owner page defines it in its own styles; the kit adds the polish). */
+    .dash-card { background: #fff; overflow: hidden; }
+    .dash-card__meta { font-size: 12px; color: #64748b; }
+</style>
+@include('common.partials.dash-kit-style')
+<style>
+    /* ══ Admin-only pieces on the dashboard kit ══ */
+    .kpi .kpi__sub.is-ok { color: #0F6E56; }
+    /* Waiting on you: one card, square full-width bands inside it (sections, not cards in cards). */
+    .ad-attn { border: 1px solid #F3D9B1; border-radius: 16px; overflow: hidden; background: #fff; }
+    .ad-attn__head { padding: .75rem 1.1rem; font-weight: 800; font-size: 14px; color: #854F0B; background: #FDF4E7; display: flex; align-items: center; gap: 8px; }
+    .ad-attn__row, .ad-attn__row:hover { display: flex; align-items: center; gap: 12px; padding: .7rem 1.1rem; border-top: 1px solid #f1f5f9; font-size: 13.5px; color: #10294D; text-decoration: none; }
+    .ad-attn__row:hover { background: #F8FAFC; }
+    .ad-attn__row > i { font-size: 18px; width: 22px; text-align: center; }
+    .ad-attn__row--warn > i { color: #C2410C; }
+    .ad-attn__row--bad > i { color: #B91C1C; }
+    .ad-attn__row--info > i { color: #185FA5; }
+    .ad-attn__row b { font-weight: 800; }
+    .ad-attn__row em { font-style: normal; font-weight: 700; color: #854F0B; }
+    .ad-attn__go { margin-left: auto; font-size: 12.5px; font-weight: 700; color: #185FA5; white-space: nowrap; }
+
+    /* Revenue streams */
+    .ad-stream { display: flex; gap: 12px; padding: .8rem 1.1rem; border-bottom: 1px solid #f1f5f9; }
+    .ad-stream:last-child { border-bottom: 0; }
+    .ad-stream__ic { flex: 0 0 34px; height: 34px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 17px; background: var(--st-bg); color: var(--st); }
+    .ad-stream--blue   { --st: #185FA5; --st-bg: #E6F1FB; }
+    .ad-stream--green  { --st: #0F6E56; --st-bg: #E1F5EE; }
+    .ad-stream--amber  { --st: #B45309; --st-bg: #FDF0DC; }
+    .ad-stream--teal   { --st: #0E7490; --st-bg: #E0F4F7; }
+    .ad-stream--violet { --st: #534AB7; --st-bg: #EEEDFB; }
+    .ad-stream__body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+    .ad-stream__top { display: flex; justify-content: space-between; gap: 8px; font-size: 13.5px; }
+    .ad-stream__top b { color: #10294D; font-weight: 700; }
+    .ad-stream__top strong { color: #0B1E3A; font-weight: 800; white-space: nowrap; }
+    .ad-stream__bar { height: 5px; border-radius: 5px; background: #f1f5f9; overflow: hidden; }
+    .ad-stream__bar span { display: block; height: 100%; border-radius: 5px; background: var(--st); }
+    .ad-stream__note { display: flex; justify-content: space-between; gap: 8px; font-size: 11.5px; color: #64748b; }
+    .ad-stream__note em { font-style: normal; font-weight: 600; color: #334155; white-space: nowrap; }
+
+    /* New accounts */
+    .ad-big { font-size: 30px; font-weight: 800; color: #0B1E3A; line-height: 1.1; display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; }
+    .ad-big em { font-style: normal; font-size: 12px; font-weight: 600; color: #94a3b8; text-transform: uppercase; letter-spacing: .04em; }
+    .ad-delta { margin-left: auto; font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 20px; }
+    .ad-delta.is-up { color: #0F6E56; background: #E1F5EE; }
+    .ad-delta.is-down { color: #993C1D; background: #FAECE7; }
+    .ad-bars { display: flex; align-items: flex-end; gap: 10px; height: 150px; margin: 18px 0 14px; }
+    .ad-bars__col { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; }
+    .ad-bars__col b { font-size: 12px; color: #334155; }
+    .ad-bars__bar { width: 100%; max-width: 44px; border-radius: 8px 8px 3px 3px; background: #C9DDF2; }
+    .ad-bars__col.is-now .ad-bars__bar { background: linear-gradient(180deg, #185FA5 0%, #3B82C4 100%); }
+    .ad-bars__col small { font-size: 11px; color: #94a3b8; text-transform: uppercase; }
+    .ad-roles { display: flex; flex-wrap: wrap; gap: 6px; }
+    .ad-roles span { font-size: 12px; color: #475569; background: #F8FAFC; border: 1px solid #e8edf3; border-radius: 20px; padding: 4px 10px; }
+    .ad-roles b { color: #10294D; margin-left: 3px; }
+
+    /* Pipeline & plans */
+    .ad-pipe > a, .ad-pipe > a:hover { flex: 1; background: #F5F8FC; border-radius: 12px; padding: 10px 12px; font-size: 12px; text-decoration: none; color: #64748b; display: flex; flex-direction: column; }
+    .ad-pipe > a:hover { background: #EAF2FB; }
+    .ad-pipe b { font-size: 20px; }
+    .ad-pipe small { font-size: 11px; color: #94a3b8; margin-top: 2px; }
+    .ad-plans { margin-top: 18px; }
+    .ad-plans__title { font-size: 12px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: .05em; margin-bottom: 8px; }
+    .ad-plan { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; font-size: 13px; color: #10294D; margin-bottom: 10px; }
+    .ad-plan b { font-weight: 800; }
+    .ad-plan .pc__bar { grid-column: 1 / -1; margin: 0; }
+</style>
+@endpush
+
 @push('script')
 <script>
-    document.getElementById("cleanup-btn").addEventListener("click", function () {
-        Swal.fire({
-            title: "Run system cleanup?",
-            text: "This action cannot be undone.",
-            icon: "warning",
-            showCancelButton: true,
-            confirmButtonColor: "#185FA5",
-            cancelButtonColor: "#993C1D",
-            confirmButtonText: "Yes, clean up!",
-        }).then((result) => {
-            if (result.value) {
-                fetch("{{ route('admin.cleanup') }}")
-                    .then(r => r.json())
-                    .then(() => {
-                        Swal.fire({ title: "Done!", text: "System cleanup completed.", icon: "success", timer: 4000, showConfirmButton: false });
-                    })
-                    .catch(err => {
-                        Swal.fire({ title: "Error", text: err, icon: "error" });
-                    });
-            }
+    document.getElementById('cleanup-btn').addEventListener('click', function () {
+        csConfirm({
+            title: @json(__('Clear the system caches?')),
+            message: @json(__('Clears the config, cache, view and route caches and restarts the queue workers. Safe to run; pages may be a little slower for a moment.')),
+            confirmText: @json(__('Clear caches')),
+            tone: 'warning',
+        }).then(function (ok) {
+            if (!ok) return;
+            fetch(@json(route('admin.cleanup')))
+                .then(function (r) { return r.json(); })
+                .then(function () { toastr.success(@json(__('Caches cleared.'))); })
+                .catch(function (err) { toastr.error(String(err)); });
         });
     });
 </script>
