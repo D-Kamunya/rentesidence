@@ -74,25 +74,35 @@ class User extends Authenticatable
      * via owner_user_id (see isHelperTenant()).
      */
     /**
-     * May this tenant sign in? (LoginController.) Their newest tenancy must have a home, OR they are standalone
-     * (a CLOSE row: a self-registered Tenant Helper has no property at all, a moved-out tenant keeps theirs), OR
-     * it is the draft a landlord made when they ACCEPTED to join (claim with consent): their own account, which
-     * they could use before, stays usable while the landlord finishes adding them. An owner-made draft with no
-     * unit yet still waits, as before. Until 2026-12-28 only "has a property" passed, so a Helper who signed out
-     * could never sign back in.
+     * May this tenant sign in? (LoginController.) Yes, whatever the tenancy's state: the account is the person's,
+     * the tenancy is what comes and goes (user rule 2026-12-28). Active, moved out, a self-registered Helper, or a
+     * landlord's unfinished draft (they were already sent their login; they see "your landlord is finishing your
+     * tenancy" and owner-bound sections stay shut, isAwaitingLandlord). Call ensureStandaloneTenancy() first so an
+     * account with no live tenancy row still has one. Until 2026-12-28 only "has a property" passed, so a Helper
+     * who signed out could never sign back in, and a landlord's draft got "inactive" with a login in hand.
      */
     public function canSignInAsTenant(): bool
     {
-        $t = $this->tenant;
-        if (! $t) {
-            return false;
-        }
-        if (! is_null($t->property_id) || (int) $t->status === TENANT_STATUS_CLOSE) {
-            return true;
-        }
+        return (bool) $this->tenant;
+    }
 
-        return (int) $t->status === TENANT_STATUS_DRAFT && $t->owner_user_id
-            && app(\App\Services\AccountClaimService::class)->isConsentLinked((int) $this->id, (int) $t->owner_user_id);
+    /**
+     * A tenant account with no live tenancy row (never had one, or every one was deleted by a landlord) gets the
+     * standalone baseline: exactly what Helper sign-up creates (a CLOSE row, no landlord, no unit). Never touches
+     * an account that has a tenancy, and never a non-tenant account.
+     */
+    public function ensureStandaloneTenancy(): void
+    {
+        if ((int) $this->role !== USER_ROLE_TENANT || Tenant::where('user_id', $this->id)->exists()) {
+            return;
+        }
+        $t = new Tenant();
+        $t->user_id       = $this->id;
+        $t->job           = '';
+        $t->family_member = 0;
+        $t->status        = TENANT_STATUS_CLOSE;
+        $t->save();
+        $this->unsetRelation('tenant');
     }
 
     public function isOwnerlessTenant(): bool

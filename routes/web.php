@@ -179,6 +179,8 @@ Route::get('/get-filters', [HouseHuntController::class, 'getFiltersByType'])->na
 Route::get('/get-cities', [HouseHuntController::class, 'getCitiesByState'])->name('get.cities');
 Route::get('/house-hunt', [HouseHuntController::class, 'index'])->name('house.hunt');
 Route::get('/house-hunt/view/{propertyId}', [HouseHuntController::class, 'viewProperty'])->name('house-hunt.view');
+// "Already have an account? Sign in to apply": sign in, then come back to the same listing with its form open.
+Route::get('/house-hunt/apply/sign-in', [HouseHuntController::class, 'signInToApply'])->name('house-hunt.apply.sign-in');
 
 // Vacancy Storefront (Layer 1) — the owner's permanent, shareable, self-updating vacancy page.
 // House Hunt scoped to one owner or one property, with a "notify me" funnel on the empty state.

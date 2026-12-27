@@ -268,6 +268,30 @@ class EmailConfirmationTest extends TestCase
         $this->assertAuthenticatedAs($u);
     }
 
+    /** "Already have an account? Sign in to apply": a tenant comes back to the listing they were applying on. */
+    public function test_a_tenant_signing_in_to_apply_comes_back_to_the_listing(): void
+    {
+        $this->tenantTables();
+        $u = $this->person(USER_ROLE_TENANT);
+        DB::table('tenants')->insert(['user_id' => $u->id, 'job' => '', 'family_member' => 0, 'status' => TENANT_STATUS_CLOSE]);
+
+        session(['url.intended' => url('/house-hunt/view/5') . '?apply=7']);
+        $this->signIn()->assertRedirect(url('/house-hunt/view/5') . '?apply=7');
+    }
+
+    public function test_a_tenant_is_never_sent_anywhere_else_after_signing_in(): void
+    {
+        $this->tenantTables();
+        $u = $this->person(USER_ROLE_TENANT);
+        DB::table('tenants')->insert(['user_id' => $u->id, 'job' => '', 'family_member' => 0, 'status' => TENANT_STATUS_CLOSE]);
+
+        foreach (['https://evil.example/house-hunt/view/5', url('/owner/dashboard'), url('/house-hunt/view/5') . '?apply=7&next=//evil'] as $intended) {
+            session(['url.intended' => $intended]);
+            $this->signIn()->assertRedirect(route('tenant.dashboard'));
+            auth()->logout();
+        }
+    }
+
     /** They accepted to join a landlord: their own account stays usable while the landlord finishes the draft. */
     public function test_a_tenant_who_accepted_a_landlord_signs_in_while_the_draft_is_finished(): void
     {
@@ -282,14 +306,68 @@ class EmailConfirmationTest extends TestCase
     }
 
     /** An owner-made draft with no unit yet still waits (unchanged): the tenancy isn't ready. */
-    public function test_an_owner_made_draft_without_a_unit_still_waits(): void
+    /**
+     * The account is the person's, whatever the tenancy's state (user rule 2026-12-28). A landlord's unfinished
+     * draft already sent them their login: they sign in and see "your landlord is finishing your tenancy".
+     */
+    public function test_an_owner_made_draft_signs_in_and_waits_for_the_landlord(): void
     {
         $this->tenantTables();
         $u = $this->person(USER_ROLE_TENANT, ['owner_user_id' => 1]);
         DB::table('tenants')->insert(['user_id' => $u->id, 'owner_user_id' => 1, 'job' => '', 'family_member' => 0, 'status' => TENANT_STATUS_DRAFT]);
 
-        $this->signIn()->assertRedirect('login');
-        $this->assertGuest();
+        $this->signIn()->assertRedirect(route('tenant.dashboard'));
+        $this->assertAuthenticatedAs($u);
+        $this->assertTrue($u->fresh()->isAwaitingLandlord());
+    }
+
+    /** No tenancy row at all (or only deleted ones): still their account. They get the standalone Helper baseline. */
+    public function test_a_tenant_account_without_a_tenancy_signs_in_as_standalone(): void
+    {
+        $this->tenantTables();
+        $u = $this->person(USER_ROLE_TENANT);
+
+        $this->signIn()->assertRedirect(route('tenant.dashboard'));
+        $this->assertAuthenticatedAs($u);
+        $t = DB::table('tenants')->where('user_id', $u->id)->whereNull('deleted_at')->first();
+        $this->assertNotNull($t);
+        $this->assertSame(TENANT_STATUS_CLOSE, (int) $t->status);
+        $this->assertNull($t->owner_user_id);
+        $this->assertNull($t->unit_id);
+        $this->assertTrue($u->fresh()->isOwnerlessTenant());
+    }
+
+    public function test_a_tenant_whose_landlord_deleted_the_tenancy_still_signs_in(): void
+    {
+        $this->tenantTables();
+        $u = $this->person(USER_ROLE_TENANT, ['owner_user_id' => 1]);
+        DB::table('tenants')->insert(['user_id' => $u->id, 'owner_user_id' => 1, 'unit_id' => 5, 'property_id' => 3, 'job' => '', 'family_member' => 0,
+            'status' => TENANT_STATUS_ACTIVE, 'deleted_at' => now()]);
+
+        $this->signIn()->assertRedirect(route('tenant.dashboard'));
+        $this->assertAuthenticatedAs($u);
+        $this->assertSame(2, DB::table('tenants')->where('user_id', $u->id)->count()); // the deleted one stays deleted
+        $this->assertTrue($u->fresh()->isOwnerlessTenant());
+    }
+
+    public function test_signing_in_never_adds_a_row_for_someone_who_already_has_a_tenancy(): void
+    {
+        $this->tenantTables();
+        $u = $this->person(USER_ROLE_TENANT, ['owner_user_id' => 1]);
+        DB::table('tenants')->insert(['user_id' => $u->id, 'owner_user_id' => 1, 'unit_id' => 5, 'property_id' => 3, 'job' => '', 'family_member' => 0, 'status' => TENANT_STATUS_ACTIVE]);
+
+        $this->signIn()->assertRedirect(route('tenant.dashboard'));
+        $this->assertSame(1, DB::table('tenants')->where('user_id', $u->id)->count());
+    }
+
+    public function test_a_non_tenant_account_never_gets_a_tenancy_row(): void
+    {
+        $this->tenantTables();
+        foreach ([USER_ROLE_OWNER, USER_ROLE_MAINTAINER, USER_ROLE_ADMIN, USER_ROLE_AFFILIATE] as $i => $role) {
+            $u = User::create(['first_name' => 'X', 'email' => "role{$i}@example.test", 'role' => $role, 'status' => USER_STATUS_ACTIVE]);
+            $u->ensureStandaloneTenancy();
+        }
+        $this->assertSame(0, DB::table('tenants')->count());
     }
 
     /**

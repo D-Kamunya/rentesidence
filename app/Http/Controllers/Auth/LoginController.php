@@ -103,7 +103,17 @@ class LoginController extends Controller
             if (isset($user) && $user->role == USER_ROLE_OWNER) {
                 return $this->landing($user, 'owner.dashboard');
             } elseif (isset($user) && ($user->role == USER_ROLE_TENANT)) {
+                $user->ensureStandaloneTenancy(); // the account is theirs even with no live tenancy row
                 if ($user->canSignInAsTenant()) {
+                    // Signed in from a listing's "Sign in to apply": back to that listing, form open. Only a listing
+                    // page of ours (HouseHuntController::APPLY_RETURN_PATH), never any other URL.
+                    $intended = (string) session()->pull('url.intended');
+                    $path     = (string) parse_url($intended, PHP_URL_PATH);
+                    if ($intended !== '' && str_starts_with($intended, url('/') . '/')
+                        && preg_match(\App\Http\Controllers\Listing\HouseHuntController::APPLY_RETURN_PATH, $path)
+                        && preg_match('#^' . preg_quote(url($path), '#') . '(\?apply=\d+)?$#', $intended)) {
+                        return redirect()->to($intended);
+                    }
                     return redirect()->route('tenant.dashboard');
                 } else {
                     Auth::logout();
