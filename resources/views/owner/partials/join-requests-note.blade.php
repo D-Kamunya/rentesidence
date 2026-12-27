@@ -21,26 +21,29 @@
         <strong style="display:block;color:#0C447C;margin-bottom:4px;">
             {{ trans_choice(':count request to add a tenant|:count requests to add tenants', $jrList->count(), ['count' => $jrList->count()]) }}
         </strong>
-        <div style="color:#33506E;margin-bottom:8px;">{{ __('These people already have a Centresidence account, so they confirm before they are added. Once they accept, they appear below as a draft for you to finish.') }}</div>
+        <div style="color:#33506E;margin-bottom:8px;">{{ __('These people already have a Centresidence account, so they confirm before they are added. Once they accept, their tenancy starts with the unit and rent you set.') }}</div>
         @foreach ($jrList as $jr)
             @php
-                $jrName = trim(($jr->payload['first_name'] ?? '') . ' ' . ($jr->payload['last_name'] ?? '')) ?: __('Tenant');
+                $jrName = $jr->typedName() ?: __('Tenant');
                 $jrLive = $jr->isLive();
+                $jrUnit = $jr->unit_id ? \App\Models\PropertyUnit::find($jr->unit_id) : null;
             @endphp
             <div data-join-request="{{ $jr->id }}" style="display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:8px 0;border-top:1px solid #D6E6F6;">
-                <span style="font-weight:600;color:#1B1E22;min-width:140px;">{{ $jrName }}</span>
+                <span style="font-weight:600;color:#1B1E22;min-width:140px;">{{ $jrName }}@if ($jrUnit)<span style="font-weight:400;color:#5F6B7A;"> · {{ $jrUnit->unit_name ?: __('Unit') }}</span>@endif</span>
                 <span style="flex:1;min-width:180px;color:#5F6B7A;font-size:13px;">
                     @if ($jr->status === \App\Models\AccountClaim::STATUS_DECLINED)
                         <span style="color:#993C1D;font-weight:600;">{{ __('Said no') }}</span> · {{ $jr->responded_at?->diffForHumans() }}
+                    @elseif (! $jr->sent_at)
+                        <span style="color:#854F0B;font-weight:600;">{{ __('Not sent yet') }}</span> · {{ __('the setup wasn’t saved') }}
                     @elseif (! $jrLive)
                         <span style="color:#854F0B;font-weight:600;">{{ __('Link expired') }}</span> · {{ __('resend to try again') }}
                     @else
-                        {{ __('Waiting for them') }} · {{ $jr->sent_at ? __('sent :when', ['when' => $jr->sent_at->diffForHumans()]) : __('not sent yet') }}
+                            {{ __('Waiting for them') }} · {{ __('sent :when', ['when' => $jr->sent_at->diffForHumans()]) }}
                     @endif
                 </span>
                 @if ($jr->status === \App\Models\AccountClaim::STATUS_PENDING)
                     <button type="button" class="cs-jr-act" data-url="{{ route('owner.tenant.join-request.resend', $jr->id) }}"
-                            style="background:none;border:0;padding:0;color:#185FA5;font-weight:600;cursor:pointer;">{{ __('Resend') }}</button>
+                            style="background:none;border:0;padding:0;color:#185FA5;font-weight:600;cursor:pointer;">{{ $jr->sent_at ? __('Resend') : __('Send') }}</button>
                     <button type="button" class="cs-jr-act" data-url="{{ route('owner.tenant.join-request.cancel', $jr->id) }}" data-confirm="1"
                             style="background:none;border:0;padding:0;color:#993C1D;font-weight:600;cursor:pointer;">{{ __('Withdraw') }}</button>
                 @endif

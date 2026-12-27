@@ -176,6 +176,8 @@ Route::group(['prefix' => 'owner', 'as' => 'owner.', 'middleware' => ['auth', 'o
         // Requests to add someone who already has an account (claim with consent).
         Route::post('join-requests/{claim}/resend', [\App\Http\Controllers\Owner\TenantJoinRequestController::class, 'resend'])->name('join-request.resend');
         Route::post('join-requests/{claim}/cancel', [\App\Http\Controllers\Owner\TenantJoinRequestController::class, 'cancel'])->name('join-request.cancel');
+        Route::get('join-requests/{claim}/first-invoice', [\App\Http\Controllers\Owner\TenantJoinRequestController::class, 'firstInvoicePreview'])->name('join-request.first-invoice.preview');
+        Route::post('join-requests/{claim}/first-invoice', [\App\Http\Controllers\Owner\TenantJoinRequestController::class, 'firstInvoiceStore'])->name('join-request.first-invoice.store');
         // In-place unit transfer (move within the same property, no close).
         Route::get('transfer/{id}', [TenantController::class, 'transferForm'])->name('transfer');
         Route::post('transfer/{id}', [TenantController::class, 'transferStore'])->name('transfer.store');

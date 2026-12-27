@@ -121,7 +121,7 @@
                         data-deposit-raw="{{ (float) $u->resolved_deposit }}"
                         data-prorate="{{ currencyPrice($u->prorate_amount) }}"
                         data-prorate-days="{{ (int) $u->prorate_days }}"
-                        data-prorate-applies="{{ $u->prorate_applies ? 1 : 0 }}">{{ $u->unit_name ?? ('#' . $u->id) }}</option>
+                        data-prorate-applies="{{ $u->prorate_applies ? 1 : 0 }}">{{ $u->unit_name ?? ('#' . $u->id) }}@if ($u->held_for) — {{ __('waiting for :name to confirm (choosing it withdraws that request)', ['name' => $u->held_for]) }}@endif</option>
                     @endforeach
                   </select>
                 </div>

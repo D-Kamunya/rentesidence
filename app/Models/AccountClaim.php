@@ -19,7 +19,7 @@ class AccountClaim extends Model
     public const STATUS_CANCELLED = 'cancelled';
 
     protected $fillable = [
-        'user_id', 'owner_user_id', 'kind', 'house_hunt_application_id', 'tenant_id', 'payload',
+        'user_id', 'owner_user_id', 'kind', 'house_hunt_application_id', 'tenant_id', 'property_id', 'unit_id', 'payload',
         'token_hash', 'status', 'sent_at', 'expires_at', 'responded_at',
     ];
 
@@ -45,6 +45,27 @@ class AccountClaim extends Model
     public function application()
     {
         return $this->belongsTo(HouseHuntApplication::class, 'house_hunt_application_id');
+    }
+
+    public function unit()
+    {
+        return $this->belongsTo(PropertyUnit::class, 'unit_id');
+    }
+
+    /** The landlord's typed name for the person (owner-add), for the landlord's own screens. */
+    public function typedName(): string
+    {
+        $p = (array) $this->payload;
+
+        return trim(($p['first_name'] ?? '') . ' ' . ($p['last_name'] ?? ''));
+    }
+
+    /** Owner-add: the unit and terms the landlord chose while waiting (null until step 2 is saved). */
+    public function placement(): ?array
+    {
+        $p = (array) $this->payload;
+
+        return isset($p['placement']) && is_array($p['placement']) ? $p['placement'] : null;
     }
 
     public function isPending(): bool

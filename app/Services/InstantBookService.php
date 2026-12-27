@@ -269,6 +269,11 @@ class InstantBookService
             if (! $this->agreementsCanSend($ownerId)) {
                 return $this->manual(__('you are out of agreements this month — top up to keep instant booking running'));
             }
+            // Soft hold: the owner is waiting for someone they added to confirm this unit. Only the owner
+            // may decide to give it to someone else (approving warns them), never an automatic booking.
+            if (app(AccountClaimService::class)->heldClaimForUnit((int) $unit->id, $ownerId)) {
+                return $this->manual(__('this unit is waiting for a tenant you added to confirm'));
+            }
 
             // ACCOUNT-TAKEOVER GUARD: only book onto an account the applicant PROVED is theirs: they were
             // logged into it and applied with its email, or they confirmed through the link sent to the

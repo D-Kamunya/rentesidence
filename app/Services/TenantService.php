@@ -356,19 +356,31 @@ class TenantService
                 }
                 if ($askUser) {
                     // Someone else's account (a Tenant Helper, or another landlord's moved-out tenant): nothing
-                    // is created and nothing about the account is shown. Its holder gets a "confirm it's you"
-                    // link on their OWN email and phone; when they accept, a draft tenancy appears for this
-                    // owner to finish (AccountClaimService).
+                    // is created on it and nothing about it is shown. The owner finishes the whole setup (unit,
+                    // rent, documents, first invoice), all held on the request; Save sends the holder a
+                    // "confirm it's you" link on their OWN email and phone, and their yes makes the tenancy
+                    // active (AccountClaimService::holdForOwnerAdd → finishHold → accept).
                     DB::rollBack();
-                    $r = app(\App\Services\AccountClaimService::class)->requestForOwnerAdd((int) auth()->id(), $askUser,
+                    $claim = app(\App\Services\AccountClaimService::class)->holdForOwnerAdd((int) auth()->id(), $askUser,
                         $request->only([
                             'first_name', 'last_name', 'job', 'age', 'family_member',
                             'permanent_country_id', 'permanent_state_id', 'permanent_city_id', 'permanent_address', 'permanent_zip_code',
                             'previous_country_id', 'previous_state_id', 'previous_city_id', 'previous_address', 'previous_zip_code',
-                        ]));
-                    return $this->success(['claim_sent' => true, 'sent' => $r['sent']], $r['sent']
-                        ? __('This person already has a Centresidence account. We sent them a request to join you as your tenant. They will appear under Tenants once they accept.')
-                        : __('This person already has a Centresidence account. We couldn’t send them the request just now; use "Resend" under Tenants later.'));
+                        ]), $request->filled('claim_id') ? (int) $request->claim_id : null);
+                    return $this->success([
+                        'id'         => '',
+                        'claim_id'   => $claim->id,
+                        'claim_name' => $claim->typedName(),
+                        'step'       => 'nextStep1',
+                    ], __('This person already has a Centresidence account. Finish the setup and we’ll ask them to confirm; they become your tenant the moment they accept.'));
+                }
+                // The owner went back and typed someone without an account: an earlier held request is void.
+                if ($request->filled('claim_id')) {
+                    $old = \App\Models\AccountClaim::pending()->where('owner_user_id', auth()->id())
+                        ->where('kind', \App\Models\AccountClaim::KIND_OWNER_ADD)->find((int) $request->claim_id);
+                    if ($old) {
+                        app(\App\Services\AccountClaimService::class)->cancel($old);
+                    }
                 }
                 if ($relinkUser) {
                     if ($relinkUser->trashed()) {
@@ -574,6 +586,9 @@ class TenantService
 
     public function step2(Request $request)
     {
+        if ($request->filled('claim_id') && ! $request->filled('id')) {
+            return $this->heldStep2($request);
+        }
         DB::beginTransaction();
         try {
             // SECURITY: the tenant can only be placed in one of THIS owner's properties/units
@@ -583,6 +598,16 @@ class TenantService
                 $unitExist = Tenant::where('owner_user_id', auth()->id())->where('unit_id', $request->unit_id)->where('status', TENANT_STATUS_ACTIVE)->whereNot('id', $request->id)->first();
                 if (!is_null($unitExist)) {
                     throw new Exception(__('Unit already Used'));
+                }
+                // Soft hold: the unit is waiting for someone who already has an account to confirm. The owner
+                // is warned first; going ahead withdraws that request (its link stops working).
+                $claims = app(\App\Services\AccountClaimService::class);
+                if ($warning = $claims->unitHoldWarning((int) $request->unit_id, (int) auth()->id())) {
+                    if (! $request->boolean('release_hold')) {
+                        DB::rollBack();
+                        return $this->error(['hold_warning' => $warning], $warning);
+                    }
+                    $claims->releaseUnitHold((int) $request->unit_id, (int) auth()->id());
                 }
             }
             $tenant = Tenant::where('owner_user_id', auth()->id())->findOrFail($request->id);
@@ -629,11 +654,73 @@ class TenantService
         }
     }
 
-    public function step3(Request $request)
+    /** Step 2 for someone who already has an account: the unit and terms are HELD on the request. */
+    private function heldStep2(Request $request)
     {
         DB::beginTransaction();
         try {
+            $claim = $this->ownHeldClaim($request);
+            \App\Support\OwnerScope::assertPlacement($request->property_id, $request->unit_id, (int) auth()->id());
+            if (Tenant::where('owner_user_id', auth()->id())->where('unit_id', $request->unit_id)->where('status', TENANT_STATUS_ACTIVE)->exists()) {
+                throw new Exception(__('Unit already Used'));
+            }
+            $r = app(\App\Services\AccountClaimService::class)->holdPlacement($claim, (int) $request->property_id, (int) $request->unit_id,
+                $request->only(\App\Services\AccountClaimService::PLACEMENT_FIELDS), $request->boolean('release_hold'));
+            if (! $r['ok']) {
+                DB::rollBack();
+                return $this->error(['hold_warning' => $r['warning']], $r['warning']);
+            }
+            DB::commit();
+            return $this->success(['id' => '', 'claim_id' => $claim->id, 'step' => 'nextStep2'], __(UPDATED_SUCCESSFULLY));
+        } catch (Exception $e) {
+            DB::rollBack();
+            return $this->error([], getErrorMessage($e, $e->getMessage()));
+        }
+    }
+
+    /** Step 3 (Save) for someone who already has an account: keep the document, send the request. */
+    private function heldStep3(Request $request)
+    {
+        try {
+            $claim = $this->ownHeldClaim($request);
+            $r = app(\App\Services\AccountClaimService::class)->finishHold($claim, $request->file('file'));
+            $name = $claim->typedName() ?: __('They');
+            $unit = $claim->unit_id ? \App\Models\PropertyUnit::find($claim->unit_id) : null;
+            return $this->success(['id' => '', 'claim_id' => $claim->id, 'step' => 'lastStep', 'claim_sent' => $r['sent']], $r['sent']
+                ? ($unit
+                    ? __('Request sent to :name. They become your tenant in :unit the moment they accept.', ['name' => $name, 'unit' => $unit->unit_name ?: __('the unit')])
+                    : __('Request sent to :name. They appear under Tenants once they accept.', ['name' => $name]))
+                : __('Saved, but we couldn’t send the request to :name just now. Use “Send” under Tenants later.', ['name' => $name]));
+        } catch (\App\Exceptions\AccountClaimRefused $e) {
+            return $this->error([], $e->getMessage());
+        } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $e) {
+            return $this->error([], __('This request has ended. Start again from Add Tenant.'));
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('Held add-tenant save failed', ['claim' => $request->claim_id, 'error' => $e->getMessage()]);
+            return $this->error([], __('Something went wrong. Please try again.'));
+        }
+    }
+
+    /** The owner's own pending add request named by the wizard (another owner's id is not found). */
+    private function ownHeldClaim(Request $request): \App\Models\AccountClaim
+    {
+        return \App\Models\AccountClaim::pending()->where('owner_user_id', auth()->id())
+            ->where('kind', \App\Models\AccountClaim::KIND_OWNER_ADD)->findOrFail((int) $request->claim_id);
+    }
+
+    public function step3(Request $request)
+    {
+        if ($request->filled('claim_id') && ! $request->filled('id')) {
+            return $this->heldStep3($request);
+        }
+        DB::beginTransaction();
+        try {
             $tenant = Tenant::where('owner_user_id', auth()->id())->findOrFail($request->id);
+            // A tenancy goes live only with a home: an active tenant without a unit can't be billed and
+            // breaks their dashboard. The screens show this step only after step 2, but the server decides.
+            if (empty($tenant->unit_id) && (int) $tenant->status !== TENANT_STATUS_ACTIVE) {
+                throw new Exception(__('Choose the unit and rent first (step 2), then save.'));
+            }
             $tenant->status = TENANT_STATUS_ACTIVE;
             $tenant->save();
             /*File Manager Call upload*/

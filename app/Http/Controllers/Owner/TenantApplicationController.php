@@ -55,6 +55,12 @@ class TenantApplicationController extends Controller
             ->whereIn('status', [\App\Models\AccountClaim::STATUS_PENDING, \App\Models\AccountClaim::STATUS_DECLINED])
             ->orderBy('id')->get()->keyBy('house_hunt_application_id');
 
+        // Soft holds: units this owner is holding for someone who still has to confirm (keyed by unit id).
+        $unitHolds = ! app(\App\Services\AccountClaimService::class)->ready() ? collect() : \App\Models\AccountClaim::pending()
+            ->where('kind', \App\Models\AccountClaim::KIND_OWNER_ADD)->where('owner_user_id', $ownerId)
+            ->whereIn('unit_id', $applications->pluck('property_unit_id')->filter())
+            ->where('expires_at', '>', now())->get()->keyBy('unit_id');
+
         $agreementsAvailable = $this->service->agreementsAvailable();
         $templates = $agreementsAvailable ? app(AgreementService::class)->templatesFor($ownerId) : collect();
 
@@ -62,6 +68,7 @@ class TenantApplicationController extends Controller
             'pageTitle'           => __('Tenant Applications'),
             'applications'        => $applications,
             'accountClaims'       => $accountClaims,
+            'unitHolds'           => $unitHolds,
             'lockedSummary'       => $lockedSummary,
             'agreementsAvailable' => $agreementsAvailable,
             'templates'           => $templates,
