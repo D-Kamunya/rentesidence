@@ -48,6 +48,9 @@
                         </div>
                     @endif
 
+                    {{-- A landlord's request waiting for their answer (same as the emailed link). --}}
+                    @include('tenant.partials.account-requests')
+
                     {{-- Accepted a landlord's request; the landlord is still putting them in a unit. --}}
                     @if (auth()->user()->isAwaitingLandlord())
                         <div class="tmo-nudge" style="cursor:default;" data-awaiting-landlord>

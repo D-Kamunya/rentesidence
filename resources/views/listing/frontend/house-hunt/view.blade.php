@@ -299,7 +299,7 @@
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span>{{ __('Reserved — application in progress') }}</span>
             </div>
             @else
-            <button type="button" class="hd-apply"
+            <button type="button" class="hd-apply" data-apply-unit="{{ $unit->id }}"
                     onclick="openApplyModal(
                         {{ $unit->id }},
                         {{ json_encode($unit->unit_name ?? 'Unit ' . $unit->id) }},
@@ -367,6 +367,7 @@
           </div>
           <div class="modal-body">
             <div class="hd-unitinfo" id="applyUnitInfo"></div>
+            @include('listing.partials.apply-account-band')
 
             <p class="hd-formsec">{{ __('Moving in') }}</p>
             <div class="hd-field" style="margin-bottom:14px"><label>{{ __('When would you like to move in?') }}</label>
@@ -376,13 +377,13 @@
             <p class="hd-formsec">{{ __('Personal Information') }}</p>
             <div class="hd-grid2">
               <div class="hd-field"><label>{{ __('First Name') }} <span class="req">*</span></label>
-                <input type="text" name="first_name" class="form-control" value="{{ old('first_name', $user?->first_name) }}" required></div>
+                <input type="text" name="first_name" class="form-control" value="{{ old('first_name', $user?->first_name) }}" required @if($user && filled($user->first_name)) readonly style="opacity:.75;cursor:not-allowed" @endif></div>
               <div class="hd-field"><label>{{ __('Last Name') }} <span class="req">*</span></label>
-                <input type="text" name="last_name" class="form-control" value="{{ old('last_name', $user?->last_name) }}" required></div>
+                <input type="text" name="last_name" class="form-control" value="{{ old('last_name', $user?->last_name) }}" required @if($user && filled($user->last_name)) readonly style="opacity:.75;cursor:not-allowed" @endif></div>
               <div class="hd-field"><label>{{ __('Phone Number') }} <span class="req">*</span></label>
-                <input type="text" name="contact_number" class="form-control" value="{{ old('contact_number', $user?->contact_number) }}" required></div>
+                <input type="text" name="contact_number" class="form-control" value="{{ old('contact_number', $user?->contact_number) }}" required @if($user && filled($user->contact_number)) readonly style="opacity:.75;cursor:not-allowed" @endif></div>
               <div class="hd-field"><label>{{ __('Email') }} <span class="req">*</span></label>
-                <input type="email" name="email" class="form-control" value="{{ old('email', $user?->email) }}" required></div>
+                <input type="email" name="email" class="form-control" value="{{ old('email', $user?->email) }}" required @if($user && filled($user->email)) readonly style="opacity:.75;cursor:not-allowed" @endif></div>
               <div class="hd-field"><label>{{ __('Job') }}</label>
                 <input type="text" name="job" class="form-control" value="{{ old('job', $user?->tenant?->job) }}"></div>
               <div class="hd-field"><label>{{ __('Age') }}</label>

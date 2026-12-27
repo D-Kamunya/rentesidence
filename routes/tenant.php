@@ -48,6 +48,13 @@ Route::group(['prefix' => 'tenant', 'as' => 'tenant.', 'middleware' => ['auth', 
 
     // Invite-a-landlord funnel — available to every tenant (linked or ownerless), so it sits
     // OUTSIDE the tenant.owned guard: inviting a landlord is a growth action, not owner-bound.
+    // A landlord's request answered from the dashboard (same as the emailed link; signed in = proof). Open to
+    // standalone tenants too (no tenant.owned): that's exactly who gets these.
+    Route::post('account-request/{claim}/accept', [\App\Http\Controllers\Tenant\AccountRequestController::class, 'accept'])
+        ->whereNumber('claim')->middleware('throttle:10,1')->name('account-request.accept');
+    Route::post('account-request/{claim}/decline', [\App\Http\Controllers\Tenant\AccountRequestController::class, 'decline'])
+        ->whereNumber('claim')->middleware('throttle:10,1')->name('account-request.decline');
+
     Route::group(['prefix' => 'invite-landlord', 'as' => 'invite-landlord.'], function () {
         Route::get('/', [\App\Http\Controllers\Tenant\InviteLandlordController::class, 'index'])->name('index');
         // Throttled on top of the per-tenant daily cap + contact dedupe — bounds outbound

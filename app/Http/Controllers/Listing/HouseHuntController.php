@@ -237,8 +237,42 @@ class HouseHuntController extends Controller
 
     // ── Application store ─────────────────────────────────────────
 
+    /** Listing pages a sign-in may return to (with the form reopened): never anywhere else (no open redirect). */
+    public const APPLY_RETURN_PATH = '#^/(house-hunt/view/\d+|vacancies/o/[A-Za-z0-9]{20,64}|vacancies/p/\d+)$#';
+
+    /**
+     * "Already have a Centresidence account? Sign in to apply." Remembers the listing and unit, sends them to
+     * sign in, and LoginController brings a tenant back with the form open and filled from their own account.
+     */
+    public function signInToApply(Request $request)
+    {
+        $from = (string) $request->query('from', '');
+        $unit = (int) $request->query('unit', 0);
+        $back = preg_match(self::APPLY_RETURN_PATH, $from)
+            ? url($from) . ($unit > 0 ? '?apply=' . $unit : '')
+            : url('/house-hunt');
+
+        if (auth()->check()) {
+            return redirect()->to($back);
+        }
+        session()->put('url.intended', $back);
+
+        return redirect()->route('login');
+    }
+
     public function applicationStore(HouseApplicationRequest $request)
     {
+        // Signed in: the application carries the account's OWN name, email and phone (the account is the person's;
+        // what was typed is not used). A field the account doesn't have yet keeps what was typed.
+        if (auth()->check()) {
+            $me = auth()->user();
+            $request->merge(array_filter([
+                'first_name'     => $me->first_name,
+                'last_name'      => $me->last_name,
+                'email'          => $me->email,
+                'contact_number' => $me->contact_number,
+            ], fn ($v) => trim((string) $v) !== ''));
+        }
         DB::beginTransaction();
         try {
             $existing = HouseHuntApplication::where('property_unit_id', $request->property_unit_id)
