@@ -555,9 +555,11 @@ class EmailConfirmationTest extends TestCase
     public function test_a_password_reset_confirms_the_email(int $role, string $home): void
     {
         $this->person($role);
+        $this->owner()->forceFill(['last_login_at' => null])->saveQuietly();
         $this->resetPassword();
         $this->assertNotNull($this->owner()->email_verified_at);
         $this->assertTrue(Hash::check('newsecret1', $this->owner()->password));
+        $this->assertNotNull($this->owner()->last_login_at); // the reset signs them in: the account counts as used
     }
 
     public function test_a_closed_account_stays_closed_however_it_is_signed_in(): void
