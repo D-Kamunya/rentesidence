@@ -113,6 +113,24 @@ class AccountClaimService
     }
 
     /**
+     * The account is the person's; the tenancy is what comes and goes (user decision 2026-12-28). Once an account
+     * exists beyond the one tenancy being written (it joined with consent, or it has any other tenancy, past or
+     * present, with anyone), its name, email, phone and login are the holder's, never an owner's to change: it is
+     * a real person's account with real use. Only an account made for this very tenancy and nothing else (a typo
+     * or a changed number fixed by the landlord who made it) is still the owner's to correct.
+     */
+    public function isPersonsOwnAccount(int $userId, int $ownerId, ?int $tenancyId = null): bool
+    {
+        if ($this->isConsentLinked($userId, $ownerId)) {
+            return true;
+        }
+
+        return Tenant::withTrashed()->where('user_id', $userId)
+            ->when($tenancyId, fn ($q) => $q->whereKeyNot($tenancyId))
+            ->exists();
+    }
+
+    /**
      * Record a link proved by logging in (no message). Only for an account this landlord didn't make: their
      * own returning tenant is theirs to manage, as before.
      */

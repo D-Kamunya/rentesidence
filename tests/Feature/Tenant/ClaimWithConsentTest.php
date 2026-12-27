@@ -572,6 +572,79 @@ class ClaimWithConsentTest extends TestCase
         $this->assertSame(2, Tenant::where('user_id', $back->id)->count());
     }
 
+    /* ─── The account is constant, the tenancy comes and goes (user decision 2026-12-28) ─── */
+
+    /** My moved-out tenant, matched later by phone only (the owner typed a new email). */
+    private function myPastTenant(): User
+    {
+        $back = $this->helper(['owner_user_id' => $this->owner->id, 'first_name' => 'Hana', 'last_name' => 'Helper',
+            'password' => \Illuminate\Support\Facades\Hash::make('her-own-secret')]);
+        Tenant::create(['user_id' => $back->id, 'owner_user_id' => $this->owner->id, 'status' => TENANT_STATUS_CLOSE]);
+        return $back;
+    }
+
+    public function test_reconnecting_my_past_tenant_never_changes_their_name_email_phone_or_password(): void
+    {
+        $back = $this->myPastTenant();
+
+        $r = $this->step1(['first_name' => 'Someone', 'last_name' => 'Else', 'email' => 'tempmail@example.test', 'contact_number' => '+254 712 345 678']);
+        $this->assertTrue($r['status']);
+        $this->assertStringContainsString('kept', $r['message']);
+
+        $u = $back->fresh();
+        $this->assertSame('Hana', $u->first_name);
+        $this->assertSame('Helper', $u->last_name);
+        $this->assertSame('hana@example.test', $u->email);           // before: replaced by the typed email
+        $this->assertSame('0712345678', $u->contact_number);
+        $this->assertTrue(\Illuminate\Support\Facades\Hash::check('her-own-secret', $u->password));
+        $this->assertSame(2, Tenant::where('user_id', $back->id)->count()); // a NEW tenancy on the same account
+        $this->assertSame('hana@example.test', $r['data']['account']['email']); // the wizard shows the account's own
+    }
+
+    public function test_after_reconnecting_the_owner_cannot_edit_their_details_or_reset_their_login(): void
+    {
+        $back = $this->myPastTenant();
+        $r = $this->step1(['first_name' => 'Hana', 'last_name' => 'Helper']);
+        $tenancy = (int) $r['data']['id'];
+
+        $r = $this->step1(['first_name' => 'Hana', 'last_name' => 'Helper', 'contact_number' => '0799000111'], $tenancy);
+        $this->assertFalse($r['status']);
+        $this->assertStringContainsString('manages their own', $r['message']);
+        $this->assertSame('0712345678', $back->fresh()->contact_number);
+
+        $r = $this->step1(['first_name' => 'Hana', 'last_name' => 'Helper', 'password' => 'owner-knows-it'], $tenancy);
+        $this->assertFalse($r['status']);
+        $this->assertTrue(\Illuminate\Support\Facades\Hash::check('her-own-secret', $back->fresh()->password));
+
+        $this->be($this->owner);
+        $reset = (new TenantService())->resendLogin($tenancy);
+        $this->assertFalse($reset['ok']);
+        $this->assertStringContainsString('manages their own login', $reset['message']);
+    }
+
+    public function test_an_account_made_for_this_tenancy_alone_is_still_the_owners_to_correct(): void
+    {
+        $r = $this->step1(['first_name' => 'Nora', 'last_name' => 'New', 'email' => 'nora@example.test', 'contact_number' => '0711000222']);
+        $this->assertTrue($r['status']);
+        $tenancy = (int) $r['data']['id'];
+
+        $r = $this->step1(['first_name' => 'Norah', 'last_name' => 'New', 'email' => 'nora@example.test', 'contact_number' => '0711000333'], $tenancy);
+        $this->assertTrue($r['status']);
+        $u = Tenant::find($tenancy)->user;
+        $this->assertSame('Norah', $u->first_name);
+        $this->assertSame('0711000333', $u->contact_number);
+    }
+
+    public function test_the_edit_page_locks_a_reconnected_accounts_details(): void
+    {
+        $back = $this->myPastTenant();
+        $tenancy = (int) $this->step1(['first_name' => 'Hana', 'last_name' => 'Helper'])['data']['id'];
+
+        $this->assertTrue($this->svc()->isPersonsOwnAccount((int) $back->id, (int) $this->owner->id, $tenancy));
+        $fresh = (int) $this->step1(['first_name' => 'Nora', 'last_name' => 'New', 'email' => 'nora@example.test', 'contact_number' => '0711000222'])['data']['id'];
+        $this->assertFalse($this->svc()->isPersonsOwnAccount((int) Tenant::find($fresh)->user_id, (int) $this->owner->id, $fresh));
+    }
+
     public function test_discarding_a_consent_draft_never_deletes_the_holders_account(): void
     {
         $hana = $this->helper();
