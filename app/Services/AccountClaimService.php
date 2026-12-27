@@ -553,7 +553,42 @@ class AccountClaimService
      */
     public function accept(string $token): array
     {
-        $claim = $this->findByToken($token);
+        return $this->acceptClaim($this->findByToken($token));
+    }
+
+    /* ── Signed in: the holder answers from their own dashboard (2026-12-28) ──
+       Being signed in to the account is at least the proof the link gives (the link reaches the account's own
+       email/phone; signing in needs its password). Only requests already SENT to them, still live, on their own
+       account: a landlord's setup that isn't finished (not sent) can't be answered. */
+
+    /** Requests waiting for this account's answer, newest first. */
+    public function pendingForHolder(User $user): \Illuminate\Support\Collection
+    {
+        if (! $this->ready()) {
+            return collect();
+        }
+
+        return AccountClaim::pending()->where('user_id', $user->id)->whereNotNull('sent_at')
+            ->where('expires_at', '>', now())->latest('id')->get();
+    }
+
+    public function acceptForHolder(int $claimId, User $user): array
+    {
+        return $this->acceptClaim($this->holderClaim($claimId, $user));
+    }
+
+    public function declineForHolder(int $claimId, User $user): array
+    {
+        return $this->declineClaim($this->holderClaim($claimId, $user));
+    }
+
+    private function holderClaim(int $claimId, User $user): ?AccountClaim
+    {
+        return AccountClaim::where('user_id', $user->id)->whereNotNull('sent_at')->find($claimId);
+    }
+
+    private function acceptClaim(?AccountClaim $claim): array
+    {
         if (! $claim || ! $claim->isLive()) {
             return ['ok' => false, 'kind' => (string) optional($claim)->kind, 'message' => __('This link has ended.')];
         }
@@ -621,7 +656,11 @@ class AccountClaimService
     /** "This wasn't me." Nothing is linked; the landlord is told so they can decide. */
     public function decline(string $token): array
     {
-        $claim = $this->findByToken($token);
+        return $this->declineClaim($this->findByToken($token));
+    }
+
+    private function declineClaim(?AccountClaim $claim): array
+    {
         if (! $claim || ! $claim->isLive()) {
             return ['ok' => false, 'kind' => (string) optional($claim)->kind];
         }
@@ -969,6 +1008,19 @@ class AccountClaimService
             } catch (\Throwable $e) {
                 Log::warning('Account confirmation SMS failed', ['claim' => $claim->id, 'error' => $e->getMessage()]);
             }
+        }
+
+        // Bell: their own dashboard carries the same Yes / "This wasn't me" (signed in = proof), so the request
+        // reaches them even with no working email or phone. A system sender: a null sender never shows.
+        try {
+            $bellTitle = $claim->kind === AccountClaim::KIND_HOUSE_HUNT
+                ? __('Did you apply for a home? Confirm it’s you')
+                : __(':owner wants to add you as their tenant', ['owner' => $d['ownerName']]);
+            $sender = (int) (User::where('role', USER_ROLE_ADMIN)->min('id') ?? $claim->owner_user_id);
+            addNotification($bellTitle, $lead, route('tenant.dashboard'), null, (int) $user->id, $sender);
+            $sent = true;
+        } catch (\Throwable $e) {
+            Log::warning('Account confirmation bell failed', ['claim' => $claim->id, 'error' => $e->getMessage()]);
         }
 
         if ($sent) {

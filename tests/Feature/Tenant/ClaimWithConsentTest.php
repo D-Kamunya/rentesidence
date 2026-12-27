@@ -290,6 +290,55 @@ class ClaimWithConsentTest extends TestCase
         $this->assertSame(1, $this->smsTo('0712345678'));
     }
 
+    /* ─────────────── House hunt: "Already have an account? Sign in" (2026-12-28) ─────────────── */
+
+    public function test_a_signed_in_applicant_applies_with_their_own_accounts_details(): void
+    {
+        $hana = $this->helper();
+        $this->be($hana);
+        $req = \App\Http\Requests\HouseApplicationRequest::create('/house-hunt/apply', 'POST', [
+            'property_unit_id' => 7, 'first_name' => 'Typo', 'last_name' => 'Other', 'email' => 'hana.new@example.test', 'contact_number' => '0799000111',
+        ]);
+        $req->setContainer($this->app)->setRedirector($this->app['redirect'])->validateResolved();
+        $r = app(\App\Http\Controllers\Listing\HouseHuntController::class)->applicationStore($req)->getData(true);
+
+        $this->assertTrue($r['status']);
+        $app = HouseHuntApplication::latest('id')->first();
+        $this->assertSame([(int) $hana->id, 'Hana', 'Helper', 'hana@example.test', '0712345678'],
+            [(int) $app->user_id, $app->first_name, $app->last_name, $app->email, $app->contact_number]);
+        $this->assertSame(0, AccountClaim::count()); // signed in = proof; nobody is asked
+    }
+
+    public function test_sign_in_to_apply_comes_back_to_the_same_listing_and_unit(): void
+    {
+        $ctrl = app(\App\Http\Controllers\Listing\HouseHuntController::class);
+
+        $r = $ctrl->signInToApply(Request::create('/house-hunt/apply/sign-in', 'GET', ['from' => '/house-hunt/view/5', 'unit' => 7]));
+        $this->assertSame(route('login'), $r->getTargetUrl());
+        $this->assertSame(url('/house-hunt/view/5') . '?apply=7', session('url.intended'));
+
+        $ctrl->signInToApply(Request::create('/house-hunt/apply/sign-in', 'GET', ['from' => '/vacancies/o/' . str_repeat('aB3', 13) . 'x', 'unit' => 9]));
+        $this->assertSame(url('/vacancies/o/' . str_repeat('aB3', 13) . 'x') . '?apply=9', session('url.intended'));
+
+        // Never somewhere else: another site, or any other page of ours.
+        foreach (['https://evil.example/x', '//evil.example', '/owner/dashboard', '/house-hunt/view/5/../../owner'] as $from) {
+            $ctrl->signInToApply(Request::create('/house-hunt/apply/sign-in', 'GET', ['from' => $from, 'unit' => 7]));
+            $this->assertSame(url('/house-hunt'), session('url.intended'), $from);
+        }
+    }
+
+    public function test_the_form_offers_guests_a_sign_in_and_shows_a_signed_in_tenant_their_own_details(): void
+    {
+        $guest = view('listing.partials.apply-account-band')->render();
+        $this->assertStringContainsString('Already have a Centresidence account?', $guest);
+        $this->assertStringContainsString(route('house-hunt.apply.sign-in'), $guest);
+
+        $this->be($this->helper());
+        $mine = view('listing.partials.apply-account-band')->render();
+        $this->assertStringNotContainsString('Already have a Centresidence account?', $mine);
+        $this->assertStringContainsString('from your account', $mine);
+    }
+
     /* ─────────────── House hunt: proof of ownership links ─────────────── */
 
     public function test_confirming_links_the_application_and_approval_keeps_the_accounts_own_details(): void
@@ -570,6 +619,108 @@ class ClaimWithConsentTest extends TestCase
         $this->assertArrayNotHasKey('claim_id', $r['data']);
         $this->assertSame(0, AccountClaim::count());
         $this->assertSame(2, Tenant::where('user_id', $back->id)->count());
+    }
+
+    /* ─── Signed in, the holder answers from their dashboard (2026-12-28) ─── */
+
+    public function test_a_signed_in_holder_sees_the_request_and_yes_makes_them_the_tenant(): void
+    {
+        $hana = $this->helper();
+        $claim = $this->heldForA1();
+
+        $this->assertSame([$claim->id], $this->svc()->pendingForHolder($hana)->pluck('id')->all());
+        $r = $this->svc()->acceptForHolder((int) $claim->id, $hana);
+        $this->assertTrue($r['ok'], $r['message']);
+
+        $t = Tenant::where('user_id', $hana->id)->first();
+        $this->assertSame(TENANT_STATUS_ACTIVE, (int) $t->status);
+        $this->assertSame(7, (int) $t->unit_id);
+        $this->assertSame(AccountClaim::STATUS_ACCEPTED, $claim->fresh()->status);
+        $this->assertCount(0, $this->svc()->pendingForHolder($hana));
+    }
+
+    public function test_the_request_also_rings_their_bell_and_opens_their_dashboard(): void
+    {
+        $hana = $this->helper();
+        $this->heldForA1();
+
+        $bell = DB::table('notifications')->where('user_id', $hana->id)->get();
+        $this->assertCount(1, $bell);
+        $this->assertSame(route('tenant.dashboard'), $bell[0]->url);
+        $this->assertStringContainsString('wants to add you as their tenant', $bell[0]->title);
+        $this->assertNotNull($bell[0]->sender_id); // a null sender never shows in the bell
+        $this->assertSame(1, $this->smsTo('0712345678')); // and the text still goes
+    }
+
+    public function test_an_account_with_no_email_or_phone_still_gets_the_request_on_its_dashboard(): void
+    {
+        $hana = $this->helper(['email' => null, 'contact_number' => null]);
+        $claim = $this->svc()->holdForOwnerAdd((int) $this->owner->id, $hana, ['first_name' => 'Hana', 'last_name' => 'H']);
+        $this->svc()->finishHold($claim, null);
+
+        $this->assertSame([$claim->id], $this->svc()->pendingForHolder($hana)->pluck('id')->all());
+        $this->assertSame(1, DB::table('notifications')->where('user_id', $hana->id)->count());
+    }
+
+    public function test_a_setup_the_landlord_has_not_sent_is_neither_shown_nor_answerable(): void
+    {
+        $hana = $this->helper();
+        $claimId = (int) $this->step1([])['data']['claim_id']; // landlord still on step 1: nothing sent yet
+
+        $this->assertCount(0, $this->svc()->pendingForHolder($hana));
+        $this->assertFalse($this->svc()->acceptForHolder($claimId, $hana)['ok']);
+        $this->assertFalse($this->svc()->declineForHolder($claimId, $hana)['ok']);
+        $this->assertSame(AccountClaim::STATUS_PENDING, AccountClaim::find($claimId)->status);
+        $this->assertSame(0, Tenant::where('user_id', $hana->id)->count());
+    }
+
+    public function test_nobody_else_can_answer_my_request_from_their_dashboard(): void
+    {
+        $hana = $this->helper();
+        $claim = $this->heldForA1();
+        $ivan = $this->helper(['email' => 'ivan@example.test', 'contact_number' => '0733000444', 'first_name' => 'Ivan']);
+
+        $this->assertCount(0, $this->svc()->pendingForHolder($ivan));
+        $this->assertFalse($this->svc()->acceptForHolder((int) $claim->id, $ivan)['ok']);
+        $this->assertFalse($this->svc()->declineForHolder((int) $claim->id, $ivan)['ok']);
+        $this->assertSame(AccountClaim::STATUS_PENDING, $claim->fresh()->status);
+        $this->assertSame(0, Tenant::count());
+    }
+
+    public function test_an_expired_request_is_not_shown_or_answerable(): void
+    {
+        $hana = $this->helper();
+        $claim = $this->heldForA1();
+        $claim->forceFill(['expires_at' => now()->subMinute()])->save();
+
+        $this->assertCount(0, $this->svc()->pendingForHolder($hana));
+        $this->assertFalse($this->svc()->acceptForHolder((int) $claim->id, $hana)['ok']);
+    }
+
+    public function test_a_signed_in_holder_can_say_this_wasnt_me(): void
+    {
+        $hana = $this->helper();
+        $claim = $this->heldForA1();
+
+        $this->assertTrue($this->svc()->declineForHolder((int) $claim->id, $hana)['ok']);
+        $this->assertSame(AccountClaim::STATUS_DECLINED, $claim->fresh()->status);
+        $this->assertSame(0, Tenant::count());
+    }
+
+    public function test_the_dashboard_answers_through_the_tenants_own_routes(): void
+    {
+        $hana = $this->helper();
+        $claim = $this->heldForA1();
+        $this->be($hana);
+
+        $html = view('tenant.partials.account-requests')->render();
+        $this->assertStringContainsString('wants to add you as their tenant', $html);
+        $this->assertStringContainsString(route('tenant.account-request.accept', $claim->id), $html);
+        $this->assertStringContainsString('A1', $html);
+
+        $res = app(\App\Http\Controllers\Tenant\AccountRequestController::class)->accept((int) $claim->id);
+        $this->assertSame(route('tenant.dashboard'), $res->getTargetUrl());
+        $this->assertSame(TENANT_STATUS_ACTIVE, (int) Tenant::where('user_id', $hana->id)->value('status'));
     }
 
     /* ─── The account is constant, the tenancy comes and goes (user decision 2026-12-28) ─── */
