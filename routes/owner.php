@@ -173,6 +173,9 @@ Route::group(['prefix' => 'owner', 'as' => 'owner.', 'middleware' => ['auth', 'o
         // Printable scan-to-pay QR card for one tenant (stick it on the unit door).
         Route::get('{tenant}/pay-card', [\App\Http\Controllers\Owner\OnboardingCardController::class, 'payCard'])->name('pay-card');
         Route::get('edit/{id}', [TenantController::class, 'edit'])->name('edit');
+        // Requests to add someone who already has an account (claim with consent).
+        Route::post('join-requests/{claim}/resend', [\App\Http\Controllers\Owner\TenantJoinRequestController::class, 'resend'])->name('join-request.resend');
+        Route::post('join-requests/{claim}/cancel', [\App\Http\Controllers\Owner\TenantJoinRequestController::class, 'cancel'])->name('join-request.cancel');
         // In-place unit transfer (move within the same property, no close).
         Route::get('transfer/{id}', [TenantController::class, 'transferForm'])->name('transfer');
         Route::post('transfer/{id}', [TenantController::class, 'transferStore'])->name('transfer.store');
@@ -219,6 +222,7 @@ Route::group(['prefix' => 'owner', 'as' => 'owner.', 'middleware' => ['auth', 'o
         Route::post('/{id}/activate', 'activate')      ->name('activate');
         Route::post('/{id}/resend', 'resend')          ->name('resend');
         Route::post('/{id}/extend-hold', 'extendHold') ->name('extend-hold');
+        Route::post('/{id}/resend-confirmation', 'resendConfirmation')->name('resend-confirmation');
         Route::delete('/{id}', 'destroy') ->name('destroy');
     });
 

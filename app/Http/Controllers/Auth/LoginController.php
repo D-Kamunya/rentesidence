@@ -103,7 +103,7 @@ class LoginController extends Controller
             if (isset($user) && $user->role == USER_ROLE_OWNER) {
                 return $this->landing($user, 'owner.dashboard');
             } elseif (isset($user) && ($user->role == USER_ROLE_TENANT)) {
-                if (!is_null($user->tenant->property_id) && !is_null($user->tenant->property_id)) {
+                if ($user->canSignInAsTenant()) {
                     return redirect()->route('tenant.dashboard');
                 } else {
                     Auth::logout();

@@ -165,6 +165,16 @@ Route::get('/agreement/verify/{code?}', [\App\Http\Controllers\Agreement\Verific
 Route::post('/agreement/verify/{code}/document', [\App\Http\Controllers\Agreement\VerificationController::class, 'check'])->name('agreement.verify.document');
 Route::post('/agreement/verify-by-document', [\App\Http\Controllers\Agreement\VerificationController::class, 'checkByDocument'])->name('agreement.verify.by-document');
 
+// Claim with consent: the holder of an existing account confirms (or refuses) being linked to a landlord.
+// The secret is a {token} param, so the Meta Pixel never loads here and no referrer leaves (SecretUrl).
+// GET only shows the page (link scanners open links); answering is a POST.
+Route::get('/account/confirm/{token}', [\App\Http\Controllers\AccountClaimController::class, 'show'])
+    ->middleware('throttle:30,1')->name('account.confirm.show');
+Route::post('/account/confirm/{token}', [\App\Http\Controllers\AccountClaimController::class, 'accept'])
+    ->middleware('throttle:10,1')->name('account.confirm.accept');
+Route::post('/account/confirm/{token}/decline', [\App\Http\Controllers\AccountClaimController::class, 'decline'])
+    ->middleware('throttle:10,1')->name('account.confirm.decline');
+
 Route::get('/get-filters', [HouseHuntController::class, 'getFiltersByType'])->name('get.filters');
 Route::get('/get-cities', [HouseHuntController::class, 'getCitiesByState'])->name('get.cities');
 Route::get('/house-hunt', [HouseHuntController::class, 'index'])->name('house.hunt');

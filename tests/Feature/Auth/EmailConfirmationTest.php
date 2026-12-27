@@ -249,6 +249,74 @@ class EmailConfirmationTest extends TestCase
         $this->assertFalse($this->confirm()->needsConfirming(null));
     }
 
+    // ── Tenants signing in (claim with consent, 2026-12-28) ─────────────────────
+
+    private function tenantTables(): void
+    {
+        Schema::create('tenants', function ($t) { $t->id(); $t->unsignedBigInteger('user_id'); $t->unsignedBigInteger('owner_user_id')->nullable(); $t->unsignedBigInteger('property_id')->nullable(); $t->unsignedBigInteger('unit_id')->nullable(); $t->string('job')->nullable(); $t->integer('family_member')->nullable(); $t->unsignedTinyInteger('status')->nullable(); $t->string('pay_token')->nullable(); $t->softDeletes(); $t->timestamps(); });
+        Schema::create('account_claims', function ($t) { $t->id(); $t->unsignedBigInteger('user_id'); $t->unsignedBigInteger('owner_user_id'); $t->string('kind', 20); $t->unsignedBigInteger('house_hunt_application_id')->nullable(); $t->unsignedBigInteger('tenant_id')->nullable(); $t->json('payload')->nullable(); $t->string('token_hash', 64)->unique(); $t->string('status', 12)->default('pending'); $t->timestamp('sent_at')->nullable(); $t->timestamp('expires_at')->nullable(); $t->timestamp('responded_at')->nullable(); $t->timestamps(); });
+    }
+
+    /** A self-registered Tenant Helper (a CLOSE tenancy with no property) could never sign back in. */
+    public function test_a_tenant_helper_signs_back_in(): void
+    {
+        $this->tenantTables();
+        $u = $this->person(USER_ROLE_TENANT);
+        DB::table('tenants')->insert(['user_id' => $u->id, 'job' => '', 'family_member' => 0, 'status' => TENANT_STATUS_CLOSE]);
+
+        $this->signIn()->assertRedirect(route('tenant.dashboard'));
+        $this->assertAuthenticatedAs($u);
+    }
+
+    /** They accepted to join a landlord: their own account stays usable while the landlord finishes the draft. */
+    public function test_a_tenant_who_accepted_a_landlord_signs_in_while_the_draft_is_finished(): void
+    {
+        $this->tenantTables();
+        $u = $this->person(USER_ROLE_TENANT, ['owner_user_id' => 1]);
+        DB::table('tenants')->insert(['user_id' => $u->id, 'job' => '', 'family_member' => 0, 'status' => TENANT_STATUS_CLOSE, 'created_at' => now()->subYear()]);
+        DB::table('tenants')->insert(['user_id' => $u->id, 'owner_user_id' => 1, 'job' => '', 'family_member' => 0, 'status' => TENANT_STATUS_DRAFT, 'created_at' => now()]);
+        DB::table('account_claims')->insert(['user_id' => $u->id, 'owner_user_id' => 1, 'kind' => 'owner_add', 'token_hash' => str_repeat('b', 64), 'status' => 'accepted']);
+
+        $this->signIn()->assertRedirect(route('tenant.dashboard'));
+        $this->assertAuthenticatedAs($u);
+    }
+
+    /** An owner-made draft with no unit yet still waits (unchanged): the tenancy isn't ready. */
+    public function test_an_owner_made_draft_without_a_unit_still_waits(): void
+    {
+        $this->tenantTables();
+        $u = $this->person(USER_ROLE_TENANT, ['owner_user_id' => 1]);
+        DB::table('tenants')->insert(['user_id' => $u->id, 'owner_user_id' => 1, 'job' => '', 'family_member' => 0, 'status' => TENANT_STATUS_DRAFT]);
+
+        $this->signIn()->assertRedirect('login');
+        $this->assertGuest();
+    }
+
+    /**
+     * Once in, a tenant whose landlord is still finishing the draft (no unit yet) gets the
+     * standalone view — owner-bound sections shut, never a crash on the missing unit — but is
+     * never mistaken for a landlord-less Helper. A draft that has its unit is a normal tenancy.
+     */
+    public function test_a_tenant_awaiting_their_landlord_sees_the_standalone_view_not_the_helper_one(): void
+    {
+        $this->tenantTables();
+        $u = $this->person(USER_ROLE_TENANT, ['owner_user_id' => 1]);
+        $draftId = DB::table('tenants')->insertGetId(['user_id' => $u->id, 'owner_user_id' => 1, 'job' => '', 'family_member' => 0, 'status' => TENANT_STATUS_DRAFT]);
+
+        $u = $u->fresh();
+        $this->assertTrue($u->isAwaitingLandlord());
+        $this->assertTrue($u->isOwnerlessTenant());
+        $this->assertFalse($u->isHelperTenant());
+
+        $u->forceFill(['owner_user_id' => null])->save(); // even with the link cleared, not a Helper
+        $this->assertFalse($u->fresh()->isHelperTenant());
+
+        DB::table('tenants')->where('id', $draftId)->update(['property_id' => 7]);
+        $u = $u->fresh();
+        $this->assertFalse($u->isAwaitingLandlord());
+        $this->assertFalse($u->isOwnerlessTenant());
+    }
+
     // ── The link ───────────────────────────────────────────────────────────────
 
     /** @dataProvider asked */

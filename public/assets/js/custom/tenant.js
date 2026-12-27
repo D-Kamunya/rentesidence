@@ -36,6 +36,13 @@ function stepChange(data) {
     if (data["status"] == true) {
         output = output + data["message"];
         type = "success";
+        // The person already has their own account: a request to join went to them (claim with consent).
+        // Nothing was created, so there is no next step: back to the list, where the request is shown.
+        if (data.data && data.data.claim_sent) {
+            alertAjaxMessage(type, output);
+            setTimeout(function () { window.location.href = $("#tenantListRoute").val(); }, 2600);
+            return;
+        }
         $("input[name='id']").val(data.data.id);
         nextStep(data.data.step);
         alertAjaxMessage(type, output);

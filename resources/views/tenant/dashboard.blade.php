@@ -20,7 +20,8 @@
                                 <a href="javascript:void(0)" onclick="if(window.csOpenTour)csOpenTour()" style="margin-left:10px;font-size:12.5px;font-weight:600;color:#185FA5;text-decoration:none;white-space:nowrap;">{{ __('How it works') }} ›</a>
                             </p>
                         </div>
-                        @if (empty($tenancyEnded))
+                        {{-- Owner-bound: no landlord (Helper, ended, or still being set up) means no one to send it to. --}}
+                        @if (empty($tenancyEnded) && empty($ownerless))
                             <a href="{{ route('tenant.maintenance-request.index') }}" class="theme-btn-primary">
                                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
                                     <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
@@ -44,6 +45,17 @@
                                 </span>
                             </span>
                             <a href="{{ route('house.hunt') }}" class="tmo-nudge__cta">{{ __('Find a home') }}</a>
+                        </div>
+                    @endif
+
+                    {{-- Accepted a landlord's request; the landlord is still putting them in a unit. --}}
+                    @if (auth()->user()->isAwaitingLandlord())
+                        <div class="tmo-nudge" style="cursor:default;" data-awaiting-landlord>
+                            <span class="tmo-nudge__ic"><i class="ri-time-line"></i></span>
+                            <span class="tmo-nudge__body">
+                                <strong>{{ __('Your new landlord is finishing your tenancy') }}</strong>
+                                <span>{{ __('You\'ll see your home, rent and invoices here once they are done. Your records below stay yours.') }}</span>
+                            </span>
                         </div>
                     @endif
 
@@ -342,7 +354,7 @@
                                         </div>
                                     </div>
                                     <div style="flex:none;background:#fff;color:#185FA5;font-weight:650;font-size:14px;
-                                        padding:10px 18px;border-radius:10px;">{{ empty($ownerless) ? __('Refer a landlord') : __('Invite your landlord') }} →</div>
+                                        padding:10px 18px;border-radius:10px;">{{ (empty($ownerless) || auth()->user()->isAwaitingLandlord()) ? __('Refer a landlord') : __('Invite your landlord') }} →</div>
                                 </div>
                             </a>
                         </div>

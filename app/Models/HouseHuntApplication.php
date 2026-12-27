@@ -100,6 +100,7 @@ class HouseHuntApplication extends Model
         'require_payment' => 'boolean',
         'screened_at' => 'datetime',
         'approved_at' => 'datetime',
+        'account_confirmed_at' => 'datetime',
         'hold_expires_at' => 'datetime',
         'paid_at' => 'datetime',
         'preferred_move_in' => 'date',

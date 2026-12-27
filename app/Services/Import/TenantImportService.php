@@ -531,10 +531,15 @@ class TenantImportService
             } else {
                 $user = $existingUser;
             }
-            $user->first_name     = $get('tenant_first_name');
-            $user->last_name      = $get('tenant_last_name');
-            if ($get('tenant_email') !== '') { $user->email = $get('tenant_email'); }
-            $user->contact_number = $phone;
+            // A tenant who joined with their own account (claim with consent) keeps their own name and email:
+            // an import must not swap the email that "forgot password" uses (account takeover).
+            $ownAccount = ! $isNew && app(\App\Services\AccountClaimService::class)->isConsentLinked((int) $user->id, (int) $ownerUserId);
+            if (! $ownAccount) {
+                $user->first_name     = $get('tenant_first_name');
+                $user->last_name      = $get('tenant_last_name');
+                if ($get('tenant_email') !== '') { $user->email = $get('tenant_email'); }
+                $user->contact_number = $phone;
+            }
             $user->role           = USER_ROLE_TENANT;
             $user->status         = ACTIVE;
             $user->owner_user_id  = $ownerUserId;

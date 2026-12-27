@@ -173,6 +173,32 @@ class TenantImportWriteTest extends TestCase
         $this->assertSame(1, DB::table('tenants')->where('user_id', 40)->where('owner_user_id', 10)->count());
     }
 
+    /**
+     * Claim with consent (2026-12-28): a tenant who joined with their OWN account keeps their name and email.
+     * An import that swapped the email would let the owner use "forgot password" on it (account takeover).
+     */
+    public function test_an_import_never_rewrites_a_consent_tenants_name_or_email(): void
+    {
+        Schema::create('account_claims', function ($t) {
+            $t->id(); $t->unsignedBigInteger('user_id'); $t->unsignedBigInteger('owner_user_id'); $t->string('kind', 20);
+            $t->unsignedBigInteger('house_hunt_application_id')->nullable(); $t->unsignedBigInteger('tenant_id')->nullable();
+            $t->json('payload')->nullable(); $t->string('token_hash', 64)->unique(); $t->string('status', 12)->default('pending');
+            $t->timestamp('sent_at')->nullable(); $t->timestamp('expires_at')->nullable(); $t->timestamp('responded_at')->nullable();
+            $t->timestamps();
+        });
+        DB::table('users')->insert(['id' => 41, 'first_name' => 'Hana', 'last_name' => 'Own', 'email' => 'hana@example.test',
+            'contact_number' => '0711000102', 'role' => USER_ROLE_TENANT, 'owner_user_id' => 10]);
+        DB::table('account_claims')->insert(['user_id' => 41, 'owner_user_id' => 10, 'kind' => 'owner_add', 'token_hash' => str_repeat('a', 64),
+            'status' => 'accepted', 'created_at' => now(), 'updated_at' => now()]);
+
+        $import = $this->runImport($this->csv()); // row 2 has Hana's line, "Baraka Two" and baraka@example.test
+
+        $this->assertSame(0, (int) $import->skipped_count, json_encode($import->error_report));
+        $hana = DB::table('users')->where('id', 41)->first();
+        $this->assertSame(['Hana', 'Own', 'hana@example.test', '0711000102'], [$hana->first_name, $hana->last_name, $hana->email, $hana->contact_number]);
+        $this->assertSame(1, DB::table('tenants')->where('user_id', 41)->where('owner_user_id', 10)->count()); // the tenancy still lands
+    }
+
     public function test_invites_go_only_to_new_reachable_logins(): void
     {
         $this->runImport($this->csv(), 'email');

@@ -349,10 +349,26 @@ class TenantService
                 // Detect-and-link (Phase 1): the entered email/phone may already belong to a person.
                 // Reconnect the owner's OWN returning tenant (closed/soft-deleted) rather than blocking;
                 // block anything that belongs elsewhere (cross-owner claim-with-consent is Phase 2).
-                [$relinkUser, $identityError] = $this->resolveTenantIdentity($request->email, $request->contact_number);
+                [$relinkUser, $identityError, $askUser] = $this->resolveTenantIdentity($request->email, $request->contact_number);
                 if ($identityError) {
                     DB::rollBack();
                     return $this->error([], $identityError);
+                }
+                if ($askUser) {
+                    // Someone else's account (a Tenant Helper, or another landlord's moved-out tenant): nothing
+                    // is created and nothing about the account is shown. Its holder gets a "confirm it's you"
+                    // link on their OWN email and phone; when they accept, a draft tenancy appears for this
+                    // owner to finish (AccountClaimService).
+                    DB::rollBack();
+                    $r = app(\App\Services\AccountClaimService::class)->requestForOwnerAdd((int) auth()->id(), $askUser,
+                        $request->only([
+                            'first_name', 'last_name', 'job', 'age', 'family_member',
+                            'permanent_country_id', 'permanent_state_id', 'permanent_city_id', 'permanent_address', 'permanent_zip_code',
+                            'previous_country_id', 'previous_state_id', 'previous_city_id', 'previous_address', 'previous_zip_code',
+                        ]));
+                    return $this->success(['claim_sent' => true, 'sent' => $r['sent']], $r['sent']
+                        ? __('This person already has a Centresidence account. We sent them a request to join you as your tenant. They will appear under Tenants once they accept.')
+                        : __('This person already has a Centresidence account. We couldn’t send them the request just now; use "Resend" under Tenants later.'));
                 }
                 if ($relinkUser) {
                     if ($relinkUser->trashed()) {
@@ -367,11 +383,28 @@ class TenantService
                 $details = new TenantDetails();
             }
 
-            // User
-            $user->first_name = $request->first_name;
-            $user->last_name = $request->last_name;
-            $user->email = $request->email;
-            $user->contact_number = $request->contact_number;
+            // User. An account that joined with its holder's consent (or applied logged in) is the tenant's
+            // OWN: its name, email and phone are theirs to change, never the owner's. The phone is where
+            // "resend login details" texts a new password, so an owner editing it could take the account.
+            $selfManaged = $id != '' && app(\App\Services\AccountClaimService::class)->isConsentLinked((int) $user->id, (int) auth()->id());
+            if ($selfManaged) {
+                $changed = trim((string) $request->first_name) !== trim((string) $user->first_name)
+                    || trim((string) $request->last_name) !== trim((string) $user->last_name)
+                    || strcasecmp(trim((string) $request->email), trim((string) $user->email)) !== 0
+                    || (! \App\Support\PhoneNumber::sameLine($request->contact_number, $user->contact_number)
+                        && trim((string) $request->contact_number) !== trim((string) $user->contact_number));
+                if ($changed) {
+                    throw new Exception(__(':name manages their own name, email and phone number. Ask them to update these in their profile.', ['name' => $user->first_name]));
+                }
+                if ($request->password) {
+                    throw new Exception(__(':name manages their own login. They can reset their password from the sign-in page.', ['name' => $user->first_name]));
+                }
+            } else {
+                $user->first_name = $request->first_name;
+                $user->last_name = $request->last_name;
+                $user->email = $request->email;
+                $user->contact_number = $request->contact_number;
+            }
 
             // New tenants get a SYSTEM-generated password and must set their own on first login.
             // The plaintext is captured here (the only moment we hold it) so we can send it, then
@@ -492,46 +525,46 @@ class TenantService
      */
     private function resolveTenantIdentity(?string $email, ?string $contact): array
     {
-        $existing = User::withTrashed()
-            ->where(function ($q) use ($email, $contact) {
-                if ($email) {
-                    $q->where('email', $email);
-                }
-                if ($contact) {
-                    // The same line however it's spelled: "+254 712…" finds the person stored as "0712…".
-                    $q->orWhere(fn ($w) => \App\Support\PhoneNumber::whereLine($w, $contact));
-                }
-            })
-            ->first();
+        $claims  = app(\App\Services\AccountClaimService::class);
+        $matches = $claims->matchAccounts($email, $contact);
 
-        if (! $existing) {
-            return [null, null]; // brand-new person — create fresh
+        if ($matches->isEmpty()) {
+            return [null, null, null]; // brand-new person — create fresh
         }
 
         $neutral = __('An account already exists with this email or phone number.');
 
+        // The email and the phone are two different people's: never guess which one is meant.
+        if ($matches->count() > 1) {
+            return [null, __('This email and phone number belong to two different accounts. Check the details with the tenant.'), null];
+        }
+        $existing = $matches->first();
+
         // Only tenant accounts can ever be reconnected here; owners/admins/affiliates/etc. are off-limits.
         if ((int) $existing->role !== USER_ROLE_TENANT) {
-            return [null, $neutral];
+            return [null, $neutral, null];
         }
 
         // Is this the CURRENT owner's own person? Lineage is kept on both the user and tenancy rows,
         // so a released (closed) tenant of mine still resolves to me.
         $tenancy   = Tenant::withTrashed()->where('user_id', $existing->id)->latest('id')->first();
-        $ownedByMe = ((int) $existing->owner_user_id === (int) auth()->id())
-                   || ($tenancy && (int) $tenancy->owner_user_id === (int) auth()->id());
+        $ownedByMe = $claims->ownedBy($existing, (int) auth()->id());
 
         if (! $ownedByMe) {
-            // Another owner's tenant, or an unclaimed self-registered Helper → Phase 2 (claim + consent).
-            return [null, $neutral];
+            // Another owner's tenant, or a self-registered Helper: only with THEIR consent (claim with
+            // consent, 2026-12-28). Still refused while they hold a live tenancy elsewhere.
+            if ($reason = $claims->notLinkableReason($existing, (int) auth()->id())) {
+                return [null, $reason, null];
+            }
+            return [null, null, $existing];
         }
 
         // Their own person: never create a duplicate ACTIVE tenancy; otherwise reconnect.
         if (! $existing->trashed() && $tenancy && (int) $tenancy->status === TENANT_STATUS_ACTIVE) {
-            return [null, __(':name is already an active tenant with you.', ['name' => $existing->first_name])];
+            return [null, __(':name is already an active tenant with you.', ['name' => $existing->first_name]), null];
         }
 
-        return [$existing, null]; // relink target
+        return [$existing, null, null]; // relink target
     }
 
     // The old cross-owner rating lookup (broken — queried non-existent columns and leaked a
@@ -682,7 +715,13 @@ class TenantService
             TenantDetails::where('tenant_id', $tenant->id)->delete();
             $tenant->delete();
 
-            if (! $hasHistory) {
+            // An account its holder brought (joined with consent) is never deleted by an owner: the tenancy goes,
+            // the person keeps their login (back to standalone).
+            if (app(\App\Services\AccountClaimService::class)->isConsentLinked((int) $userId, (int) auth()->id())) {
+                if (! Tenant::where('user_id', $userId)->where('owner_user_id', auth()->id())->exists()) {
+                    User::where('id', $userId)->where('owner_user_id', auth()->id())->update(['owner_user_id' => null]);
+                }
+            } elseif (! $hasHistory) {
                 User::where('id', $userId)->delete();
             }
 
@@ -724,11 +763,17 @@ class TenantService
             $personTenantIds = Tenant::withTrashed()->where('user_id', $userId)->pluck('id');
             $hasHistory = $personTenantIds->count() > 1
                 || Invoice::whereIn('tenant_id', $personTenantIds)->exists();
+            // An account its holder brought (joined with consent) was never the owner's to remove: unlink only.
+            $ownAccount = app(\App\Services\AccountClaimService::class)->isConsentLinked((int) $userId, (int) auth()->id());
 
             TenantDetails::where('tenant_id', $tenant->id)->delete();
             $tenant->forceDelete();
 
-            if (! $hasHistory) {
+            if ($ownAccount) {
+                if (! Tenant::where('user_id', $userId)->where('owner_user_id', auth()->id())->exists()) {
+                    User::where('id', $userId)->where('owner_user_id', auth()->id())->update(['owner_user_id' => null]);
+                }
+            } elseif (! $hasHistory) {
                 User::where('id', $userId)->forceDelete();
             }
 
@@ -751,6 +796,10 @@ class TenantService
         $user = $tenant->user;
         if (! $user) {
             return ['ok' => false, 'message' => __('Tenant account not found.')];
+        }
+        // The tenant's OWN account (joined with consent): the owner never resets its password.
+        if (app(\App\Services\AccountClaimService::class)->isConsentLinked((int) $user->id, (int) auth()->id())) {
+            return ['ok' => false, 'message' => __(':name manages their own login. They can reset their password from the sign-in page.', ['name' => $user->first_name])];
         }
         if (empty($user->email) && empty($user->contact_number)) {
             return ['ok' => false, 'message' => __('This tenant has no email or phone number to send login details to.')];

@@ -60,6 +60,7 @@ class InstantBookTest extends TestCase
             $t->string('first_name')->nullable(); $t->string('last_name')->nullable(); $t->string('email')->nullable();
             $t->string('contact_number')->nullable(); $t->unsignedTinyInteger('status')->nullable();
             $t->timestamp('hold_expires_at')->nullable(); $t->date('preferred_move_in')->nullable();
+            $t->timestamp('account_confirmed_at')->nullable();
             $t->softDeletes(); $t->timestamps();
         });
 
@@ -153,7 +154,26 @@ class InstantBookTest extends TestCase
         $this->pipeline->shouldNotReceive('approve');
         $r = $this->svc()->attempt($this->apply());
         $this->assertFalse($r['booked']);
-        $this->assertStringContainsString('already exists', $r['reason']);
+        $this->assertStringContainsString('already has an account', $r['reason']);
+    }
+
+    /** Claim with consent (2026-12-28): a guest whose PHONE (any spelling) is on an account waits too. */
+    public function test_an_existing_account_behind_a_guest_phone_falls_back(): void
+    {
+        User::create(['first_name' => 'Real', 'email' => 'real@example.test', 'contact_number' => '0700000111', 'role' => USER_ROLE_TENANT]);
+        $this->pipeline->shouldNotReceive('approve');
+        $r = $this->svc()->attempt($this->apply()); // applies with 254700000111: the same line
+        $this->assertFalse($r['booked']);
+        $this->assertStringContainsString('confirm it’s them', $r['reason']);
+    }
+
+    /** Confirmed through the link on the account's own email + phone: books, even though the typed email differs. */
+    public function test_an_applicant_who_confirmed_their_account_books(): void
+    {
+        $me = User::create(['first_name' => 'Me', 'email' => 'me@example.test', 'role' => USER_ROLE_TENANT]);
+        $this->pipeline->shouldReceive('approve')->once()->andReturn([]);
+        $r = $this->svc()->attempt($this->apply(['user_id' => $me->id, 'email' => 'typed@example.test', 'account_confirmed_at' => now()]));
+        $this->assertTrue($r['booked']);
     }
 
     public function test_a_logged_in_applicant_using_another_email_falls_back(): void
