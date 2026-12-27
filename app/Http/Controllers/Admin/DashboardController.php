@@ -309,7 +309,9 @@ class DashboardController extends Controller
         }
         $streams['marketplace'] = [
             'label'  => __('Marketplace'),
-            'note'   => __('Commission on :gmv in sales', ['gmv' => currencyPrice($mpGmv)]),
+            // currencyPrice(0) prints a bare "0" (it treats 0 as empty), so a zero GMV is formatted here.
+            'note'   => __('Commission on :gmv in sales', ['gmv' => $mpGmv != 0 ? currencyPrice($mpGmv)
+                : (getCurrencyPlacement() == 'after' ? '0.00 ' . getCurrencySymbol() : getCurrencySymbol() . '0.00')]),
             'icon'   => 'ri-store-2-line',
             'accent' => 'green',
             'all'    => $mpCommissionAll,
