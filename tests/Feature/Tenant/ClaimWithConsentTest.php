@@ -53,6 +53,7 @@ class ClaimWithConsentTest extends TestCase
         $this->schema();
         Schema::table('users', function ($t) {
             $t->string('password')->nullable(); $t->boolean('must_change_password')->default(false);
+            $t->timestamp('last_login_at')->nullable();
         });
         Schema::table('tenants', function ($t) {
             $t->string('job')->nullable(); $t->integer('age')->nullable(); $t->integer('family_member')->nullable();
@@ -804,6 +805,8 @@ class ClaimWithConsentTest extends TestCase
         $r = $this->step1(['first_name' => 'Nora', 'last_name' => 'New', 'email' => 'nora@example.test', 'contact_number' => '0711000222']);
         $this->assertTrue($r['status']);
         $tenancy = (int) $r['data']['id'];
+        // She signs in and sets her own password (so this isn't the never-used rule): still this tenancy alone.
+        Tenant::find($tenancy)->user->forceFill(['last_login_at' => now(), 'must_change_password' => 0])->saveQuietly();
 
         $r = $this->step1(['first_name' => 'Norah', 'last_name' => 'New', 'email' => 'nora@example.test', 'contact_number' => '0711000333'], $tenancy);
         $this->assertTrue($r['status']);
@@ -820,6 +823,93 @@ class ClaimWithConsentTest extends TestCase
         $this->assertTrue($this->svc()->isPersonsOwnAccount((int) $back->id, (int) $this->owner->id, $tenancy));
         $fresh = (int) $this->step1(['first_name' => 'Nora', 'last_name' => 'New', 'email' => 'nora@example.test', 'contact_number' => '0711000222'])['data']['id'];
         $this->assertFalse($this->svc()->isPersonsOwnAccount((int) Tenant::find($fresh)->user_id, (int) $this->owner->id, $fresh));
+    }
+
+    /* ─── Never-used accounts stay correctable by the owner who made them (user 2026-12-28) ─── */
+
+    /** Nora added with a typo'd phone, then her tenancy deleted: the account stays (owners delete tenancies only). */
+    private function mistakenEntry(): User
+    {
+        $tenancy = (int) $this->step1(['first_name' => 'Nora', 'last_name' => 'New', 'email' => 'nora@example.test', 'contact_number' => '0711000222'])['data']['id'];
+        $this->be($this->owner);
+        (new TenantService())->delete(new Request(['tenant_id' => $tenancy, 'email' => 'nora@example.test']));
+        return Tenant::withTrashed()->find($tenancy)->user;
+    }
+
+    public function test_re_adding_a_mistaken_entry_nobody_used_corrects_it_and_sends_a_fresh_login(): void
+    {
+        $nora = $this->mistakenEntry();
+        Queue::fake();
+
+        $r = $this->step1(['first_name' => 'Norah', 'last_name' => 'Newton', 'email' => 'nora@example.test', 'contact_number' => '0711000333']);
+
+        $this->assertTrue($r['status'], $r['message']);
+        $this->assertStringContainsString('never used', $r['message']);
+        $u = $nora->fresh();
+        $this->assertSame(['Norah', 'Newton', '0711000333'], [$u->first_name, $u->last_name, $u->contact_number]); // before: kept the typo
+        $this->assertArrayNotHasKey('account', $r['data']);                         // the form isn't locked
+        Queue::assertPushed(\App\Jobs\SendTenantCredentialsJob::class, fn ($j) => true); // the first login went to the wrong number
+        $tenancy = (int) $r['data']['id'];
+        $this->assertFalse($this->svc()->isPersonsOwnAccount((int) $u->id, (int) $this->owner->id, $tenancy)); // edit + resend allowed
+    }
+
+    /** A discarded draft leaves an account with no tenancy at all: still only the owner who made it may correct it. */
+    public function test_a_discarded_drafts_account_is_correctable_only_by_the_owner_who_made_it(): void
+    {
+        $tenancy = (int) $this->step1(['first_name' => 'Nora', 'last_name' => 'New', 'email' => 'nora@example.test', 'contact_number' => '0711000222'])['data']['id'];
+        $userId = (int) Tenant::find($tenancy)->user_id;
+        $this->be($this->owner);
+        $this->assertTrue((new TenantService())->discardDraft($tenancy)->getData(true)['status']);
+        $this->assertSame(0, Tenant::withTrashed()->where('user_id', $userId)->count());
+
+        $this->assertTrue($this->svc()->isNeverUsedAccountOf($userId, (int) $this->owner->id));
+        $this->assertFalse($this->svc()->isNeverUsedAccountOf($userId, (int) $this->otherOwner->id));
+    }
+
+    public function test_once_the_account_was_signed_in_it_is_kept_as_it_is(): void
+    {
+        $nora = $this->mistakenEntry();
+        $nora->forceFill(['last_login_at' => now()->subDay()])->saveQuietly();
+
+        $r = $this->step1(['first_name' => 'Norah', 'last_name' => 'Newton', 'email' => 'nora@example.test', 'contact_number' => '0711000333']);
+
+        $this->assertTrue($r['status'], $r['message']);
+        $this->assertSame(['Nora', '0711000222'], [$nora->fresh()->first_name, $nora->fresh()->contact_number]);
+        $this->assertSame('nora@example.test', $r['data']['account']['email']);
+    }
+
+    public function test_an_account_with_its_own_password_or_a_payment_or_from_before_sign_ins_were_recorded_is_kept(): void
+    {
+        $nora = $this->mistakenEntry();
+        $svc = $this->svc();
+        $owner = (int) $this->owner->id;
+        $this->assertTrue($svc->isNeverUsedAccountOf((int) $nora->id, $owner));
+
+        $nora->forceFill(['must_change_password' => 0])->saveQuietly();          // they set their own password
+        $this->assertFalse($svc->isNeverUsedAccountOf((int) $nora->id, $owner));
+        $nora->forceFill(['must_change_password' => 1])->saveQuietly();
+
+        $inv = \App\Models\Invoice::create(['tenant_id' => Tenant::withTrashed()->where('user_id', $nora->id)->value('id'), 'owner_user_id' => $owner,
+            'amount' => 100, 'status' => INVOICE_STATUS_PAID]);                     // money was paid on it
+        $this->assertFalse($svc->isNeverUsedAccountOf((int) $nora->id, $owner));
+        $inv->forceDelete();
+
+        DB::table('users')->where('id', $nora->id)->update(['created_at' => '2026-09-15 10:00:00']); // sign-ins weren't recorded yet
+        $this->assertFalse($svc->isNeverUsedAccountOf((int) $nora->id, $owner));
+        DB::table('users')->where('id', $nora->id)->update(['created_at' => now()]);
+
+        $claim = AccountClaim::create(['user_id' => $nora->id, 'owner_user_id' => $owner, 'kind' => AccountClaim::KIND_OWNER_ADD,
+            'token_hash' => str_repeat('n', 64), 'status' => AccountClaim::STATUS_ACCEPTED]);   // she said yes to someone
+        $this->assertFalse($svc->isNeverUsedAccountOf((int) $nora->id, $owner));
+        $claim->delete();
+        $app = HouseHuntApplication::create(['user_id' => $nora->id, 'property_unit_id' => 7, 'first_name' => 'Nora', 'status' => HOUSE_HUNT_APPLICATION_PENDING]); // she typed them herself
+        $this->assertFalse($svc->isNeverUsedAccountOf((int) $nora->id, $owner));
+        $app->forceDelete();
+        $this->assertTrue($svc->isNeverUsedAccountOf((int) $nora->id, $owner));
+
+        $this->assertFalse($svc->isNeverUsedAccountOf((int) $nora->id, (int) $this->otherOwner->id)); // only the owner who made it
+        Tenant::create(['user_id' => $nora->id, 'owner_user_id' => $this->otherOwner->id, 'status' => TENANT_STATUS_CLOSE]);
+        $this->assertFalse($svc->isNeverUsedAccountOf((int) $nora->id, $owner));  // it has a life with another landlord
     }
 
     /** An owner only ever deletes a tenancy, never the account (user 2026-12-28), even a mistaken entry. */
