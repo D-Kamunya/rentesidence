@@ -181,11 +181,12 @@ class TenantImportService
 
         // Within-file bookkeeping to catch duplicates before we ever touch the DB.
         $seenPhones = [];      // normalizedPhone => firstLine
+        $seenEmails = [];      // lower email => firstLine
         $seenUnits  = [];      // property|unit  => firstLine
 
         // Rough new-entity counters for the plan-limit summary + invite pre-check.
         $newProps = []; $newUnits = []; $newTenants = 0;
-        $smsCand = 0; $emailCand = 0;
+        $smsCand = 0; $emailCand = 0; $requests = 0;
 
         foreach ($rows as $i => $row) {
             $line = $i + 2; // +1 header, +1 to 1-index
@@ -260,6 +261,14 @@ class TenantImportService
                     $seenPhones[$phone] = $line;
                 }
             }
+            if ($email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                $ek = strtolower($email);
+                if (isset($seenEmails[$ek])) {
+                    $rowErrors[] = __('Duplicate email — also on row :line.', ['line' => $seenEmails[$ek]]);
+                } else {
+                    $seenEmails[$ek] = $line;
+                }
+            }
             $unitKey = strtolower($get('property_name') . '|' . $get('unit_name'));
             if ($get('property_name') !== '' && $get('unit_name') !== '') {
                 if (isset($seenUnits[$unitKey])) {
@@ -273,6 +282,23 @@ class TenantImportService
             $action = 'create';
             if (empty($rowErrors)) {
                 $action = $this->classifyRow($maps, $get('property_name'), $get('unit_name'), $phone, $rowErrors, $newProps, $newUnits, $newTenants);
+                // Not one of mine by phone: is the email or phone someone else's account? (Same rules as Add Tenant.)
+                if ($action === 'create') {
+                    $outside = $this->accountOutside($ownerUserId, $email, $phone);
+                    if ($outside['kind'] !== 'none') {
+                        $newTenants--;
+                    }
+                    if ($outside['kind'] === 'refuse') {
+                        $rowErrors[] = $outside['reason'];
+                    } elseif ($outside['kind'] === 'request') {
+                        $action = 'request';
+                        $requests++;
+                    } elseif ($outside['kind'] === 'mine') {
+                        $action = 'update';
+                    }
+                } elseif ($action === 'update' && ($clash = $this->emailClash($ownerUserId, $email, $phone))) {
+                    $rowErrors[] = $clash;
+                }
             } else {
                 $action = 'error';
             }
@@ -297,7 +323,7 @@ class TenantImportService
             'rows'    => $out,
             'valid'   => $valid,
             'errors'  => $errors,
-            'summary' => $this->summarize($ownerUserId, count($rows), $valid, $errors, count($newProps), count($newUnits), $newTenants, $smsCand, $emailCand),
+            'summary' => $this->summarize($ownerUserId, count($rows), $valid, $errors, count($newProps), count($newUnits), $newTenants, $smsCand, $emailCand, $requests),
         ];
     }
 
@@ -380,7 +406,7 @@ class TenantImportService
         return 'create';
     }
 
-    private function summarize(int $ownerUserId, int $total, int $valid, int $errors, int $newProps, int $newUnits, int $newTenants, int $smsCand = 0, int $emailCand = 0): array
+    private function summarize(int $ownerUserId, int $total, int $valid, int $errors, int $newProps, int $newUnits, int $newTenants, int $smsCand = 0, int $emailCand = 0, int $requests = 0): array
     {
         // Plan-limit awareness: warn (don't block here) when the import would exceed the
         // owner's remaining tenant / property / unit allowances — so a limit-based skip is
@@ -408,10 +434,57 @@ class TenantImportService
             'new_tenants'   => $newTenants,
             'sms_invites'   => $smsCand,   // new tenants with a phone  → SMS invite candidates
             'email_invites' => $emailCand, // new tenants with an email → email invite candidates
+            'requests'      => $requests,  // rows on someone else's account: asked to confirm (email + SMS + bell)
             'warnings'      => $warnings,
         ];
     }
 
+
+    /**
+     * A row that is not one of this owner's tenants by phone: does its email or phone belong to an account
+     * anyway? The same rules as Add Tenant (claim with consent, 2026-12-28): the owner's own past person
+     * reconnects ('mine'); someone else's free tenant account is ASKED ('request': nothing touches it until
+     * they say yes); anything else is refused with the reason. 'none' = a brand-new person.
+     *
+     * @return array{kind:string, user?:User, reason?:string}
+     */
+    public function accountOutside(int $ownerUserId, string $email, string $phone): array
+    {
+        $claims  = app(\App\Services\AccountClaimService::class);
+        $matches = $claims->matchAccounts($email !== '' ? $email : null, $phone);
+        if ($matches->isEmpty()) {
+            return ['kind' => 'none'];
+        }
+        if ($matches->count() > 1) {
+            return ['kind' => 'refuse', 'reason' => __('This email and phone number belong to two different accounts. Check the details with the tenant.')];
+        }
+        $user = $matches->first();
+        if ($reason = $claims->notLinkableReason($user, $ownerUserId)) {
+            return ['kind' => 'refuse', 'reason' => $reason];
+        }
+        if ($claims->ownedBy($user, $ownerUserId)) {
+            return ['kind' => 'mine', 'user' => $user];
+        }
+        if (! $claims->ready()) {
+            return ['kind' => 'refuse', 'reason' => __('An account already exists with this email or phone number.')];
+        }
+
+        return ['kind' => 'request', 'user' => $user];
+    }
+
+    /** One of my tenants by phone, but the row's email is another account's: never written (unique email; takeover). */
+    private function emailClash(int $ownerUserId, string $email, string $phone): ?string
+    {
+        if ($email === '') {
+            return null;
+        }
+        $mine = \App\Support\PhoneNumber::whereLine(User::where('owner_user_id', $ownerUserId)->where('role', USER_ROLE_TENANT), $phone)->value('id');
+        $holder = User::withTrashed()->where('email', $email)->value('id');
+
+        return $holder && (int) $holder !== (int) $mine
+            ? __('This email belongs to another account. Use the tenant’s own email, or leave it empty.')
+            : null;
+    }
 
     /**
      * Remaining plan allowances for the owner (null = unlimited). The job seeds counters from
@@ -451,12 +524,31 @@ class TenantImportService
      *
      * @return array{action:string, errors:array, invite?:array}
      */
-    public function importRow(int $ownerUserId, array $row, array &$limits, InvoiceRecurringService $recurring): array
+    public function importRow(int $ownerUserId, array $row, array &$limits, InvoiceRecurringService $recurring, string $thisMonth = 'bill'): array
     {
         $get   = fn ($k) => trim((string) ($row[$k] ?? ''));
         $phone = $this->normalizePhone($get('tenant_phone'));
 
-        return DB::transaction(function () use ($ownerUserId, $get, $phone, &$limits, $recurring) {
+        return DB::transaction(function () use ($ownerUserId, $get, $phone, &$limits, $recurring, $thisMonth) {
+            // 0. Whose account is this? Decided before anything is written, so a refused row leaves nothing behind.
+            $existingUser = $phone !== ''
+                ? \App\Support\PhoneNumber::whereLine(User::where('owner_user_id', $ownerUserId)->where('role', USER_ROLE_TENANT), $phone)->first()
+                : null;
+            $requestFor = null;
+            if (! $existingUser) {
+                $outside = $this->accountOutside($ownerUserId, $get('tenant_email'), $phone);
+                if ($outside['kind'] === 'refuse') {
+                    return ['action' => 'skipped', 'errors' => [$outside['reason']]];
+                }
+                if ($outside['kind'] === 'mine') {
+                    $existingUser = $outside['user'];
+                } elseif ($outside['kind'] === 'request') {
+                    $requestFor = $outside['user'];
+                }
+            } elseif ($clash = $this->emailClash($ownerUserId, $get('tenant_email'), $phone)) {
+                return ['action' => 'skipped', 'errors' => [$clash]];
+            }
+
             // 1. Property (upsert by owner + name).
             $property = Property::where('owner_user_id', $ownerUserId)->where('name', $get('property_name'))->first();
             if (! $property) {
@@ -513,10 +605,14 @@ class TenantImportService
             $property->number_of_unit = PropertyUnit::where('property_id', $property->id)->count();
             $property->save();
 
-            // 3. Tenant login (upsert by owner + phone).
-            $existingUser = $phone !== ''
-                ? \App\Support\PhoneNumber::whereLine(User::where('owner_user_id', $ownerUserId)->where('role', USER_ROLE_TENANT), $phone)->first()
-                : null;
+            // Someone else's account: hold a request with this row's home, rent and balance; the tenancy is made
+            // at their yes, exactly as for Add Tenant. Nothing on the account changes.
+            if ($requestFor) {
+                return ['action' => 'requested', 'errors' => [],
+                    'claim_id' => $this->holdRequest($ownerUserId, $requestFor, $get, $phone, $property, $unit, $thisMonth)];
+            }
+
+            // 3. Tenant login (upsert by owner + phone, or my past person found by email/lineage).
             $isNew = ! $existingUser;
             $plainPassword = null;
 
@@ -530,6 +626,9 @@ class TenantImportService
                 $user->must_change_password = 1; // set their own on first login
             } else {
                 $user = $existingUser;
+                if ($user->trashed()) {
+                    $user->restore();
+                }
             }
             // The account is the person's (2026-12-28): one that joined with consent or has a tenancy beyond the one
             // this row writes keeps its own name, email and phone. An import must never swap the email or phone that
@@ -551,6 +650,7 @@ class TenantImportService
 
             // 4. Tenancy (upsert by owner + user).
             $tenant = Tenant::where('owner_user_id', $ownerUserId)->where('user_id', $user->id)->first() ?: new Tenant();
+            $wasActive = $tenant->exists && (int) $tenant->status === TENANT_STATUS_ACTIVE;
             $tenant->user_id          = $user->id;
             $tenant->owner_user_id    = $ownerUserId;
             $tenant->property_id      = $property->id;
@@ -571,7 +671,15 @@ class TenantImportService
             TenantDetails::firstOrNew(['tenant_id' => $tenant->id])->save();
 
             // 5. Auto-recurring rent (same helper the real create flow uses).
-            $recurring->ensureUnitRecurringSetting($tenant, true);
+            $setting = $recurring->ensureUnitRecurringSetting($tenant, true);
+
+            // This period's rent already collected (or carried in the opening balance): billing starts next period.
+            // Only for a tenancy this row starts (a re-run must never skip another month), and only when the lease
+            // has begun by now (a lease starting later bills from its own first period).
+            if ($thisMonth === 'collected' && $setting && ! $wasActive
+                && ! $recurring->firstBillablePeriod($tenant)->gt(now()->startOfMonth())) {
+                $recurring->startRentNextPeriod($tenant, $setting);
+            }
 
             // 6. Opening balance → an unpaid invoice for the carried-over arrears.
             $ob = $get('opening_balance');
@@ -602,6 +710,49 @@ class TenantImportService
         };
     }
 
+    /** The held request for a row on someone else's account (sent after the row commits). Returns the request id. */
+    private function holdRequest(int $ownerUserId, User $target, callable $get, string $phone, Property $property, PropertyUnit $unit, string $thisMonth): int
+    {
+        $claims = app(\App\Services\AccountClaimService::class);
+        $claim = $claims->holdForOwnerAdd($ownerUserId, $target, [
+            'first_name' => $get('tenant_first_name'), 'last_name' => $get('tenant_last_name'),
+            'email' => $get('tenant_email'), 'contact_number' => $phone, 'via' => 'import',
+        ]);
+        $claims->holdPlacement($claim, (int) $property->id, (int) $unit->id, array_filter([
+            'lease_start_date' => $this->parseDate($get('lease_start_date'))?->toDateString(),
+            'lease_end_date'   => $this->parseDate($get('lease_end_date'))?->toDateString(),
+            'general_rent'     => (float) $get('rent_amount'),
+            'security_deposit' => $get('deposit_amount') !== '' ? (float) $get('deposit_amount') : null,
+            'due_date'         => $unit->monthly_due_day ?: null,
+        ], fn ($v) => $v !== null), true);
+
+        // The import's answer for this period's rent, pinned to the import's period: at the yes it is checked
+        // against the period they accept in (AccountClaimService::importedFirstInvoiceMode).
+        $payload = (array) $claim->fresh()->payload;
+        $payload['first_invoice'] = [
+            'mode' => $thisMonth === 'collected' ? 'skip' : 'full', 'custom_amount' => null, 'deposit_amount' => null,
+            'import_period' => now()->startOfMonth()->toDateString(),
+        ];
+        $ob = $get('opening_balance');
+        if ($ob !== '' && (float) $ob > 0) {
+            $payload['opening_balance'] = round((float) $ob, 2);
+        }
+        $claim->payload = $payload;
+        $claim->save();
+
+        return (int) $claim->id;
+    }
+
+    /** The carried-over arrears as an unpaid invoice (also raised at the yes of an import request). */
+    public function raiseOpeningBalance(Tenant $tenant, float $amount): void
+    {
+        $property = Property::find($tenant->property_id);
+        $unit     = PropertyUnit::find($tenant->unit_id);
+        if ($property && $unit && $amount > 0) {
+            $this->createOpeningBalanceInvoice($tenant, $property, $unit, $amount);
+        }
+    }
+
     private function createOpeningBalanceInvoice(Tenant $tenant, Property $property, PropertyUnit $unit, float $amount): void
     {
         $type = InvoiceType::where('owner_user_id', $tenant->owner_user_id)->where('name', 'Opening Balance')->first();
@@ -624,7 +775,9 @@ class TenantImportService
         $invoice->property_id      = $property->id;
         $invoice->property_unit_id = $unit->id;
         $invoice->month            = month((int) now()->format('n'));
-        $invoice->billing_period   = now()->toDateString();
+        // Not a rent period (like a deposit): NULL, so it never takes a month's slot from the rent run. It was today's
+        // date, so an import on the 1st made the run think that month's rent was already billed.
+        $invoice->billing_period   = null;
         $invoice->due_date         = now()->endOfDay();
         $invoice->amount           = $amount;
         $invoice->status           = INVOICE_STATUS_PENDING;

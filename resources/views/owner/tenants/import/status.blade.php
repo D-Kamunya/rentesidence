@@ -42,6 +42,7 @@
                         <div class="ts-metrics">
                             <span class="ts-metric ts-metric--ok"><b id="tsCreated">0</b> {{ __('created') }}</span>
                             <span class="ts-metric ts-metric--blue"><b id="tsUpdated">0</b> {{ __('updated') }}</span>
+                            <span class="ts-metric ts-metric--blue" id="tsRequestedWrap" style="display:none;"><b id="tsRequested">0</b> {{ __('asked to confirm') }} <a href="{{ route('owner.tenant.index') }}" style="font-weight:500;">{{ __('(Waiting for them)') }}</a></span>
                             <span class="ts-metric ts-metric--warn"><b id="tsSkipped">0</b> {{ __('skipped') }}</span>
                         </div>
                     </div>
@@ -121,6 +122,7 @@
         el('tsRowsBar').style.width = pct(d.processed, d.total) + '%';
         el('tsCreated').textContent = d.created.toLocaleString();
         el('tsUpdated').textContent = d.updated.toLocaleString();
+        if (d.requested > 0) { el('tsRequested').textContent = d.requested.toLocaleString(); el('tsRequestedWrap').style.display = ''; }
         el('tsSkipped').textContent = d.skipped.toLocaleString();
 
         // Invites

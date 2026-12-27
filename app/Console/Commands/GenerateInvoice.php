@@ -117,6 +117,7 @@ class GenerateInvoice extends Command
                         ->where('property_unit_id', $invoiceRecurring->property_unit_id)
                         ->where('tenant_id', $tenant->id)
                         ->whereYear('created_at', '=', now()->format('Y'))
+                        ->whereNotIn('id', $this->openingBalanceInvoiceIds((int) $tenant->owner_user_id))
                         ->exists();
                     if (!$invoiceExist) {
                         $this->generateInvoice($tenant,$invoiceRecurring);
@@ -131,6 +132,7 @@ class GenerateInvoice extends Command
                         ->where('property_unit_id', $invoiceRecurring->property_unit_id)
                         ->where('tenant_id', $tenant->id)
                         ->whereDate('created_at', '>', now()->subDays($invoiceRecurring->cycle_day))
+                        ->whereNotIn('id', $this->openingBalanceInvoiceIds((int) $tenant->owner_user_id))
                         ->exists();
                     if (!$invoiceExist) {
                         $this->generateInvoice($tenant,$invoiceRecurring);
@@ -151,6 +153,16 @@ class GenerateInvoice extends Command
         } catch (\Throwable $e) {
             \Illuminate\Support\Facades\Log::error('Invoice SMS pre-flight failed: ' . $e->getMessage());
         }
+    }
+
+    /**
+     * An import's carried-over arrears are not rent: the yearly/custom "already billed this period?" checks look at
+     * any invoice, so an Opening Balance raised this year stopped that tenant's yearly rent (2026-12-28).
+     */
+    private function openingBalanceInvoiceIds(int $ownerUserId)
+    {
+        return \App\Models\InvoiceItem::query()->select('invoice_id')
+            ->whereIn('invoice_type_id', \App\Models\InvoiceType::where('owner_user_id', $ownerUserId)->where('name', 'Opening Balance')->select('id'));
     }
 
     public function generateInvoice($tenant,$invoiceRecurring)

@@ -770,8 +770,8 @@ class TenantApplicationService
 
     /**
      * Reject + remove. For an approved-not-signed application also cancels the agreement and
-     * discards the DRAFT tenancy; the account is removed ONLY if this flow created it and it has
-     * no other footprint. A pre-existing person is detached back to standalone, never deleted.
+     * discards the DRAFT tenancy. The account always stays (an owner never deletes one); a person who
+     * brought their own is detached back to standalone.
      */
     public function drop(int $ownerId, int $applicationId): void
     {
@@ -815,17 +815,10 @@ class TenantApplicationService
                     TenantDetails::where('tenant_id', $tenant->id)->delete();
                     $tenant->forceDelete();
 
-                    $remaining = Tenant::withTrashed()->where('user_id', $userId)->pluck('id');
-                    // A signed agreement is a legal record — its signer is never deleted.
-                    $hasHistory = $remaining->isNotEmpty()
-                        || Invoice::whereIn('tenant_id', $remaining)->exists()
-                        || Agreement::where('tenant_user_id', $userId)->where('status', Agreement::STATUS_SIGNED)->exists();
-
-                    if ($app->created_user_id && (int) $app->created_user_id === $userId && ! $hasHistory) {
-                        Agreement::where('tenant_user_id', $userId)->where('status', '!=', Agreement::STATUS_SIGNED)->delete();
-                        User::where('id', $userId)->forceDelete();
-                    } elseif (! Tenant::where('user_id', $userId)->where('owner_user_id', $ownerId)->exists()) {
-                        // Pre-existing person with no other tenancy here → back to standalone.
+                    // The tenancy goes, the account stays (user 2026-12-28), even one this approval made. A person
+                    // who came with their own account goes back to standalone once nothing else of theirs is here.
+                    $madeHere = $app->created_user_id && (int) $app->created_user_id === $userId;
+                    if (! $madeHere && ! Tenant::where('user_id', $userId)->where('owner_user_id', $ownerId)->exists()) {
                         User::where('id', $userId)->where('owner_user_id', $ownerId)->update(['owner_user_id' => null]);
                     }
                 }

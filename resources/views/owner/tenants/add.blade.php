@@ -886,7 +886,7 @@
                                                 <label class="ten-label">{{ __('Lease Start Date') }}</label>
                                                 <div class="custom-datepicker ten-datepicker-wrap">
                                                     <div class="custom-datepicker-inner position-relative">
-                                                        <input type="text" class="datepicker ten-input form-control" autocomplete="off" placeholder="yy-mm-dd" name="lease_start_date">
+                                                        <input type="text" class="datepicker ten-input form-control" autocomplete="off" placeholder="yy-mm-dd" name="lease_start_date" value="{{ old('lease_start_date', now()->toDateString()) }}">
                                                         <i class="ri-calendar-2-line"></i>
                                                     </div>
                                                 </div>

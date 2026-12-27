@@ -73,6 +73,9 @@
                     <div class="tp-stat tp-stat--ok"><span class="tp-stat__n">{{ number_format($result['valid']) }}</span><span class="tp-stat__l">{{ __('Ready to import') }}</span></div>
                     <div class="tp-stat {{ $result['errors'] ? 'tp-stat--bad' : '' }}"><span class="tp-stat__n">{{ number_format($result['errors']) }}</span><span class="tp-stat__l">{{ __('Need fixing') }}</span></div>
                     <div class="tp-stat"><span class="tp-stat__n">{{ number_format($summary['new_tenants']) }}</span><span class="tp-stat__l">{{ __('New tenants') }}</span></div>
+                    @if (!empty($summary['requests']))
+                        <div class="tp-stat"><span class="tp-stat__n">{{ number_format($summary['requests']) }}</span><span class="tp-stat__l">{{ __('Asked to confirm') }}</span></div>
+                    @endif
                     <div class="tp-stat"><span class="tp-stat__n">{{ number_format($summary['new_props']) }}</span><span class="tp-stat__l">{{ __('New properties') }}</span></div>
                     <div class="tp-stat"><span class="tp-stat__n">{{ number_format($summary['new_units']) }}</span><span class="tp-stat__l">{{ __('New units') }}</span></div>
                 </div>
@@ -129,6 +132,22 @@
                               data-cs-confirm-title="{{ __('Start the import?') }}"
                               data-cs-confirm-ok="{{ __('Yes, import') }}">
                             @csrf
+                            {{-- One answer for the file (2026-12-28): without it the rent run bills this month on top of
+                                 rent the owner already collected or carried in the opening balance. --}}
+                            <p class="tp-confirm__label">{{ __('This month’s rent') }}</p>
+                            <p class="tp-confirm__sublabel">{{ __('For tenants already living in the unit. A lease that starts later is billed from its own first month. For yearly rent, read “this year’s”.') }}</p>
+                            <div class="tp-channels tp-thismonth">
+                                <label class="tp-channel"><input type="radio" name="this_month" value="collected" checked> <span><i class="ri-checkbox-circle-line"></i> {{ __('Already collected, or in the opening balance') }} <small>{{ __('billing starts next month') }}</small></span></label>
+                                <label class="tp-channel"><input type="radio" name="this_month" value="bill"> <span><i class="ri-file-list-3-line"></i> {{ __('Not collected yet') }} <small>{{ __('bill it now') }}</small></span></label>
+                            </div>
+
+                            @if (!empty($summary['requests']))
+                                <div class="ti-alert ti-alert--info tp-requests-note">
+                                    {{ trans_choice(':n row is on someone’s existing account.|:n rows are on people’s existing accounts.', (int) $summary['requests'], ['n' => $summary['requests']]) }}
+                                    {{ __('Their details stay as they are. Each is asked to confirm (email, SMS and their dashboard); the tenancy, its rent and any opening balance start at their yes. You’ll find them under Tenants, in “Waiting for them”.') }}
+                                </div>
+                            @endif
+
                             <p class="tp-confirm__label">{{ __('Welcome your tenants to the system') }}</p>
                             <p class="tp-confirm__sublabel">{{ __('Each new tenant gets a login and a short message explaining that you now manage their rent here. Choose how to reach them:') }}</p>
                             <div class="tp-channels">
@@ -203,6 +222,9 @@
                                             </ul>
                                         @elseif ($r['action'] === 'update')
                                             <span class="tp-badge tp-badge--update">{{ __('Update existing') }}</span>
+                                        @elseif ($r['action'] === 'request')
+                                            <span class="tp-badge tp-badge--request">{{ __('Ask them') }}</span>
+                                            <div class="tp-muted" style="font-size:11.5px;margin-top:3px;">{{ __('Has an account: joins at their yes') }}</div>
                                         @else
                                             <span class="tp-badge tp-badge--create">{{ __('Create') }}</span>
                                         @endif
@@ -247,6 +269,7 @@
     .tp-stat--bad .tp-stat__n { color:#B45309; }
     .ti-alert { padding:12px 16px; border-radius:10px; font-size:13.5px; margin-bottom:14px; }
     .ti-alert--warn { background:#FEF3E7; color:#92400E; border:0.5px solid #F6D9AE; }
+    .ti-alert--info { background:#E6F1FB; color:#0C447C; border:0.5px solid #B5D4F4; }
     .tp-actions { display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; padding:16px; border:0.5px solid #e5e7eb; border-radius:12px; background:#fafbfc; margin-bottom:18px; }
     .tp-actions__note { font-size:13.5px; color:#374151; display:flex; align-items:center; gap:8px; }
     .ti-btn { display:inline-flex; align-items:center; gap:7px; border-radius:9px; font-size:13.5px; font-weight:600; padding:10px 18px; cursor:pointer; border:0.5px solid transparent; text-decoration:none; }
@@ -263,6 +286,8 @@
     .tp-badge { font-size:11px; font-weight:600; padding:2px 9px; border-radius:99px; }
     .tp-badge--create { background:#E1F5EE; color:#0F6E56; }
     .tp-badge--update { background:#E6F1FB; color:#185FA5; }
+    .tp-badge--request { background:#FAEEDA; color:#854F0B; }
+    .tp-requests-note { margin:4px 0 14px; font-size:12.5px; line-height:1.6; }
     .tp-badge--error  { background:#FAECE7; color:#993C1D; }
     .tp-errs { margin:6px 0 0; padding-left:16px; color:#993C1D; font-size:12px; line-height:1.6; }
     .ti-alert--error { background:#FAECE7; color:#993C1D; border:0.5px solid #F5C4B3; }

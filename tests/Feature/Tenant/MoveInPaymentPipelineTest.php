@@ -178,6 +178,21 @@ class MoveInPaymentPipelineTest extends TestCase
         $this->assertNull(HouseHuntApplication::withTrashed()->find($app->id));
     }
 
+    /** The account is the person's (2026-12-28): dropping the application removes the tenancy, never the account made at approval. */
+    public function test_dropping_an_approval_keeps_the_applicants_account(): void
+    {
+        $app = $this->awaitingSignature();
+        $userId = (int) Tenant::find($app->fresh()->tenant_id)->user_id;
+        $app->forceFill(['created_user_id' => $userId])->save(); // the account the approval made: before, it went with the drop
+
+        $this->svc()->drop($this->owner->id, $app->id);
+
+        $u = \App\Models\User::withTrashed()->find($userId);
+        $this->assertNotNull($u);
+        $this->assertFalse($u->trashed());
+        $this->assertSame(0, Tenant::withTrashed()->count());
+    }
+
     public function test_drop_waits_out_a_payment_in_progress(): void
     {
         $app = $this->awaitingSignature();

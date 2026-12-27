@@ -69,7 +69,7 @@ trait MoveInHarness
         });
         Schema::create('invoice_types', function ($t) {
             $t->id(); $t->unsignedBigInteger('owner_user_id')->nullable(); $t->string('name')->nullable();
-            $t->decimal('tax', 8, 2)->default(0); $t->unsignedTinyInteger('status')->nullable();
+            $t->decimal('tax', 8, 2)->default(0); $t->unsignedTinyInteger('status')->nullable(); $t->unsignedTinyInteger('is_default')->default(0);
             $t->softDeletes(); $t->timestamps();
         });
         Schema::create('invoice_recurring_settings', function ($t) {
