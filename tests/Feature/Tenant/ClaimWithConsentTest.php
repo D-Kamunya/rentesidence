@@ -1,0 +1,683 @@
+<?php
+
+namespace Tests\Feature\Tenant;
+
+use App\Jobs\SendSmsJob;
+use App\Models\AccountClaim;
+use App\Models\HouseHuntApplication;
+use App\Models\Tenant;
+use App\Models\User;
+use App\Services\AccountClaimService;
+use App\Services\TenantApplicationService;
+use App\Services\TenantService;
+use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Schema;
+use Tests\TestCase;
+
+/**
+ * Claim with consent (ledger 2026-12-28). An existing tenant account is linked to a landlord only with proof
+ * its holder agrees: logged in as it, or "Yes, this is me" on a link sent to the account's OWN email + phone.
+ *
+ * The hole this closes: a guest applying with another person's email got that person's account linked AND
+ * its phone replaced by the applicant's, so the owner's "resend login details" texted a new password to the
+ * applicant (account takeover). Owner-add's dead end for a Helper / another landlord's moved-out tenant is
+ * replaced by the same consent request. A consent-linked account stays the holder's: the owner can't change
+ * its name/email/phone or reset its login, and deleting/discarding the tenancy never deletes the account.
+ */
+class ClaimWithConsentTest extends TestCase
+{
+    use Concerns\MoveInHarness;
+
+    private User $owner;
+    private User $otherOwner;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        config(['database.connections.claim_sqlite' => [
+            'driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '', 'foreign_key_constraints' => false,
+        ]]);
+        config(['database.default' => 'claim_sqlite']);
+        DB::purge('claim_sqlite');
+        Queue::fake();
+        \Illuminate\Database\Eloquent\Model::unguard();
+        Carbon::setTestNow(Carbon::parse('2026-12-28 09:00:00'));
+        config(['settings' => ['send_email_status' => 0, 'application_payment_days' => 3, 'application_hold_days' => 7]]);
+        config(['mail.status' => 0]); // SMS carries the link in these tests (the job is faked and inspected)
+
+        $this->schema();
+        Schema::table('users', function ($t) {
+            $t->string('password')->nullable(); $t->boolean('must_change_password')->default(false);
+        });
+        Schema::table('tenants', function ($t) {
+            $t->string('job')->nullable(); $t->integer('age')->nullable(); $t->integer('family_member')->nullable();
+            $t->date('lease_end_date')->nullable(); $t->integer('due_date')->nullable();
+            $t->unsignedTinyInteger('late_fee_type')->nullable(); $t->decimal('late_fee', 14, 2)->nullable();
+            $t->decimal('incident_receipt', 14, 2)->nullable(); $t->unsignedBigInteger('image_id')->nullable();
+        });
+        Schema::table('tenant_details', function ($t) {
+            foreach (['permanent', 'previous'] as $k) {
+                $t->string("{$k}_address")->nullable(); $t->string("{$k}_country_id")->nullable();
+                $t->string("{$k}_state_id")->nullable(); $t->string("{$k}_city_id")->nullable(); $t->string("{$k}_zip_code")->nullable();
+            }
+        });
+        Schema::table('house_hunt_applications', function ($t) {
+            $t->timestamp('account_confirmed_at')->nullable();
+            $t->string('job')->nullable(); $t->integer('age')->nullable(); $t->integer('family_member')->nullable();
+            $t->string('permanent_address')->nullable(); $t->string('permanent_country_id')->nullable();
+            $t->string('permanent_state_id')->nullable(); $t->string('permanent_city_id')->nullable(); $t->string('permanent_zip_code')->nullable();
+            $t->date('preferred_move_in')->nullable(); $t->string('source')->nullable(); $t->boolean('similar_homes_opt_in')->default(false);
+        });
+        // (SQLite reads an unknown double-quoted column as a string, so the "listing hidden" check needs the real column.)
+        Schema::table('property_units', function ($t) {
+            $t->timestamp('listing_hidden_until')->nullable();
+        });
+        Schema::create('account_claims', function ($t) {
+            $t->id(); $t->unsignedBigInteger('user_id'); $t->unsignedBigInteger('owner_user_id'); $t->string('kind', 20);
+            $t->unsignedBigInteger('house_hunt_application_id')->nullable(); $t->unsignedBigInteger('tenant_id')->nullable();
+            $t->json('payload')->nullable(); $t->string('token_hash', 64)->unique(); $t->string('status', 12)->default('pending');
+            $t->timestamp('sent_at')->nullable(); $t->timestamp('expires_at')->nullable(); $t->timestamp('responded_at')->nullable();
+            $t->timestamps();
+        });
+
+        $this->owner      = User::create(['first_name' => 'Olive', 'last_name' => 'Owner', 'email' => 'owner@example.test', 'role' => USER_ROLE_OWNER, 'status' => 1]);
+        $this->otherOwner = User::create(['first_name' => 'Other', 'last_name' => 'Owner', 'email' => 'other@example.test', 'role' => USER_ROLE_OWNER, 'status' => 1]);
+        User::create(['first_name' => 'Admin', 'email' => 'admin@example.test', 'role' => USER_ROLE_ADMIN, 'status' => 1]);
+        DB::table('properties')->insert(['id' => 1, 'owner_user_id' => $this->owner->id, 'name' => 'Block A']);
+        DB::table('property_units')->insert([
+            'id' => 7, 'property_id' => 1, 'unit_name' => 'A1', 'general_rent' => 30000,
+            'rent_type' => PROPERTY_UNIT_RENT_TYPE_MONTHLY, 'monthly_due_day' => 5,
+        ]);
+        RateLimiter::clear('account-claim-send:*');
+    }
+
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+        parent::tearDown();
+    }
+
+    /* ─────────────── helpers ─────────────── */
+
+    private function helper(array $attrs = []): User
+    {
+        return User::create(array_merge([
+            'first_name' => 'Hana', 'last_name' => 'Helper', 'email' => 'hana@example.test',
+            'contact_number' => '0712345678', 'role' => USER_ROLE_TENANT, 'status' => 1, 'owner_user_id' => null,
+        ], $attrs));
+    }
+
+    /** Another landlord's tenant, with a tenancy in $status. */
+    private function otherLandlordsTenant(int $status, array $attrs = []): User
+    {
+        $u = $this->helper(array_merge(['owner_user_id' => $this->otherOwner->id], $attrs));
+        Tenant::create(['user_id' => $u->id, 'owner_user_id' => $this->otherOwner->id, 'status' => $status]);
+        return $u;
+    }
+
+    private function apply(array $attrs = []): HouseHuntApplication
+    {
+        return HouseHuntApplication::create(array_merge([
+            'property_unit_id' => 7, 'first_name' => 'Ivan', 'last_name' => 'Imposter', 'email' => 'ivan@example.test',
+            'contact_number' => '0799000111', 'status' => HOUSE_HUNT_APPLICATION_PENDING,
+        ], $attrs));
+    }
+
+    private function terms(): array
+    {
+        return ['unit_id' => 7, 'lease_start_date' => '2027-01-01', 'general_rent' => 30000, 'due_date' => 5];
+    }
+
+    private function approve(HouseHuntApplication $app): array
+    {
+        return app(TenantApplicationService::class)->approve($this->owner->id, $app->id, $this->terms(), false);
+    }
+
+    /** The plain token, read from the SMS the holder was sent (only the hash is stored). */
+    private function tokenSentTo(string $phone): string
+    {
+        $token = null;
+        Queue::assertPushed(SendSmsJob::class, function ($job) use ($phone, &$token) {
+            if ($this->prop($job, 'numbers') !== [$phone] || ! preg_match('#/account/confirm/([A-Za-z0-9]+)#', $this->prop($job, 'message'), $m)) {
+                return false;
+            }
+            $token = $m[1];
+            return true;
+        });
+        return $token;
+    }
+
+    private function smsTo(string $phone): int
+    {
+        return Queue::pushed(SendSmsJob::class, fn ($job) => $this->prop($job, 'numbers') === [$phone])->count();
+    }
+
+    private function prop(object $o, string $name)
+    {
+        $r = new \ReflectionProperty($o, $name);
+        $r->setAccessible(true);
+        return $r->getValue($o);
+    }
+
+    private function svc(): AccountClaimService
+    {
+        return app(AccountClaimService::class);
+    }
+
+    /* ─────────────── House hunt: guests are never linked silently ─────────────── */
+
+    public function test_a_guest_using_someone_elses_email_is_not_linked_and_the_phone_is_never_replaced(): void
+    {
+        $hana = $this->helper();
+        $app  = $this->apply(['email' => 'hana@example.test']); // imposter's phone 0799000111
+
+        try {
+            $this->approve($app);
+            $this->fail('Approval must wait for the account holder.');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('confirm it’s them', $e->getMessage());
+        }
+
+        $hana->refresh();
+        $this->assertSame('0712345678', $hana->contact_number); // the takeover path: never replaced
+        $this->assertSame('Hana', $hana->first_name);
+        $this->assertNull($hana->owner_user_id);
+        $this->assertSame(0, Tenant::count());
+        $this->assertNull($app->fresh()->user_id);
+
+        // The holder was asked on the account's OWN phone, never the typed one.
+        $claim = AccountClaim::first();
+        $this->assertSame(AccountClaim::STATUS_PENDING, $claim->status);
+        $this->assertSame($hana->id, (int) $claim->user_id);
+        $this->assertSame($app->id, (int) $claim->house_hunt_application_id);
+        $this->assertSame(1, $this->smsTo('0712345678'));
+        $this->assertSame(0, $this->smsTo('0799000111'));
+    }
+
+    public function test_a_guest_matched_by_phone_line_in_another_spelling_is_asked_too(): void
+    {
+        $hana = $this->helper();
+        $app  = $this->apply(['contact_number' => '+254 712 345 678']); // different email, Hana's line
+
+        $this->expectExceptionMessage('confirm it’s them');
+        try {
+            $this->approve($app);
+        } finally {
+            $this->assertSame(1, User::where('role', USER_ROLE_TENANT)->count()); // no second account on the line
+            $this->assertSame($hana->id, (int) AccountClaim::first()->user_id);
+        }
+    }
+
+    public function test_email_and_phone_on_two_different_accounts_is_refused_and_nobody_is_messaged(): void
+    {
+        $this->helper();
+        $this->helper(['email' => 'bob@example.test', 'contact_number' => '0722000222', 'first_name' => 'Bob']);
+        $app = $this->apply(['email' => 'hana@example.test', 'contact_number' => '0722000222']);
+
+        $this->expectExceptionMessage('two different accounts');
+        try {
+            $this->approve($app);
+        } finally {
+            $this->assertSame(0, AccountClaim::count());
+            Queue::assertNotPushed(SendSmsJob::class);
+        }
+    }
+
+    public function test_a_non_tenant_account_behind_the_email_is_refused_without_a_request(): void
+    {
+        $app = $this->apply(['email' => 'other@example.test']); // a landlord's email
+
+        $this->expectExceptionMessage('can’t be a tenant');
+        try {
+            $this->approve($app);
+        } finally {
+            $this->assertSame(0, AccountClaim::count());
+            $this->assertSame(USER_ROLE_OWNER, (int) $this->otherOwner->fresh()->role);
+        }
+    }
+
+    public function test_a_soft_deleted_account_with_the_email_is_asked_instead_of_crashing_on_a_duplicate(): void
+    {
+        $hana = $this->helper();
+        $hana->delete();
+        $app = $this->apply(['email' => 'hana@example.test']);
+
+        $this->expectExceptionMessage('confirm it’s them');
+        try {
+            $this->approve($app);
+        } finally {
+            $this->assertSame($hana->id, (int) AccountClaim::first()->user_id);
+        }
+    }
+
+    public function test_the_application_form_asks_the_holder_and_tells_the_applicant_nothing_different(): void
+    {
+        $this->helper();
+        // Guest submits through the real controller.
+        $req = \App\Http\Requests\HouseApplicationRequest::create('/house-hunt/apply', 'POST', [
+            'property_unit_id' => 7, 'first_name' => 'Ivan', 'last_name' => 'I', 'email' => 'hana@example.test', 'contact_number' => '0799000111',
+        ]);
+        $req->setContainer($this->app)->setRedirector($this->app['redirect'])->validateResolved();
+        $plain = \App\Http\Requests\HouseApplicationRequest::create('/house-hunt/apply', 'POST', [
+            'property_unit_id' => 7, 'first_name' => 'Nia', 'last_name' => 'New', 'email' => 'nia@example.test', 'contact_number' => '0733000333',
+        ]);
+        $plain->setContainer($this->app)->setRedirector($this->app['redirect'])->validateResolved();
+
+        $ctrl = app(\App\Http\Controllers\Listing\HouseHuntController::class);
+        $matched = $ctrl->applicationStore($req)->getData(true);
+        $fresh   = $ctrl->applicationStore($plain)->getData(true);
+
+        $this->assertTrue($matched['status']);
+        $this->assertTrue($fresh['status']);
+        $this->assertSame($fresh['message'], $matched['message']); // no hint an account exists
+        $this->assertSame(1, AccountClaim::count());
+        $this->assertSame(1, $this->smsTo('0712345678'));
+    }
+
+    /* ─────────────── House hunt: proof of ownership links ─────────────── */
+
+    public function test_confirming_links_the_application_and_approval_keeps_the_accounts_own_details(): void
+    {
+        $hana = $this->helper();
+        $app  = $this->apply(['email' => 'hana@example.test']);
+        try { $this->approve($app); } catch (\RuntimeException $e) {}
+
+        $r = $this->svc()->accept($this->tokenSentTo('0712345678'));
+        $this->assertTrue($r['ok']);
+        $app->refresh();
+        $this->assertSame($hana->id, (int) $app->user_id);
+        $this->assertNotNull($app->account_confirmed_at);
+        $this->assertTrue(DB::table('notifications')->where('user_id', $this->owner->id)->where('title', 'like', '%confirmed their account%')->exists());
+
+        $result = $this->approve($app);
+        $this->assertSame($hana->id, (int) $result['tenant']->user_id);
+        $hana->refresh();
+        $this->assertSame('0712345678', $hana->contact_number);
+        $this->assertSame('Hana', $hana->first_name);
+        $this->assertSame('hana@example.test', $hana->email);
+        $this->assertSame($this->owner->id, (int) $hana->owner_user_id);
+    }
+
+    public function test_a_used_link_cannot_be_used_again(): void
+    {
+        $this->helper();
+        $app = $this->apply(['email' => 'hana@example.test']);
+        try { $this->approve($app); } catch (\RuntimeException $e) {}
+        $token = $this->tokenSentTo('0712345678');
+
+        $this->assertTrue($this->svc()->accept($token)['ok']);
+        $this->assertFalse($this->svc()->accept($token)['ok']);
+        $this->assertFalse($this->svc()->decline($token)['ok']);
+    }
+
+    public function test_an_expired_link_links_nothing(): void
+    {
+        $this->helper();
+        $app = $this->apply(['email' => 'hana@example.test']);
+        try { $this->approve($app); } catch (\RuntimeException $e) {}
+        $token = $this->tokenSentTo('0712345678');
+
+        Carbon::setTestNow(now()->addDays(AccountClaimService::TTL_DAYS)->addMinute());
+        $this->assertFalse($this->svc()->accept($token)['ok']);
+        $this->assertNull($app->fresh()->user_id);
+    }
+
+    public function test_this_wasnt_me_links_nothing_and_tells_the_owner(): void
+    {
+        $hana = $this->helper();
+        $app  = $this->apply(['email' => 'hana@example.test']);
+        try { $this->approve($app); } catch (\RuntimeException $e) {}
+
+        $this->assertTrue($this->svc()->decline($this->tokenSentTo('0712345678'))['ok']);
+        $this->assertNull($app->fresh()->user_id);
+        $this->assertSame(AccountClaim::STATUS_DECLINED, AccountClaim::first()->status);
+        $this->assertTrue(DB::table('notifications')->where('user_id', $this->owner->id)->where('title', 'An applicant could not be confirmed')->exists());
+
+        // Still can't be approved onto Hana's account (a declined request is not consent).
+        $this->expectExceptionMessage('confirm it’s them');
+        $this->approve($app->fresh());
+    }
+
+    public function test_dropping_the_application_kills_its_link(): void
+    {
+        $this->helper();
+        $app = $this->apply(['email' => 'hana@example.test']);
+        try { $this->approve($app); } catch (\RuntimeException $e) {}
+        $token = $this->tokenSentTo('0712345678');
+
+        app(TenantApplicationService::class)->drop($this->owner->id, $app->id);
+
+        $this->assertSame(AccountClaim::STATUS_CANCELLED, AccountClaim::first()->status);
+        $this->assertFalse($this->svc()->accept($token)['ok']);
+    }
+
+    public function test_opening_the_link_changes_nothing(): void
+    {
+        $this->helper();
+        $app = $this->apply(['email' => 'hana@example.test']);
+        try { $this->approve($app); } catch (\RuntimeException $e) {}
+
+        // Mail scanners GET links: the page only shows the question.
+        $view = app(\App\Http\Controllers\AccountClaimController::class)->show($this->tokenSentTo('0712345678'));
+        $this->assertSame('ask', $view->getData()['state']);
+        $this->assertSame(AccountClaim::STATUS_PENDING, AccountClaim::first()->status);
+        $this->assertNull($app->fresh()->user_id);
+    }
+
+    public function test_a_logged_in_applicant_is_linked_without_their_details_being_overwritten(): void
+    {
+        $hana = $this->helper();
+        $app  = $this->apply(['user_id' => $hana->id, 'first_name' => 'Typo', 'email' => 'hana@example.test', 'contact_number' => '0799000111']);
+
+        $r = $this->approve($app);
+        $this->assertSame($hana->id, (int) $r['tenant']->user_id);
+        $hana->refresh();
+        $this->assertSame('0712345678', $hana->contact_number);
+        $this->assertSame('Hana', $hana->first_name);
+        // Logged in = proof: recorded so the account stays the holder's own (no edit, no reset, no delete by the owner).
+        $this->assertTrue($this->svc()->isConsentLinked($hana->id, $this->owner->id));
+    }
+
+    public function test_another_landlords_moved_out_tenant_can_now_be_approved_with_proof(): void
+    {
+        $tom = $this->otherLandlordsTenant(TENANT_STATUS_CLOSE, ['first_name' => 'Tom']);
+        $app = $this->apply(['user_id' => $tom->id, 'email' => 'hana@example.test']);
+
+        $r = $this->approve($app);
+        $this->assertSame($tom->id, (int) $r['tenant']->user_id);
+        $this->assertSame($this->owner->id, (int) $tom->fresh()->owner_user_id);
+    }
+
+    public function test_a_person_still_renting_elsewhere_is_refused_even_logged_in(): void
+    {
+        $amos = $this->otherLandlordsTenant(TENANT_STATUS_ACTIVE);
+        $app  = $this->apply(['user_id' => $amos->id, 'email' => 'hana@example.test']);
+
+        $this->expectExceptionMessage('still linked to a current tenancy');
+        try {
+            $this->approve($app);
+        } finally {
+            $this->assertSame($this->otherOwner->id, (int) $amos->fresh()->owner_user_id);
+            $this->assertSame(1, Tenant::count());
+        }
+    }
+
+    public function test_a_confirmation_is_refused_if_they_started_renting_elsewhere_meanwhile(): void
+    {
+        $hana = $this->helper();
+        $app  = $this->apply(['email' => 'hana@example.test']);
+        try { $this->approve($app); } catch (\RuntimeException $e) {}
+        Tenant::create(['user_id' => $hana->id, 'owner_user_id' => $this->otherOwner->id, 'status' => TENANT_STATUS_ACTIVE]);
+
+        $r = $this->svc()->accept($this->tokenSentTo('0712345678'));
+        $this->assertFalse($r['ok']);
+        $this->assertNull($app->fresh()->user_id);
+        $this->assertSame(AccountClaim::STATUS_CANCELLED, AccountClaim::first()->status);
+    }
+
+    public function test_one_account_gets_at_most_three_messages_a_day(): void
+    {
+        $this->helper();
+        foreach (range(1, 4) as $i) {
+            $app = $this->apply(['email' => 'hana@example.test', 'contact_number' => '07990001' . $i . '0']);
+            try { $this->approve($app); } catch (\RuntimeException $e) {}
+        }
+        $this->assertSame(3, $this->smsTo('0712345678'));
+        $this->assertSame(4, AccountClaim::count());
+    }
+
+    /* ─────────────── Owner-add: claim with consent ─────────────── */
+
+    private function step1(array $fields, ?int $id = null): array
+    {
+        $this->be($this->owner);
+        $req = Request::create('/owner/tenant/store', 'POST', array_merge([
+            'step' => FORM_STEP_ONE, 'first_name' => 'Hannah', 'last_name' => 'Typed', 'email' => 'hana@example.test',
+            'contact_number' => '0712345678', 'job' => 'Nurse', 'permanent_address' => '12 Elm Rd',
+        ], $fields, $id ? ['id' => $id] : []));
+        $this->app->instance('request', $req);
+        return (new TenantService())->step1($req)->getData(true);
+    }
+
+    public function test_owner_add_of_a_helper_sends_a_request_and_creates_nothing(): void
+    {
+        $hana = $this->helper();
+
+        $r = $this->step1([]);
+        $this->assertTrue($r['status']);
+        $this->assertTrue($r['data']['claim_sent']);
+        $this->assertStringContainsString('already has a Centresidence account', $r['message']);
+
+        $this->assertSame(0, Tenant::count());
+        $hana->refresh();
+        $this->assertSame('Hana', $hana->first_name); // the owner's typed name is never written onto the account
+        $this->assertNull($hana->owner_user_id);
+        $claim = AccountClaim::first();
+        $this->assertSame(AccountClaim::KIND_OWNER_ADD, $claim->kind);
+        $this->assertSame('Nurse', $claim->payload['job']);
+        $this->assertSame(1, $this->smsTo('0712345678'));
+    }
+
+    public function test_accepting_makes_a_draft_for_the_owner_from_what_they_typed(): void
+    {
+        $hana = $this->helper();
+        $this->step1([]);
+
+        $this->assertTrue($this->svc()->accept($this->tokenSentTo('0712345678'))['ok']);
+
+        $tenant = Tenant::first();
+        $this->assertSame($hana->id, (int) $tenant->user_id);
+        $this->assertSame($this->owner->id, (int) $tenant->owner_user_id);
+        $this->assertSame(TENANT_STATUS_DRAFT, (int) $tenant->status);
+        $this->assertSame('Nurse', $tenant->job);
+        $this->assertSame('12 Elm Rd', DB::table('tenant_details')->where('tenant_id', $tenant->id)->value('permanent_address'));
+        $hana->refresh();
+        $this->assertSame($this->owner->id, (int) $hana->owner_user_id);
+        $this->assertSame('Hana', $hana->first_name);
+        $this->assertSame($tenant->id, (int) AccountClaim::first()->tenant_id);
+        $this->assertTrue(DB::table('notifications')->where('user_id', $this->owner->id)->where('title', 'like', '%finish adding them%')->exists());
+    }
+
+    public function test_owner_add_of_someone_renting_elsewhere_is_refused_without_a_request(): void
+    {
+        $this->otherLandlordsTenant(TENANT_STATUS_ACTIVE);
+
+        $r = $this->step1([]);
+        $this->assertFalse($r['status']);
+        $this->assertStringContainsString('still linked to a current tenancy', $r['message']);
+        $this->assertSame(0, AccountClaim::count());
+    }
+
+    public function test_owner_add_of_another_landlords_moved_out_tenant_asks_them(): void
+    {
+        $this->otherLandlordsTenant(TENANT_STATUS_CLOSE);
+
+        $r = $this->step1([]);
+        $this->assertTrue($r['data']['claim_sent']);
+        $this->assertSame(1, AccountClaim::count());
+    }
+
+    public function test_the_owners_own_returning_tenant_is_still_reconnected_without_a_request(): void
+    {
+        $back = $this->helper(['owner_user_id' => $this->owner->id]);
+        Tenant::create(['user_id' => $back->id, 'owner_user_id' => $this->owner->id, 'status' => TENANT_STATUS_CLOSE]);
+
+        $r = $this->step1([]);
+        $this->assertTrue($r['status']);
+        $this->assertArrayNotHasKey('claim_sent', $r['data']);
+        $this->assertSame(0, AccountClaim::count());
+        $this->assertSame(2, Tenant::where('user_id', $back->id)->count());
+    }
+
+    public function test_discarding_a_consent_draft_never_deletes_the_holders_account(): void
+    {
+        $hana = $this->helper();
+        $this->step1([]);
+        $this->svc()->accept($this->tokenSentTo('0712345678'));
+        $tenant = Tenant::first();
+
+        $this->be($this->owner);
+        $r = (new TenantService())->discardDraft($tenant->id)->getData(true);
+        $this->assertTrue($r['status']);
+
+        $this->assertNotNull(User::withTrashed()->find($hana->id)); // before: force-deleted with the draft
+        $this->assertFalse(User::withTrashed()->find($hana->id)->trashed());
+        $this->assertNull(User::find($hana->id)->owner_user_id);
+    }
+
+    public function test_deleting_a_consent_tenant_never_deletes_the_holders_account(): void
+    {
+        $hana = $this->helper();
+        $this->step1([]);
+        $this->svc()->accept($this->tokenSentTo('0712345678'));
+        $tenant = Tenant::first();
+
+        $this->be($this->owner);
+        $r = (new TenantService())->delete(new Request(['tenant_id' => $tenant->id, 'email' => 'hana@example.test']))->getData(true);
+        $this->assertTrue($r['status']);
+        $this->assertFalse(User::withTrashed()->find($hana->id)->trashed());
+    }
+
+    public function test_the_owner_cannot_change_a_consent_tenants_phone_or_reset_their_login(): void
+    {
+        $hana = $this->helper();
+        $this->step1([]);
+        $this->svc()->accept($this->tokenSentTo('0712345678'));
+        $tenant = Tenant::first();
+
+        // Changing the phone (the "resend login" SMS path) is refused.
+        $r = $this->step1(['first_name' => 'Hana', 'last_name' => 'Helper', 'contact_number' => '0799000111'], $tenant->id);
+        $this->assertFalse($r['status']);
+        $this->assertStringContainsString('manages their own', $r['message']);
+        $this->assertSame('0712345678', $hana->fresh()->contact_number);
+
+        // Saving with the details unchanged still works (job etc. are the owner's to keep).
+        $r = $this->step1(['first_name' => 'Hana', 'last_name' => 'Helper', 'contact_number' => '+254712345678', 'job' => 'Doctor'], $tenant->id);
+        $this->assertTrue($r['status']);
+        $this->assertSame('Doctor', $tenant->fresh()->job);
+
+        $this->be($this->owner);
+        $reset = (new TenantService())->resendLogin($tenant->id);
+        $this->assertFalse($reset['ok']);
+        $this->assertStringContainsString('manages their own login', $reset['message']);
+    }
+
+    public function test_another_owner_cannot_resend_or_withdraw_my_request(): void
+    {
+        $this->helper();
+        $this->step1([]);
+        $claim = AccountClaim::first();
+
+        $this->be($this->otherOwner);
+        $ctrl = app(\App\Http\Controllers\Owner\TenantJoinRequestController::class);
+        $this->assertFalse($ctrl->resend($claim->id)->getData(true)['status']);
+        $this->assertFalse($ctrl->cancel($claim->id)->getData(true)['status']);
+        $this->assertSame(AccountClaim::STATUS_PENDING, $claim->fresh()->status);
+
+        $this->be($this->owner);
+        $this->assertTrue($ctrl->cancel($claim->id)->getData(true)['status']);
+        $this->assertSame(AccountClaim::STATUS_CANCELLED, $claim->fresh()->status);
+    }
+
+    public function test_resend_rotates_the_link_and_waits_out_a_cooldown(): void
+    {
+        $this->helper();
+        $this->step1([]);
+        $claim = AccountClaim::first();
+        $old = $this->tokenSentTo('0712345678');
+
+        $this->expectExceptionMessage('a few minutes ago');
+        try {
+            $this->svc()->resend($claim);
+        } finally {
+            Carbon::setTestNow(now()->addMinutes(AccountClaimService::RESEND_COOLDOWN_MINUTES + 1));
+            $this->assertTrue($this->svc()->resend($claim->fresh()));
+            $this->assertFalse($this->svc()->accept($old)['ok']); // the old link stopped working
+        }
+    }
+
+    /** The owner reads the cooldown in plain words; an unexpected failure is logged, never shown raw. */
+    public function test_the_owner_sees_a_plain_reason_and_never_a_raw_error(): void
+    {
+        $this->helper();
+        $this->step1([]);
+        $claim = AccountClaim::first();
+        $this->be($this->owner);
+        $ctrl = app(\App\Http\Controllers\Owner\TenantJoinRequestController::class);
+
+        $r = $ctrl->resend($claim->id)->getData(true);
+        $this->assertFalse($r['status']);
+        $this->assertStringContainsString('a few minutes ago', $r['message']);
+
+        Carbon::setTestNow(now()->addMinutes(AccountClaimService::RESEND_COOLDOWN_MINUTES + 1));
+        $this->mock(AccountClaimService::class, fn ($m) => $m->shouldReceive('resend')
+            ->andThrow(new \Illuminate\Database\QueryException('select * from secret_table', [], new \Exception('SQLSTATE[HY000]: boom'))));
+        $r = app(\App\Http\Controllers\Owner\TenantJoinRequestController::class)->resend($claim->id)->getData(true);
+        $this->assertFalse($r['status']);
+        $this->assertStringNotContainsString('secret_table', $r['message']);
+        $this->assertStringNotContainsString('SQLSTATE', $r['message']);
+    }
+
+    /* ─────────────── Guard-removal additions (each guard below was watched by no test) ─────────────── */
+
+    public function test_a_confirmation_for_an_application_that_moved_on_links_nothing(): void
+    {
+        $this->helper();
+        $app = $this->apply(['email' => 'hana@example.test']);
+        try { $this->approve($app); } catch (\RuntimeException $e) {}
+        $app->update(['status' => HOUSE_HUNT_APPLICATION_AWAITING_SIGNATURE]); // no longer waiting for approval
+
+        $this->assertFalse($this->svc()->accept($this->tokenSentTo('0712345678'))['ok']);
+        $this->assertNull($app->fresh()->user_id);
+    }
+
+    public function test_accepting_an_owner_add_never_makes_a_second_tenancy(): void
+    {
+        $hana = $this->helper();
+        $this->step1([]);
+        // Meanwhile they became this owner's tenant another way (e.g. booked through house hunt, logged in).
+        Tenant::create(['user_id' => $hana->id, 'owner_user_id' => $this->owner->id, 'status' => TENANT_STATUS_ACTIVE]);
+
+        $this->assertTrue($this->svc()->accept($this->tokenSentTo('0712345678'))['ok']);
+        $this->assertSame(1, Tenant::where('user_id', $hana->id)->count());
+    }
+
+    public function test_an_answered_request_cannot_be_resent(): void
+    {
+        $this->helper();
+        $this->step1([]);
+        $this->svc()->accept($this->tokenSentTo('0712345678'));
+        Carbon::setTestNow(now()->addHour());
+
+        $this->expectExceptionMessage('already been answered');
+        $this->svc()->resend(AccountClaim::first());
+    }
+
+    public function test_owner_add_with_email_and_phone_on_two_accounts_is_refused(): void
+    {
+        $this->helper();
+        $this->helper(['email' => 'bob@example.test', 'contact_number' => '0722000222', 'first_name' => 'Bob']);
+
+        $r = $this->step1(['contact_number' => '0722000222']);
+        $this->assertFalse($r['status']);
+        $this->assertStringContainsString('two different accounts', $r['message']);
+        $this->assertSame(0, AccountClaim::count());
+    }
+
+    public function test_an_answered_request_cannot_be_withdrawn(): void
+    {
+        $this->helper();
+        $this->step1([]);
+        $this->svc()->accept($this->tokenSentTo('0712345678'));
+
+        $this->be($this->owner);
+        $r = app(\App\Http\Controllers\Owner\TenantJoinRequestController::class)->cancel(AccountClaim::first()->id)->getData(true);
+        $this->assertFalse($r['status']);
+        $this->assertSame(AccountClaim::STATUS_ACCEPTED, AccountClaim::first()->status);
+    }
+}

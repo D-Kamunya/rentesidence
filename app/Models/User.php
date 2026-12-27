@@ -73,10 +73,44 @@ class User extends Authenticatable
      * machinery — no separate predicate. Distinguish "never had a landlord" from "tenancy ended"
      * via owner_user_id (see isHelperTenant()).
      */
+    /**
+     * May this tenant sign in? (LoginController.) Their newest tenancy must have a home, OR they are standalone
+     * (a CLOSE row: a self-registered Tenant Helper has no property at all, a moved-out tenant keeps theirs), OR
+     * it is the draft a landlord made when they ACCEPTED to join (claim with consent): their own account, which
+     * they could use before, stays usable while the landlord finishes adding them. An owner-made draft with no
+     * unit yet still waits, as before. Until 2026-12-28 only "has a property" passed, so a Helper who signed out
+     * could never sign back in.
+     */
+    public function canSignInAsTenant(): bool
+    {
+        $t = $this->tenant;
+        if (! $t) {
+            return false;
+        }
+        if (! is_null($t->property_id) || (int) $t->status === TENANT_STATUS_CLOSE) {
+            return true;
+        }
+
+        return (int) $t->status === TENANT_STATUS_DRAFT && $t->owner_user_id
+            && app(\App\Services\AccountClaimService::class)->isConsentLinked((int) $this->id, (int) $t->owner_user_id);
+    }
+
     public function isOwnerlessTenant(): bool
     {
         $tenant = $this->tenant;
-        return $tenant && (int) $tenant->status === TENANT_STATUS_CLOSE;
+        return $tenant && ((int) $tenant->status === TENANT_STATUS_CLOSE || $this->isAwaitingLandlord());
+    }
+
+    /**
+     * The tenant accepted a landlord's request (claim-with-consent) and the landlord has not yet
+     * put them in a unit: the newest tenancy is a DRAFT with no property. Until then there is no
+     * home to show, so they get the standalone view (owner-bound sections stay shut) plus a
+     * "your new landlord is finishing your tenancy" note — never a crash on a missing unit.
+     */
+    public function isAwaitingLandlord(): bool
+    {
+        $tenant = $this->tenant;
+        return $tenant && (int) $tenant->status === TENANT_STATUS_DRAFT && is_null($tenant->property_id);
     }
 
     /**
@@ -85,7 +119,7 @@ class User extends Authenticatable
      */
     public function isHelperTenant(): bool
     {
-        return $this->isOwnerlessTenant() && is_null($this->owner_user_id);
+        return $this->isOwnerlessTenant() && ! $this->isAwaitingLandlord() && is_null($this->owner_user_id);
     }
 
     public function maintainer(): HasOne

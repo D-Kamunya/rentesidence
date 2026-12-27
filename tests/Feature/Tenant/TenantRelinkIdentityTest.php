@@ -19,7 +19,8 @@ use Tests\TestCase;
  *   - RECONNECTS the owner's OWN returning tenant (closed or soft-deleted) → returns the user;
  *   - BLOCKS a non-tenant account, someone else's tenant, or a person already in an ACTIVE
  *     tenancy with this owner → returns a message, no user.
- * Cross-owner / unclaimed-Helper linking (needs consent) is Phase 2 and is NOT reconnected here.
+ * Cross-owner / unclaimed-Helper linking needs consent (Phase 2, built 2026-12-28): never reconnected
+ * here, returned as the account to ask instead (third value); see ClaimWithConsentTest.
  */
 class TenantRelinkIdentityTest extends TestCase
 {
@@ -144,15 +145,33 @@ class TenantRelinkIdentityTest extends TestCase
         $this->assertNotNull($err);
     }
 
-    public function test_another_owners_tenant_is_blocked(): void
+    /**
+     * Phase 2, claim with consent (2026-12-28): another owner's MOVED-OUT tenant is never reconnected
+     * directly; it comes back as the account to ASK (its holder confirms on their own email/phone).
+     */
+    public function test_another_owners_moved_out_tenant_is_asked_never_reconnected(): void
     {
         $me = $this->owner();
         $other = $this->owner();
-        $this->makeTenant($other->id, TENANT_STATUS_CLOSE, 'theirs@example.test', '0700000005');
+        $theirs = $this->makeTenant($other->id, TENANT_STATUS_CLOSE, 'theirs@example.test', '0700000005');
         $this->be($me);
 
-        [$user, $err] = $this->resolve('theirs@example.test', '0700000005');
+        [$user, $err, $ask] = $this->resolve('theirs@example.test', '0700000005');
         $this->assertNull($user);
+        $this->assertNull($err);
+        $this->assertSame($theirs->id, $ask->id);
+    }
+
+    public function test_another_owners_active_tenant_is_blocked(): void
+    {
+        $me = $this->owner();
+        $other = $this->owner();
+        $this->makeTenant($other->id, TENANT_STATUS_ACTIVE, 'theirs@example.test', '0700000005');
+        $this->be($me);
+
+        [$user, $err, $ask] = $this->resolve('theirs@example.test', '0700000005');
+        $this->assertNull($user);
+        $this->assertNull($ask);
         $this->assertNotNull($err);
     }
 

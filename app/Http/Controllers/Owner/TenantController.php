@@ -241,6 +241,9 @@ class TenantController extends Controller
 
         $data['properties'] = $this->propertyService->getAll();
         $data['units'] = $this->propertyService->getPropertyWithUnitsById($data['tenant']->property_id)->getData()->data->units ?? [];
+        // The tenant's OWN account (joined with consent): its name, email and phone are theirs to change.
+        $data['selfManaged'] = app(\App\Services\AccountClaimService::class)
+            ->isConsentLinked((int) $data['tenant']->user_id, (int) auth()->id());
 
         return view('owner.tenants.edit', $data);
     }

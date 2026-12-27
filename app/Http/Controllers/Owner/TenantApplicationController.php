@@ -49,12 +49,19 @@ class TenantApplicationController extends Controller
         ])->values();
         $applications = $applications->values();
 
+        // Claim with consent: applications whose details belong to an account wait for its holder.
+        $accountClaims = ! app(\App\Services\AccountClaimService::class)->ready() ? collect() : \App\Models\AccountClaim::whereIn('house_hunt_application_id', $applications->pluck('id'))
+            ->where('owner_user_id', $ownerId)
+            ->whereIn('status', [\App\Models\AccountClaim::STATUS_PENDING, \App\Models\AccountClaim::STATUS_DECLINED])
+            ->orderBy('id')->get()->keyBy('house_hunt_application_id');
+
         $agreementsAvailable = $this->service->agreementsAvailable();
         $templates = $agreementsAvailable ? app(AgreementService::class)->templatesFor($ownerId) : collect();
 
         return view('owner.tenants.tenant-applications.index', [
             'pageTitle'           => __('Tenant Applications'),
             'applications'        => $applications,
+            'accountClaims'       => $accountClaims,
             'lockedSummary'       => $lockedSummary,
             'agreementsAvailable' => $agreementsAvailable,
             'templates'           => $templates,
@@ -167,6 +174,31 @@ class TenantApplicationController extends Controller
             return $this->success([], __('Hold extended to :date.', ['date' => $app->hold_expires_at->format('d M Y')]));
         } catch (\Throwable $e) {
             return $this->error([], getErrorMessage($e, $e->getMessage()));
+        }
+    }
+
+    /** Resend the "confirm it's you" link for an application waiting on its account holder. */
+    public function resendConfirmation(int $id)
+    {
+        try {
+            // Owner-scoped: another owner's application id is a 404.
+            $app = $this->service->forOwner((int) auth()->id(), $id, [HOUSE_HUNT_APPLICATION_PENDING]);
+            $claims = app(\App\Services\AccountClaimService::class);
+            $claim = \App\Models\AccountClaim::pending()->where('house_hunt_application_id', $app->id)
+                ->where('owner_user_id', auth()->id())->latest('id')->first();
+            if (! $claim) {
+                return $this->error([], __('There is no confirmation waiting for this application.'));
+            }
+            return $claims->resend($claim)
+                ? $this->success([], __('We sent the link again to the email and phone on their account.'))
+                : $this->error([], __('We couldn’t send the link just now. Try again later.'));
+        } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $e) {
+            return $this->error([], __('Application not found.'));
+        } catch (\App\Exceptions\AccountClaimRefused $e) {
+            return $this->error([], $e->getMessage());
+        } catch (\Throwable $e) {
+            \Log::error('Application confirmation resend failed', ['application' => $id, 'error' => $e->getMessage()]);
+            return $this->error([], __('We couldn’t send the link just now. Try again later.'));
         }
     }
 

@@ -32,7 +32,8 @@ class InviteLandlordController extends Controller
 
         // Connected tenants (landlord already on CS) refer OTHER landlords; ownerless tenants
         // invite their own. The heading/nav/title differ so "Invite your landlord" never misleads.
-        $isConnected = ! $user->isOwnerlessTenant();
+        // A tenant whose new landlord is finishing their draft already has a landlord on CS.
+        $isConnected = ! $user->isOwnerlessTenant() || $user->isAwaitingLandlord();
 
         $referralList = LandlordReferral::where('referrer_user_id', $user->id)
             ->latest()

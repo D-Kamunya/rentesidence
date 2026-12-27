@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Exceptions\AccountConfirmationRequired;
 use App\Jobs\SendSmsJob;
 use App\Mail\Concerns\SendsCsMail;
 use App\Models\Agreement;
@@ -125,6 +126,7 @@ class TenantApplicationService
             throw new \RuntimeException(__('Agreements are not available on this account. Untick "Require signed agreement" to assign directly.'));
         }
 
+        try {
         $result = DB::transaction(function () use ($ownerId, $applicationId, $terms, $requireAgreement, $templateId, $requirePayment, $firstMonth, $agreements, &$autoPassword, &$user) {
             $app = $this->forOwner($ownerId, $applicationId, [HOUSE_HUNT_APPLICATION_PENDING], true);
 
@@ -226,6 +228,10 @@ class TenantApplicationService
 
             return ['tenant' => $tenant, 'stage' => $stage, 'agreement' => $agreement, 'unit' => $unit, 'app' => $app, 'moveIn' => $moveIn];
         });
+        } catch (AccountConfirmationRequired $e) {
+            // Rolled back: nothing was made. Ask the account's holder (outside the transaction, so it sticks).
+            throw $this->confirmationNeeded($ownerId, $applicationId, $e->account);
+        }
 
         // ── After commit: notifications + rent automation ───────────────────────
         // Credentials for a BRAND-NEW account — never gated behind send_email_status (a password the
@@ -455,34 +461,59 @@ class TenantApplicationService
     }
 
     /**
-     * Reuse the applicant's account when that's safe, otherwise mint a new one.
+     * Whose account the tenancy goes on (claim with consent, ledger 2026-12-28).
+     *
+     *  - The applicant applied LOGGED IN, or confirmed through the link sent to the account's own email and
+     *    phone (both set user_id): that account, if it may be a tenant here (a tenant, with no live tenancy
+     *    with another landlord). A moved-out tenant of another landlord is allowed now: they proved it's them.
+     *  - Otherwise the typed email or phone belongs to an account → AccountConfirmationRequired (the caller
+     *    asks its holder to confirm). Two different accounts → refused. Neither → a brand-new account.
+     *
+     * An existing account's name, email and phone are NEVER changed from an application: the phone is
+     * where "resend login details" sends a new password. Before 2026-12-28 a guest applying with someone
+     * else's email got that account linked and its phone replaced by theirs (account takeover).
      *
      * @return array{0:User, 1:?string, 2:bool}  [user, autoPassword|null, createdNew]
      */
     private function resolveApplicantUser(HouseHuntApplication $app, int $ownerId): array
     {
-        $autoPassword = null;
-        $user = $app->user_id ? User::find($app->user_id) : null;
-        $user = $user ?: User::where('email', $app->email)->first();
+        $claims = app(AccountClaimService::class);
 
-        if (! $user) {
-            $autoPassword = Str::random(12);
-            $user = new User();
-            $user->password = Hash::make($autoPassword);
-            // Force a password change on first login — same rule as an owner-created tenant.
-            $user->must_change_password = 1;
-        } else {
-            // SECURITY: never flip an existing owner/admin — or another owner's tenant — into
-            // this owner's tenant (account hijack / cross-owner theft via a colliding email/user_id).
-            $safeToReuse = $user->role == USER_ROLE_TENANT
-                && (is_null($user->owner_user_id) || (int) $user->owner_user_id === $ownerId);
-            if (! $safeToReuse) {
-                throw new \RuntimeException(__('An account with this email already exists and cannot be assigned as a tenant here.'));
+        if ($app->user_id) {
+            $user = User::withTrashed()->find($app->user_id);
+            if (! $user) {
+                throw new \RuntimeException(__('The applicant’s account no longer exists. Ask them to apply again.'));
             }
+            if ($reason = $claims->notLinkableReason($user, $ownerId)) {
+                throw new \RuntimeException($reason);
+            }
+            $ownTenant = $claims->ownedBy($user, $ownerId);
+            if ($user->trashed()) {
+                $user->restore();
+            }
+            $user->owner_user_id = $ownerId;
+            $user->status        = ACTIVE;
+            $user->save();
+            if (! $ownTenant) {
+                $claims->recordLink($user, $ownerId, (int) $app->id);
+            }
+
+            return [$user, null, false];
         }
 
-        $created = ! $user->exists;
+        $matches = $claims->matchAccounts($app->email, $app->contact_number);
+        if ($matches->count() > 1) {
+            throw new \RuntimeException(__('This applicant’s email and phone number belong to two different accounts. Ask them to sign in and apply again from their own account.'));
+        }
+        if ($matches->count() === 1) {
+            throw new AccountConfirmationRequired($matches->first());
+        }
 
+        $autoPassword = Str::random(12);
+        $user = new User();
+        $user->password = Hash::make($autoPassword);
+        // Force a password change on first login — same rule as an owner-created tenant.
+        $user->must_change_password = 1;
         $user->first_name     = $app->first_name;
         $user->last_name      = $app->last_name;
         $user->email          = $app->email;
@@ -492,7 +523,28 @@ class TenantApplicationService
         $user->owner_user_id  = $ownerId;
         $user->save();
 
-        return [$user, $autoPassword, $created];
+        return [$user, $autoPassword, true];
+    }
+
+    /**
+     * The applicant's details belong to an account they haven't proved is theirs: ask its holder (unless it
+     * can't be linked at all) and tell the landlord what happens next. Called after the approval rolled back.
+     */
+    private function confirmationNeeded(int $ownerId, int $applicationId, User $account): \RuntimeException
+    {
+        $claims = app(AccountClaimService::class);
+        if ($reason = $claims->notLinkableReason($account, $ownerId)) {
+            return new \RuntimeException($reason);
+        }
+        $app = HouseHuntApplication::find($applicationId);
+        if (! $app) {
+            return new \RuntimeException(__('This application no longer exists.'));
+        }
+        $r = $claims->requestForApplication($app, $account, $ownerId);
+
+        return new \RuntimeException($r['sent']
+            ? __('This applicant already has an account, so they need to confirm it’s them first. We sent a link to the email and phone on that account; you can approve once they confirm.')
+            : __('This applicant already has an account, so they need to confirm it’s them first. We couldn’t send the link just now; use "Resend link" on the application later.'));
     }
 
     /* ─────────────────────────────── Activate ───────────────────────────── */
@@ -779,6 +831,8 @@ class TenantApplicationService
             return $app;
         });
 
+        // A confirmation still waiting for this application dies with it (its link stops working).
+        app(AccountClaimService::class)->cancelForApplication((int) $app->id);
         $this->sendRejection($ownerId, $app);
         // Rejected applications have no further purpose — don't retain the PII.
         $app->forceDelete();
