@@ -1199,6 +1199,9 @@
                                         <span class="pur-row__amt">{{ currencyPrice($month['amount']) }}</span>
                                         @if ($month['state'] === 'paid')
                                             <span class="pur-badge pur-badge--paid">{{ __('Paid') }}</span>
+                                        @elseif ($month['state'] === 'waived')
+                                            {{-- The landlord deleted this month's invoice: waived, nothing to pay. --}}
+                                            <span class="pur-badge pur-badge--ready">{{ __('Waived') }}</span>
                                         @elseif ($month['state'] === 'invoiced')
                                             {{-- Already invoiced and unpaid: shown for the full picture; paying it is the tenant's separate choice. --}}
                                             <span class="pur-badge pur-badge--ready" title="{{ __('Already invoiced. Pay it from your invoice list if you want to.') }}">{{ __('Due') }}</span>
