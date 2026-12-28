@@ -105,7 +105,9 @@ class GenerateInvoice extends Command
                         ->where('billing_period', now()->startOfMonth()->toDateString())
                         ->exists();
                     if (!$invoiceExist) {
-                        $this->generateInvoice($tenant,$invoiceRecurring);
+                        // The lease's own month with no first-invoice choice: from the move-in day, never the whole month.
+                        $this->generateInvoice($tenant, $invoiceRecurring,
+                            $recurringService->leaseMonthProration($tenant, $invoiceRecurring, now()->startOfMonth()));
                         if ($ownerUserId) { $ownerInvoiceCounts[$ownerUserId] = ($ownerInvoiceCounts[$ownerUserId] ?? 0) + 1; }
                         echo "Created \n";
                     } else {
@@ -165,7 +167,8 @@ class GenerateInvoice extends Command
             ->whereIn('invoice_type_id', \App\Models\InvoiceType::where('owner_user_id', $ownerUserId)->where('name', 'Opening Balance')->select('id'));
     }
 
-    public function generateInvoice($tenant,$invoiceRecurring)
+    /** @param array{amount:float,description:string}|null $prorated one pro-rated rent line instead of the setting's items */
+    public function generateInvoice($tenant, $invoiceRecurring, ?array $prorated = null)
     {
         DB::beginTransaction();
         try {
@@ -184,7 +187,11 @@ class GenerateInvoice extends Command
             $invoice->payment_token_expires_at = invoicePayTokenExpiry($invoice->due_date);
             $invoice->save();
             $totalAmount = 0;
-            foreach ($invoiceRecurring->items as $item) {
+            // Pro-rated: one rent line on the setting's rent type, exactly like the move-in pro-rate.
+            $lines = $prorated
+                ? [(object) ['invoice_type_id' => optional($invoiceRecurring->items->first())->invoice_type_id, 'amount' => $prorated['amount'], 'description' => $prorated['description']]]
+                : $invoiceRecurring->items;
+            foreach ($lines as $item) {
                 $invoiceItem = new InvoiceItem();
                 $invoiceItem->invoice_id = $invoice->id;
                 $invoiceItem->invoice_type_id = $item->invoice_type_id;

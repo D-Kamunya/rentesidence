@@ -433,6 +433,50 @@ class TenantApplicationService
         return null;
     }
 
+    /**
+     * The open booking (approved, waiting on the agreement signature or the move-in payment) that a tenancy
+     * belongs to, or null. Its draft tenancy and move-in invoice are the booking's: managed from Tenant
+     * Applications, where dropping it removes both.
+     */
+    public function openBookingForTenancy(int $tenantId): ?HouseHuntApplication
+    {
+        try {
+            return HouseHuntApplication::where('tenant_id', $tenantId)
+                ->whereIn('status', [HOUSE_HUNT_APPLICATION_AWAITING_SIGNATURE, HOUSE_HUNT_APPLICATION_AWAITING_PAYMENT])
+                ->latest('id')->first();
+        } catch (\Throwable $e) {
+            return null; // e.g. schema without applications
+        }
+    }
+
+    /**
+     * Why a unit can't be given to a tenancy (Add Tenant, transfer): it has an open booking for someone
+     * else, held or lapsed. Null when free. User 2026-12-28: a unit went to a second tenancy while a
+     * booking still held it, so its move-in invoice and the new rent were both left open.
+     */
+    public function openBookingOnUnitMessage(int $unitId, ?int $exceptTenantId = null): ?string
+    {
+        if ($unitId <= 0) {
+            return null;
+        }
+        try {
+            $app = HouseHuntApplication::where('property_unit_id', $unitId)
+                ->whereIn('status', [HOUSE_HUNT_APPLICATION_AWAITING_SIGNATURE, HOUSE_HUNT_APPLICATION_AWAITING_PAYMENT])
+                ->when($exceptTenantId, fn ($q) => $q->where(fn ($w) => $w->whereNull('tenant_id')->orWhere('tenant_id', '!=', $exceptTenantId)))
+                ->latest('id')->first();
+        } catch (\Throwable $e) {
+            return null;
+        }
+        if (! $app) {
+            return null;
+        }
+
+        return __('This unit has an open booking for :name, waiting on their :step. Drop it in Tenant Applications first (that also cancels its move-in invoice), or choose another unit.', [
+            'name' => trim($app->first_name . ' ' . $app->last_name) ?: __('an applicant'),
+            'step' => $app->isAwaitingPayment() ? __('move-in payment') : __('agreement signature'),
+        ]);
+    }
+
     /** 'percentage' / '1' / 1 → TYPE_PERCENTAGE; anything else (incl. empty) → TYPE_FIXED. */
     private function amountType($v): int
     {

@@ -589,6 +589,22 @@ class TenantService
             return [null, __(':name is already an active tenant with you.', ['name' => $existing->first_name]), null];
         }
 
+        // Nor a second tenancy beside an unfinished one (user 2026-12-28: re-adding a person whose booking was
+        // still waiting on its move-in payment made a new tenancy on the same unit; the booking's invoice and the
+        // new tenancy's rent were both left open, and the next run billed the month again).
+        $draft = Tenant::where('user_id', $existing->id)->where('owner_user_id', auth()->id())
+            ->where('status', TENANT_STATUS_DRAFT)->latest('id')->first();
+        if ($draft) {
+            $booking = app(\App\Services\TenantApplicationService::class)->openBookingForTenancy((int) $draft->id);
+            return [null, $booking
+                ? __(':name has a booking with you waiting on their :step. Finish it or drop it in Tenant Applications.', [
+                    'name' => $existing->first_name,
+                    'step' => $booking->isAwaitingPayment() ? __('move-in payment') : __('agreement signature'),
+                ])
+                : __(':name already has an unfinished setup with you. Finish it or discard it from the drafts on the Tenants page.', ['name' => $existing->first_name]),
+                null];
+        }
+
         return [$existing, null, null]; // relink target
     }
 
@@ -611,6 +627,12 @@ class TenantService
                 $unitExist = Tenant::where('owner_user_id', auth()->id())->where('unit_id', $request->unit_id)->where('status', TENANT_STATUS_ACTIVE)->whereNot('id', $request->id)->first();
                 if (!is_null($unitExist)) {
                     throw new Exception(__('Unit already Used'));
+                }
+                // Only when PLACING a tenancy on this unit: one already on it (editing its details) isn't moved.
+                $alreadyHere = $request->filled('id') && Tenant::where('owner_user_id', auth()->id())->where('id', $request->id)
+                    ->where('unit_id', $request->unit_id)->exists();
+                if (! $alreadyHere && ($booked = app(\App\Services\TenantApplicationService::class)->openBookingOnUnitMessage((int) $request->unit_id, $request->filled('id') ? (int) $request->id : null))) {
+                    throw new Exception($booked);
                 }
                 // Soft hold: the unit is waiting for someone who already has an account to confirm. The owner
                 // is warned first; going ahead withdraws that request (its link stops working).
@@ -676,6 +698,9 @@ class TenantService
             \App\Support\OwnerScope::assertPlacement($request->property_id, $request->unit_id, (int) auth()->id());
             if (Tenant::where('owner_user_id', auth()->id())->where('unit_id', $request->unit_id)->where('status', TENANT_STATUS_ACTIVE)->exists()) {
                 throw new Exception(__('Unit already Used'));
+            }
+            if ($booked = app(\App\Services\TenantApplicationService::class)->openBookingOnUnitMessage((int) $request->unit_id)) {
+                throw new Exception($booked);
             }
             $r = app(\App\Services\AccountClaimService::class)->holdPlacement($claim, (int) $request->property_id, (int) $request->unit_id,
                 $request->only(\App\Services\AccountClaimService::PLACEMENT_FIELDS), $request->boolean('release_hold'));
@@ -1063,6 +1088,9 @@ class TenantService
             ->where('status', TENANT_STATUS_ACTIVE)->exists();
         if ($occupied) {
             throw new Exception(__('That unit already has an active tenant.'));
+        }
+        if ($booked = app(\App\Services\TenantApplicationService::class)->openBookingOnUnitMessage((int) $newUnit->id, (int) $tenant->id)) {
+            throw new Exception($booked);
         }
 
         // Snapshot what's outstanding NOW (informed-decision record; not auto-settled). Matches the
