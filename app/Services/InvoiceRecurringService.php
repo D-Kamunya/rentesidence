@@ -200,6 +200,49 @@ class InvoiceRecurringService
     }
 
     /**
+     * Is this tenancy's rent for $period already billed, as the 06:00 run and pay-ahead must see it (user 2026-12-28)?
+     *  - On ANY unit: a transfer keeps the tenancy and moves the unit, so a month billed on the old unit counts.
+     *  - Deleted counts: an owner who deletes an unpaid rent invoice has waived that month; it is never re-billed.
+     *    (Only the owner's Delete soft-deletes invoices; a dropped booking force-deletes its own.)
+     *  - A hand-made rent invoice from before it carried a billing period: by month name + year, as V1 checked.
+     */
+    public function monthBilled($tenant, Carbon $period): bool
+    {
+        $period = $period->copy()->startOfMonth();
+        if (Invoice::withTrashed()->where('tenant_id', $tenant->id)->where('billing_period', $period->toDateString())->exists()) {
+            return true;
+        }
+
+        return Invoice::withTrashed()->where('tenant_id', $tenant->id)
+            ->whereNull('billing_period')->whereNull('invoice_recurring_setting_id')
+            ->where('month', month((int) $period->format('n')))
+            ->whereYear('created_at', $period->year)
+            ->whereHas('invoiceItems.invoiceType', fn ($q) => $q->whereRaw('LOWER(name) = ?', ['rent']))
+            ->exists();
+    }
+
+    /**
+     * The rent month an owner's hand-made invoice is for: its month name in the year nearest today (a "January"
+     * raised on 28 Dec is next January; a "November" raised on 3 Jan is last November).
+     */
+    public static function periodForMonthName(?string $monthName, ?Carbon $around = null): ?Carbon
+    {
+        $n = array_search(trim((string) $monthName), month(), true);
+        if ($n === false) {
+            return null;
+        }
+        $around = ($around ?: now())->copy()->startOfMonth();
+        $best = null;
+        foreach ([$around->year - 1, $around->year, $around->year + 1] as $y) {
+            $c = Carbon::create($y, (int) $n, 1)->startOfDay();
+            if (! $best || abs($c->diffInDays($around, false)) < abs($best->diffInDays($around, false))) {
+                $best = $c;
+            }
+        }
+        return $best;
+    }
+
+    /**
      * The rent for a monthly period when nobody chose otherwise (the 06:00 run, pay-ahead): pro-rated
      * from the lease start in the lease's own month, else null = the full amount. User 2026-12-28: a
      * tenant added on the 27th with no first-invoice choice was billed the whole month the next morning.
@@ -716,9 +759,11 @@ class InvoiceRecurringService
         $start = $this->firstBillablePeriod($tenant);
         $end   = $start->copy()->addMonths($count - 1)->endOfMonth();
 
-        $existing = Invoice::where('property_unit_id', $setting->property_unit_id)
+        // The tenancy on any unit (a transfer moves the unit); a deleted month is waived, shown, never offered.
+        $existing = Invoice::withTrashed()
             ->where('tenant_id', $tenant->id)
             ->whereBetween('billing_period', [$start->toDateString(), $end->toDateString()])
+            ->orderByRaw('deleted_at IS NULL') // live rows last, so keyBy keeps a live invoice over a deleted one
             ->get()
             ->keyBy(fn ($inv) => Carbon::parse($inv->billing_period)->toDateString());
 
@@ -727,7 +772,10 @@ class InvoiceRecurringService
             $period = $start->copy()->addMonths($i);
             $key    = $period->toDateString();
             $inv    = $existing->get($key);
-            $state  = $inv ? ((int) $inv->status === INVOICE_STATUS_PAID ? 'paid' : 'invoiced') : 'available';
+            $state  = $inv ? ($inv->trashed() ? 'waived' : ((int) $inv->status === INVOICE_STATUS_PAID ? 'paid' : 'invoiced')) : 'available';
+            if (! $inv && $this->monthBilled($tenant, $period)) {
+                $state = 'invoiced'; // an older hand-made rent invoice holds it
+            }
             $pr     = $this->leaseMonthProration($tenant, $setting, $period); // the lease's own month: from move-in
             $months[] = [
                 'period'     => $key,
