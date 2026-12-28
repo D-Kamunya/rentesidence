@@ -5,6 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <title>{{ __('Get paid on time — free for your first 30 units') }} · {{ getOption('app_name') ?: 'Centresidence' }}</title>
     <meta name="description" content="{{ __('Collect rent over M-Pesa automatically. Automatic reminders, instant receipts, one dashboard. Free for your first 30 units — no card, start with one building.') }}">
+    {{-- Ad-only landing (user 2026-12-26): reached from the advert link, never from search or the
+         public site. The public way in is the home page contact form. --}}
+    <meta name="robots" content="noindex">
     @include('common.layouts.pwa-meta')
     @include('common.partials.meta-pixel')
     <link rel="preconnect" href="https://fonts.googleapis.com">

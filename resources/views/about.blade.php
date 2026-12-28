@@ -8,7 +8,7 @@
 @section('og_image', asset('assets/images/about/building.jpg'))
 
 @section('content')
-@php $appName = getOption('app_name') ?: 'Centresidence'; $startUrl = \Illuminate\Support\Facades\Route::has('get-started') ? route('get-started') : url('/get-started'); @endphp
+@php $appName = getOption('app_name') ?: 'Centresidence'; $startUrl = route('frontend', ['intent' => 'trial']) . '#contact-us'; /* the one public way in; /get-started is ad-only */ @endphp
 <div class="csab">
     <style>
         .csab{--paper:#FAF9F6;--paper2:#F2F0EA;--card:#FFFFFF;--line:#E6E1D8;--ink:#1B1E22;--ink-2:#3A3F47;--ink-3:#6B7280;
