@@ -367,7 +367,19 @@ class TenantImportService
             }
         }
 
-        return compact('propByName', 'unitByKey', 'phoneToTenantId', 'occupantByUnitId');
+        // Units with an open booking (approved, waiting on the signature or the move-in payment): not given to a row.
+        $bookedUnitIds = [];
+        try {
+            foreach (\App\Models\HouseHuntApplication::whereIn('property_unit_id', array_values($unitByKey))
+                ->whereIn('status', [HOUSE_HUNT_APPLICATION_AWAITING_SIGNATURE, HOUSE_HUNT_APPLICATION_AWAITING_PAYMENT])
+                ->pluck('property_unit_id') as $u) {
+                $bookedUnitIds[(int) $u] = true;
+            }
+        } catch (\Throwable $e) {
+            // schema without applications
+        }
+
+        return compact('propByName', 'unitByKey', 'phoneToTenantId', 'occupantByUnitId', 'bookedUnitIds');
     }
 
     /**
@@ -395,6 +407,10 @@ class TenantImportService
             $occupantId = $maps['occupantByUnitId'][$unitId] ?? null;
             if ($occupantId && $occupantId !== $existingTenantId) {
                 $rowErrors[] = __('That unit already has an active tenant. Close them first, or use a different unit.');
+                return 'error';
+            }
+            if (! empty($maps['bookedUnitIds'][$unitId]) && ! ($occupantId && $occupantId === $existingTenantId)) {
+                $rowErrors[] = __('That unit has an open booking. Drop it in Tenant Applications first, or use a different unit.');
                 return 'error';
             }
         }
@@ -472,6 +488,38 @@ class TenantImportService
         return ['kind' => 'request', 'user' => $user];
     }
 
+    /**
+     * The same refusals as Add Tenant (user 2026-12-28): a person whose booking with this owner is still open
+     * (its draft and move-in invoice are the booking's), or a unit with an open booking for someone else. A
+     * person already active on that unit (an update) moves nothing, so passes. Read-only: decided before any write.
+     */
+    private function bookingRefusal(int $ownerUserId, ?User $existingUser, string $propertyName, string $unitName): ?string
+    {
+        $apps = app(\App\Services\TenantApplicationService::class);
+        if ($existingUser) {
+            $drafts = Tenant::where('owner_user_id', $ownerUserId)->where('user_id', $existingUser->id)
+                ->where('status', TENANT_STATUS_DRAFT)->pluck('id');
+            foreach ($drafts as $draftId) {
+                if ($booking = $apps->openBookingForTenancy((int) $draftId)) {
+                    return __(':name has a booking with you waiting on their :step. Finish it or drop it in Tenant Applications, then import this row again.', [
+                        'name' => $existingUser->first_name,
+                        'step' => $booking->isAwaitingPayment() ? __('move-in payment') : __('agreement signature'),
+                    ]);
+                }
+            }
+        }
+
+        $propertyId = Property::where('owner_user_id', $ownerUserId)->where('name', $propertyName)->value('id');
+        $unitId = $propertyId ? PropertyUnit::where('property_id', $propertyId)->where('unit_name', $unitName)->value('id') : null;
+        if (! $unitId) {
+            return null; // a unit this import creates has no booking
+        }
+        $alreadyHere = $existingUser && Tenant::where('owner_user_id', $ownerUserId)->where('user_id', $existingUser->id)
+            ->where('unit_id', $unitId)->where('status', TENANT_STATUS_ACTIVE)->exists();
+
+        return $alreadyHere ? null : $apps->openBookingOnUnitMessage((int) $unitId);
+    }
+
     /** One of my tenants by phone, but the row's email is another account's: never written (unique email; takeover). */
     private function emailClash(int $ownerUserId, string $email, string $phone): ?string
     {
@@ -547,6 +595,9 @@ class TenantImportService
                 }
             } elseif ($clash = $this->emailClash($ownerUserId, $get('tenant_email'), $phone)) {
                 return ['action' => 'skipped', 'errors' => [$clash]];
+            }
+            if ($booked = $this->bookingRefusal($ownerUserId, $existingUser, $get('property_name'), $get('unit_name'))) {
+                return ['action' => 'skipped', 'errors' => [$booked]];
             }
 
             // 1. Property (upsert by owner + name).
