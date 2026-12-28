@@ -98,12 +98,8 @@ class GenerateInvoice extends Command
                 if ($invoiceRecurring->recurring_type == INVOICE_RECURRING_TYPE_MONTHLY) {
                     // Idempotency by billing_period (first-of-month) — unambiguous and year-safe,
                     // and shared with the on-demand advance-pay flow so they never double-bill.
-                    $invoiceExist = Invoice::query()
-                        ->where('property_id', $invoiceRecurring->property_id)
-                        ->where('property_unit_id', $invoiceRecurring->property_unit_id)
-                        ->where('tenant_id', $tenant->id)
-                        ->where('billing_period', now()->startOfMonth()->toDateString())
-                        ->exists();
+                    // Billed on any unit (transfer), deleted = waived, or held by a hand-made rent invoice (2026-12-28).
+                    $invoiceExist = $recurringService->monthBilled($tenant, now()->startOfMonth());
                     if (!$invoiceExist) {
                         // The lease's own month with no first-invoice choice: from the move-in day, never the whole month.
                         $this->generateInvoice($tenant, $invoiceRecurring,
@@ -114,11 +110,12 @@ class GenerateInvoice extends Command
                         echo "Already Created \n";
                     }
                 } elseif ($invoiceRecurring->recurring_type == INVOICE_RECURRING_TYPE_YEARLY) {
-                    $invoiceExist = Invoice::query()
-                        ->where('property_id', $invoiceRecurring->property_id)
-                        ->where('property_unit_id', $invoiceRecurring->property_unit_id)
+                    // This year's RENT (2026-12-28): by the period it bills, not the day it was made (a first invoice
+                    // raised in December for a January lease is January's), on any unit, deleted = waived. A water or
+                    // repair invoice carries no period, so it never stands in for the rent.
+                    $invoiceExist = Invoice::withTrashed()
                         ->where('tenant_id', $tenant->id)
-                        ->whereYear('created_at', '=', now()->format('Y'))
+                        ->whereYear('billing_period', now()->year)
                         ->whereNotIn('id', $this->openingBalanceInvoiceIds((int) $tenant->owner_user_id))
                         ->exists();
                     if (!$invoiceExist) {
@@ -129,10 +126,11 @@ class GenerateInvoice extends Command
                         echo "Already Created \n";
                     }
                 } elseif ($invoiceRecurring->recurring_type == INVOICE_RECURRING_TYPE_CUSTOM) {
-                    $invoiceExist = Invoice::query()
-                        ->where('property_id', $invoiceRecurring->property_id)
-                        ->where('property_unit_id', $invoiceRecurring->property_unit_id)
+                    // RENT within the cycle (2026-12-28): only invoices that bill a period count, so a water or repair
+                    // invoice never stops the rent; any unit; deleted = waived.
+                    $invoiceExist = Invoice::withTrashed()
                         ->where('tenant_id', $tenant->id)
+                        ->whereNotNull('billing_period')
                         ->whereDate('created_at', '>', now()->subDays($invoiceRecurring->cycle_day))
                         ->whereNotIn('id', $this->openingBalanceInvoiceIds((int) $tenant->owner_user_id))
                         ->exists();

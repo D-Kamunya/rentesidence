@@ -384,4 +384,156 @@ class InvoiceLeaseStartGuardTest extends TestCase
         $this->assertEquals(round(20000 / 31 * 5, 2), (float) Invoice::where('tenant_id', $tenant->id)->where('billing_period', '2026-12-01')->value('amount'));
         $this->assertEquals(20000, (float) Invoice::where('tenant_id', $tenant->id)->where('billing_period', '2027-01-01')->value('amount'));
     }
+
+    /* ── What counts as "already billed" (user 2026-12-28, after the duplicate-tenancy double bill). Each of these was
+       proven to bill twice, or never, by a probe on the old code. ── */
+
+    private function rentType(int $ownerId): void
+    {
+        DB::table('invoice_types')->insertOrIgnore(['id' => 1, 'owner_user_id' => $ownerId, 'name' => 'Rent']);
+    }
+
+    private function handMade(Tenant $t, string $type, array $attrs = []): Invoice
+    {
+        $typeId = DB::table('invoice_types')->where('owner_user_id', $t->owner_user_id)->where('name', $type)->value('id')
+            ?: DB::table('invoice_types')->insertGetId(['owner_user_id' => $t->owner_user_id, 'name' => $type]);
+        $inv = Invoice::create(array_merge(['tenant_id' => $t->id, 'owner_user_id' => $t->owner_user_id, 'property_id' => 1,
+            'property_unit_id' => $t->unit_id, 'amount' => 1500, 'status' => INVOICE_STATUS_PENDING, 'billing_period' => null], $attrs));
+        DB::table('invoice_items')->insert(['invoice_id' => $inv->id, 'invoice_type_id' => $typeId, 'amount' => 1500, 'description' => $type]);
+        return $inv;
+    }
+
+    public function test_a_transfer_mid_month_never_bills_the_month_again_on_the_new_unit(): void
+    {
+        $t = $this->makeTenant(41, '2026-10-01');
+        Artisan::call('generate:invoice'); // December, on unit 41
+        // What transferUnit does: the same tenancy moves to unit 42; the rent setting is the new unit's.
+        $s = InvoiceRecurringSetting::create(['owner_user_id' => $t->owner_user_id, 'property_id' => 1, 'property_unit_id' => 42,
+            'invoice_prefix' => 'INV', 'recurring_type' => INVOICE_RECURRING_TYPE_MONTHLY, 'due_day_after' => 5, 'amount' => 25000, 'status' => ACTIVE]);
+        DB::table('invoice_recurring_setting_items')->insert(['invoice_recurring_setting_id' => $s->id, 'invoice_type_id' => 1, 'amount' => 25000, 'description' => 'Rent']);
+        $t->update(['unit_id' => 42]);
+
+        Carbon::setTestNow(Carbon::parse('2026-12-16 06:00:00'));
+        Artisan::call('generate:invoice');
+        $this->assertSame(1, Invoice::where('tenant_id', $t->id)->where('billing_period', '2026-12-01')->count()); // before: 20,000 + 25,000
+
+        Carbon::setTestNow(Carbon::parse('2027-01-02 06:00:00'));
+        Artisan::call('generate:invoice');
+        $this->assertEquals(25000, (float) Invoice::where('tenant_id', $t->id)->where('billing_period', '2027-01-01')->value('amount')); // the new unit's rent from here
+    }
+
+    public function test_a_yearly_first_invoice_raised_in_december_for_a_january_lease_is_that_years_rent(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-12-20 10:00:00'));
+        $t = $this->makeTenant(43, '2027-01-10', INVOICE_RECURRING_TYPE_YEARLY);
+        $this->assertTrue(app(InvoiceRecurringService::class)->generateFirstInvoice($t, 'full')['ok']);
+
+        Carbon::setTestNow(Carbon::parse('2027-01-11 06:00:00'));
+        Artisan::call('generate:invoice');
+        $this->assertSame(1, Invoice::where('tenant_id', $t->id)->count()); // before: the year billed twice
+    }
+
+    public function test_a_water_or_repair_invoice_never_stands_in_for_yearly_or_custom_rent(): void
+    {
+        $yearly = $this->makeTenant(45, '2026-01-01', INVOICE_RECURRING_TYPE_YEARLY);
+        $custom = $this->makeTenant(46, '2026-01-01', INVOICE_RECURRING_TYPE_CUSTOM);
+        DB::table('invoice_recurring_settings')->where('property_unit_id', 46)->update(['cycle_day' => 30]);
+        $this->handMade($yearly, 'Water');
+        $this->handMade($custom, 'Repairs');
+
+        Artisan::call('generate:invoice');
+
+        $this->assertSame(1, Invoice::where('tenant_id', $yearly->id)->whereNotNull('billing_period')->count()); // before: blocked all year
+        $this->assertSame(1, Invoice::where('tenant_id', $custom->id)->whereNotNull('billing_period')->count());
+    }
+
+    public function test_a_deleted_rent_invoice_waives_its_month(): void
+    {
+        $t = $this->makeTenant(47, '2026-10-01');
+        Artisan::call('generate:invoice');
+        Invoice::where('tenant_id', $t->id)->first()->delete(); // the owner's Delete
+
+        Carbon::setTestNow(Carbon::parse('2026-12-03 06:00:00'));
+        Artisan::call('generate:invoice');
+        $this->assertSame(0, Invoice::where('tenant_id', $t->id)->count());             // before: re-billed every morning
+        $this->assertSame(1, Invoice::withTrashed()->where('tenant_id', $t->id)->count()); // kept, as deleted
+
+        $months = app(InvoiceRecurringService::class)->upcomingRentMonths($t, 2);
+        $this->assertSame('waived', $months[0]['state']); // pay-ahead never offers it again
+        $this->assertSame('available', $months[1]['state']);
+
+        Carbon::setTestNow(Carbon::parse('2027-01-02 06:00:00'));
+        Artisan::call('generate:invoice');
+        $this->assertSame(1, Invoice::where('tenant_id', $t->id)->where('billing_period', '2027-01-01')->count()); // only that month
+    }
+
+    public function test_an_older_hand_made_rent_invoice_holds_its_month_and_a_water_one_does_not(): void
+    {
+        $rent  = $this->makeTenant(48, '2026-10-01');
+        $water = $this->makeTenant(49, '2026-10-01');
+        $this->rentType($rent->owner_user_id);
+        $this->handMade($rent, 'Rent', ['month' => 'December']);   // made before hand-made invoices carried a period
+        $this->handMade($water, 'Water', ['month' => 'December']);
+
+        Artisan::call('generate:invoice');
+
+        $this->assertSame(1, Invoice::where('tenant_id', $rent->id)->count());   // before: December billed again
+        $this->assertSame(2, Invoice::where('tenant_id', $water->id)->count());  // the water + the rent
+        $this->assertSame('invoiced', app(InvoiceRecurringService::class)->upcomingRentMonths($rent, 1)[0]['state']);
+    }
+
+    public function test_a_hand_made_invoices_month_is_the_nearest_one(): void
+    {
+        $at = fn ($d) => Carbon::parse($d);
+        $this->assertSame('2027-01-01', InvoiceRecurringService::periodForMonthName('January', $at('2026-12-28'))->toDateString());
+        $this->assertSame('2026-11-01', InvoiceRecurringService::periodForMonthName('November', $at('2027-01-03'))->toDateString());
+        $this->assertSame('2026-12-01', InvoiceRecurringService::periodForMonthName('December', $at('2026-12-28'))->toDateString());
+        $this->assertNull(InvoiceRecurringService::periodForMonthName('Smarch', $at('2026-12-28')));
+    }
+
+    public function test_a_hand_made_rent_invoice_records_its_month_and_a_water_one_does_not(): void
+    {
+        $t = $this->makeTenant(50, '2026-10-01');
+        $this->rentType($t->owner_user_id);
+        $waterType = DB::table('invoice_types')->insertGetId(['owner_user_id' => $t->owner_user_id, 'name' => 'Water']);
+        Schema::create('owner_packages', function ($t) { $t->id(); $t->unsignedBigInteger('user_id'); $t->integer('status')->default(1);
+            foreach (['max_invoice', 'max_auto_invoice', 'max_tenant', 'max_unit', 'max_property', 'max_maintainer', 'is_trail'] as $c) { $t->integer($c)->nullable(); }
+            $t->dateTime('start_date')->nullable(); $t->dateTime('end_date')->nullable(); $t->softDeletes(); $t->timestamps(); });
+        DB::table('owner_packages')->insert(['user_id' => $t->owner_user_id, 'status' => 1, 'max_invoice' => 1000, 'end_date' => '2030-01-01']);
+        $this->be(User::find($t->owner_user_id));
+        Carbon::setTestNow(Carbon::parse('2026-12-28 10:00:00'));
+        $save = function (int $typeId, string $month) use ($t) {
+            $req = \Illuminate\Http\Request::create('/owner/invoice/store', 'POST', ['month' => $month, 'due_date' => '2027-01-05',
+                'invoiceItem' => ['invoice_type_id' => [$typeId], 'id' => [null], 'amount' => [1500], 'description' => [null]]]);
+            $m = new \ReflectionMethod(\App\Services\InvoiceService::class, 'getOrCreateInvoice');
+            $m->setAccessible(true);
+            return $m->invoke(new \App\Services\InvoiceService(), $req, '', $t);
+        };
+
+        $this->assertSame('2027-01-01', substr($save(1, 'January')->billing_period, 0, 10)); // rent: its month, next year
+        $this->assertNull($save($waterType, 'December')->billing_period);                   // water: no rent month
+    }
+
+    public function test_yearly_and_custom_rent_waived_or_billed_on_another_unit_is_not_billed_again(): void
+    {
+        $cases = [];
+        foreach ([[51, INVOICE_RECURRING_TYPE_YEARLY, 'waived'], [52, INVOICE_RECURRING_TYPE_YEARLY, 'moved'],
+                  [53, INVOICE_RECURRING_TYPE_CUSTOM, 'waived'], [54, INVOICE_RECURRING_TYPE_CUSTOM, 'moved']] as [$unit, $type, $how]) {
+            $cases[] = [$this->makeTenant($unit, '2026-01-01', $type), $how];
+        }
+        DB::table('invoice_recurring_settings')->whereIn('property_unit_id', [53, 54])->update(['cycle_day' => 30]);
+        Artisan::call('generate:invoice');
+        foreach ($cases as [$t, $how]) {
+            $how === 'waived'
+                ? Invoice::where('tenant_id', $t->id)->first()->delete()                    // the owner's Delete
+                : Invoice::where('tenant_id', $t->id)->update(['property_unit_id' => 99]);  // billed on the unit before a transfer
+        }
+
+        Carbon::setTestNow(Carbon::parse('2026-12-05 06:00:00'));
+        Artisan::call('generate:invoice');
+
+        foreach ($cases as [$t, $how]) {
+            $this->assertSame($how === 'waived' ? 0 : 1, Invoice::where('tenant_id', $t->id)->count(), 'unit ' . $t->unit_id . ' ' . $how);
+        }
+    }
 }

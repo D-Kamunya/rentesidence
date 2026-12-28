@@ -145,7 +145,12 @@ class InvoiceService
     private function deleteBtn($invoice, $tableId)
     {
         return '<button type="button" class="ow-act ow-act--ghost"'
-             . ' onclick="deleteItem(\'' . route('owner.invoice.destroy', $invoice->id) . '\', \'' . $tableId . '\')"'
+             // Deleting waives the invoice's rent month (2026-12-28): the run never bills it again. Said up front.
+             . ' onclick="deleteItem(\'' . route('owner.invoice.destroy', $invoice->id) . '\', \'' . $tableId . '\''
+             . (! empty($invoice->billing_period)
+                 ? ', \'' . e(addslashes(__('It stays in your records as deleted, and its rent month will not be billed again automatically. To bill that month, raise a new invoice.'))) . '\''
+                 : '')
+             . ')"'
              . ' title="' . __('Delete') . '">'
              . '<svg width="11" height="11" viewBox="0 0 24 24" fill="none"><polyline points="3 6 5 6 21 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M19 6l-1 14H6L5 6M10 11v6M14 11v6M9 6V4h6v2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>'
              . __('Delete') . '</button>';
@@ -729,6 +734,12 @@ class InvoiceService
         $invoice->property_id             = $tenant->property_id;
         $invoice->property_unit_id        = $tenant->unit_id;
         $invoice->month                   = $request->month;
+        // A hand-made RENT invoice holds its month, so the 06:00 run never bills that month again (2026-12-28: since
+        // V2 the run checks billing_period, which hand-made invoices never had; V1 checked the month name). Set once:
+        // an invoice that already bills a period (the run's, a move-in's) keeps it.
+        if (! $invoice->billing_period && $this->requestContainsRent($request)) {
+            $invoice->billing_period = \App\Services\InvoiceRecurringService::periodForMonthName($request->month)?->toDateString();
+        }
         $invoice->due_date                = $request->due_date;
         $invoice->payment_token           = Str::uuid();
         $invoice->payment_token_expires_at = invoicePayTokenExpiry($invoice->due_date);

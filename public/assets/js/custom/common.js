@@ -265,10 +265,10 @@ function dateFormat(date, format = "MM-DD-YYYY") {
     return moment(date).format(format);
 }
 
-function deleteItem(url, id) {
+function deleteItem(url, id, message) {
     csConfirm({
         title: "Delete this item?",
-        message: "This can't be undone.",
+        message: message || "This can't be undone.",
         tone: "danger",
         confirmText: "Delete",
     }).then(function (ok) {
