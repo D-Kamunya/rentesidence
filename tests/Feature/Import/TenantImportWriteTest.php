@@ -466,4 +466,88 @@ class TenantImportWriteTest extends TestCase
         // Only Baraka has an email; Imani (phone only) isn't queued for an email invite.
         Bus::assertDispatched(\App\Jobs\SendTenantImportInvite::class, 1);
     }
+
+    /* ── A booked unit, or a person whose booking is still open, isn't imported over (user 2026-12-28): the same
+       refusals as Add Tenant. Live: a booking's draft + move-in invoice sat beside a second tenancy on the unit. ── */
+
+    private function bookingTable(): void
+    {
+        Schema::table('house_hunt_applications', function ($t) {
+            $t->unsignedBigInteger('property_unit_id')->nullable(); $t->unsignedTinyInteger('status')->nullable();
+            $t->unsignedBigInteger('tenant_id')->nullable(); $t->string('first_name')->nullable(); $t->string('last_name')->nullable();
+            $t->timestamp('hold_expires_at')->nullable();
+        });
+    }
+
+    /** Ann's Import Court / IT1, booked for Hana (waiting on her move-in payment, hold lapsed). */
+    private function bookIt1ForHana(): void
+    {
+        $this->bookingTable();
+        DB::table('properties')->insert(['id' => 5, 'owner_user_id' => 10, 'name' => 'Import Court', 'number_of_unit' => 1]);
+        DB::table('property_units')->insert(['id' => 50, 'property_id' => 5, 'unit_name' => 'IT1', 'general_rent' => 18000, 'rent_type' => PROPERTY_UNIT_RENT_TYPE_MONTHLY]);
+        DB::table('users')->insert(['id' => 60, 'first_name' => 'Hana', 'contact_number' => '0722000606', 'role' => USER_ROLE_TENANT, 'owner_user_id' => 10]);
+        DB::table('tenants')->insert(['id' => 61, 'user_id' => 60, 'owner_user_id' => 10, 'property_id' => 5, 'unit_id' => 50, 'status' => TENANT_STATUS_DRAFT]);
+        DB::table('house_hunt_applications')->insert(['property_unit_id' => 50, 'status' => HOUSE_HUNT_APPLICATION_AWAITING_PAYMENT, 'tenant_id' => 61,
+            'first_name' => 'Hana', 'last_name' => 'Helper', 'hold_expires_at' => now()->subDay()]);
+    }
+
+    public function test_the_preview_flags_a_row_on_a_unit_with_an_open_booking(): void
+    {
+        $this->bookIt1ForHana();
+
+        $report = json_encode($this->previewReport($this->csv()));
+
+        $this->assertStringContainsString('open booking', $report);
+    }
+
+    public function test_the_run_refuses_a_booked_unit_even_when_the_preview_was_clean(): void
+    {
+        $this->bookIt1ForHana();
+
+        $import = $this->runImport($this->csv(), 'none', null, []); // previewed before the booking existed
+
+        $this->assertStringContainsString('open booking', json_encode($import->error_report));
+        $this->assertSame(0, DB::table('tenants')->where('unit_id', 50)->where('status', TENANT_STATUS_ACTIVE)->count());
+        $this->assertSame(1, DB::table('tenants')->where('unit_id', 50)->count()); // only the booking's draft
+    }
+
+    /** The row writer refuses on its own too (a booking approved between the run's check and the write). */
+    public function test_the_row_writer_itself_refuses_a_booked_unit(): void
+    {
+        $this->bookIt1ForHana();
+        $limits = ['tenant' => null, 'property' => null, 'unit' => null];
+        $row = ['property_name' => 'Import Court', 'unit_name' => 'IT1', 'rent_amount' => '18000', 'rent_type' => 'monthly', 'due_day' => '5',
+            'tenant_first_name' => 'Imani', 'tenant_last_name' => 'One', 'tenant_phone' => '0711000101', 'tenant_email' => '', 'lease_start_date' => '2026-12-01'];
+
+        $r = app(TenantImportService::class)->importRow(10, $row, $limits, app(InvoiceRecurringService::class));
+
+        $this->assertSame('skipped', $r['action']);
+        $this->assertStringContainsString('open booking for Hana Helper', $r['errors'][0]);
+        $this->assertSame(0, DB::table('users')->where('first_name', 'Imani')->count()); // nothing written
+    }
+
+    public function test_a_person_whose_booking_is_still_open_is_not_imported_onto_another_unit(): void
+    {
+        $this->bookIt1ForHana();
+        $csv = "Property,Unit,Bedrooms,Bathrooms,Monthly Rent,Rent Type,Rent Due Day,Deposit,First Name,Last Name,Phone,Email,Lease Start,Lease End,Opening Balance\n"
+            . "Import Court,IT9,1,1,12000,monthly,5,0,Hana,Helper,0722000606,,2026-12-01,,0\n";
+
+        $import = $this->runImport($csv);
+
+        $this->assertStringContainsString('booking with you waiting on their move-in payment', json_encode($import->error_report));
+        $this->assertSame(1, DB::table('tenants')->where('user_id', 60)->count()); // the draft, nothing beside it
+        $this->assertSame((int) TENANT_STATUS_DRAFT, (int) DB::table('tenants')->where('id', 61)->value('status'));
+    }
+
+    public function test_the_tenant_already_active_on_a_booked_unit_is_still_updated(): void
+    {
+        $this->bookIt1ForHana();
+        DB::table('users')->insert(['id' => 70, 'first_name' => 'Imani', 'contact_number' => '0711000101', 'role' => USER_ROLE_TENANT, 'owner_user_id' => 10]);
+        DB::table('tenants')->insert(['id' => 71, 'user_id' => 70, 'owner_user_id' => 10, 'property_id' => 5, 'unit_id' => 50, 'status' => TENANT_STATUS_ACTIVE]);
+
+        $import = $this->runImport($this->csv(), 'none', null, []);
+
+        $this->assertStringNotContainsString('Hana', json_encode($import->error_report));
+        $this->assertEquals(18000, (float) DB::table('tenants')->where('id', 71)->value('general_rent')); // the row was written
+    }
 }

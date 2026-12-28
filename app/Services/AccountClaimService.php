@@ -831,7 +831,9 @@ class AccountClaimService
         if ($pl && $claim->unit_id) {
             $unit = PropertyUnit::whereHas('property', fn ($q) => $q->where('owner_user_id', $ownerId))
                 ->lockForUpdate()->find($claim->unit_id);
-            $taken = ! $unit || Tenant::where('unit_id', $unit->id)->where('status', TENANT_STATUS_ACTIVE)->exists();
+            // A booking approved on it meanwhile holds it too (user 2026-12-28): never a second tenancy beside one.
+            $taken = ! $unit || Tenant::where('unit_id', $unit->id)->where('status', TENANT_STATUS_ACTIVE)->exists()
+                || app(TenantApplicationService::class)->openBookingOnUnitMessage((int) $unit->id) !== null;
             $outcome = $taken ? 'unit_taken' : 'placed';
         }
 

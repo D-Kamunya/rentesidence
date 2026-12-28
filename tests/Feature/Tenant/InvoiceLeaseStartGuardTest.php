@@ -309,4 +309,79 @@ class InvoiceLeaseStartGuardTest extends TestCase
         $tenant = $this->makeTenant(19, '2026-12-01');
         $this->assertSame('January 2027', app(InvoiceRecurringService::class)->firstInvoiceContext($tenant)['next_period_label']);
     }
+
+    /* ── The lease's own month with no first-invoice choice is pro-rated, never the whole month (user 2026-12-28).
+       Live: a tenancy added on 27 Dec with no choice was billed a full 9,500 for December at 06:00 the next day. ── */
+
+    public function test_the_run_pro_rates_a_lease_that_started_this_month_when_nothing_was_chosen(): void
+    {
+        $tenant = $this->makeTenant(31, '2026-12-27');
+        Carbon::setTestNow(Carbon::parse('2026-12-28 06:00:00'));
+
+        Artisan::call('generate:invoice');
+
+        $inv = Invoice::where('tenant_id', $tenant->id)->get();
+        $this->assertCount(1, $inv);
+        $this->assertSame('2026-12-01', substr($inv[0]->billing_period, 0, 10));
+        $this->assertEquals(round(20000 / 31 * 5, 2), (float) $inv[0]->amount); // 27–31 Dec: 3,225.81, not 20,000
+        $lines = DB::table('invoice_items')->where('invoice_id', $inv[0]->id)->get();
+        $this->assertCount(1, $lines);
+        $this->assertSame(1, (int) $lines[0]->invoice_type_id); // the rent type, as the move-in pro-rate bills it
+        $this->assertStringContainsString('pro-rated (5/31 days)', $lines[0]->description);
+
+        Artisan::call('generate:invoice'); // never twice
+        $this->assertSame(1, Invoice::where('tenant_id', $tenant->id)->count());
+
+        // January is a whole month.
+        Carbon::setTestNow(Carbon::parse('2027-01-02 06:00:00'));
+        Artisan::call('generate:invoice');
+        $this->assertEquals(20000, (float) Invoice::where('tenant_id', $tenant->id)->where('billing_period', '2027-01-01')->value('amount'));
+    }
+
+    public function test_a_lease_from_the_first_or_an_earlier_month_is_still_billed_in_full(): void
+    {
+        $first   = $this->makeTenant(32, '2026-12-01');
+        $earlier = $this->makeTenant(33, '2026-10-17');
+        $none    = $this->makeTenant(34, null);
+        Carbon::setTestNow(Carbon::parse('2026-12-03 06:00:00'));
+
+        Artisan::call('generate:invoice');
+
+        foreach ([$first, $earlier, $none] as $t) {
+            $this->assertEquals(20000, (float) Invoice::where('tenant_id', $t->id)->value('amount'), 'unit ' . $t->unit_id);
+        }
+    }
+
+    public function test_the_owners_full_first_month_choice_stands(): void
+    {
+        $tenant = $this->makeTenant(35, '2026-12-27');
+        Carbon::setTestNow(Carbon::parse('2026-12-27 15:00:00'));
+        $res = app(InvoiceRecurringService::class)->generateFirstInvoice($tenant, 'full');
+        $this->assertTrue($res['ok']);
+
+        Carbon::setTestNow(Carbon::parse('2026-12-28 06:00:00'));
+        Artisan::call('generate:invoice');
+        $this->assertSame(1, Invoice::where('tenant_id', $tenant->id)->count());
+        $this->assertEquals(20000, (float) Invoice::where('tenant_id', $tenant->id)->value('amount'));
+    }
+
+    public function test_pay_ahead_shows_and_bills_the_lease_month_from_move_in(): void
+    {
+        $tenant = $this->makeTenant(36, '2026-12-27');
+        Carbon::setTestNow(Carbon::parse('2026-12-27 15:00:00'));
+
+        $months = app(InvoiceRecurringService::class)->upcomingRentMonths($tenant, 2);
+        $this->assertSame('2026-12-01', $months[0]['period']);
+        $this->assertEquals(round(20000 / 31 * 5, 2), $months[0]['amount']);
+        $this->assertEquals(20000, $months[1]['amount']);
+
+        Schema::create('vacation_notices', function ($t) { $t->id(); $t->unsignedBigInteger('tenant_id'); $t->string('status')->nullable(); $t->timestamps(); });
+        $this->be(User::find($tenant->user_id));
+        $req = \Illuminate\Http\Request::create('/tenant/invoice/pay-upcoming', 'POST', ['periods' => ['2026-12-01', '2027-01-01']]);
+        $this->app->instance('request', $req);
+        (new \App\Http\Controllers\Tenant\InvoiceController())->generateUpcoming($req);
+
+        $this->assertEquals(round(20000 / 31 * 5, 2), (float) Invoice::where('tenant_id', $tenant->id)->where('billing_period', '2026-12-01')->value('amount'));
+        $this->assertEquals(20000, (float) Invoice::where('tenant_id', $tenant->id)->where('billing_period', '2027-01-01')->value('amount'));
+    }
 }

@@ -314,7 +314,9 @@ class InvoiceController extends Controller
         $count = 0;
         $prepared = [];
         foreach ($selected as $periodStr) {
-            $invoice = $recurringService->generateRentInvoiceForPeriod($tenant, $setting, Carbon::parse($periodStr)->startOfMonth());
+            $period  = Carbon::parse($periodStr)->startOfMonth();
+            $pr      = $recurringService->leaseMonthProration($tenant, $setting, $period); // the lease's own month: from move-in
+            $invoice = $recurringService->generateRentInvoiceForPeriod($tenant, $setting, $period, $pr['amount'] ?? null, $pr['description'] ?? null);
             if ($invoice) {
                 $prepared[] = (int) $invoice->id;
             }

@@ -1596,4 +1596,116 @@ class ClaimWithConsentTest extends TestCase
         $this->be($this->otherOwner); // never another owner's drafts
         $this->assertStringNotContainsString('Hana', view('owner.partials.drafts-note')->render());
     }
+
+    /* ─────────────── One person, one tenancy at a time; a booked unit isn't given away (user 2026-12-28) ───────────────
+       Live: a house-hunt booking (draft tenancy + move-in invoice: pro-rated rent + deposit) was waiting on its payment
+       when the owner added the same person again. A second tenancy went onto the same unit, active, and the next 06:00
+       run billed it the whole month: two open invoices for one person's December. */
+
+    /** The house-hunt approval's draft for Hana on A1, its booking waiting on the move-in payment (hold lapsed). */
+    private function bookingDraftForHana(): array
+    {
+        $hana  = $this->helper(['owner_user_id' => $this->owner->id]);
+        $draft = Tenant::create(['user_id' => $hana->id, 'owner_user_id' => $this->owner->id, 'property_id' => 1, 'unit_id' => 7,
+            'status' => TENANT_STATUS_DRAFT, 'lease_start_date' => '2026-12-26', 'general_rent' => 30000]);
+        $app = $this->apply(['first_name' => 'Hana', 'last_name' => 'Helper', 'email' => 'hana@example.test', 'contact_number' => '0712345678',
+            'status' => HOUSE_HUNT_APPLICATION_AWAITING_PAYMENT, 'tenant_id' => $draft->id, 'created_user_id' => $hana->id,
+            'require_payment' => 1, 'first_month_mode' => 'prorate', 'hold_expires_at' => now()->subDay()]);
+
+        return [$hana, $draft, $app];
+    }
+
+    public function test_re_adding_a_person_whose_booking_waits_on_payment_is_refused_not_duplicated(): void
+    {
+        [$hana] = $this->bookingDraftForHana();
+
+        $r = $this->step1([]); // her email + phone
+
+        $this->assertFalse($r['status']);
+        $this->assertStringContainsString('booking with you waiting on their move-in payment', $r['message']);
+        $this->assertStringContainsString('Tenant Applications', $r['message']);
+        $this->assertSame(1, Tenant::where('user_id', $hana->id)->count()); // before: a second tenancy on the same account
+    }
+
+    public function test_re_adding_a_person_with_an_unfinished_setup_points_to_the_draft(): void
+    {
+        $hana = $this->helper(['owner_user_id' => $this->owner->id]);
+        Tenant::create(['user_id' => $hana->id, 'owner_user_id' => $this->owner->id, 'status' => TENANT_STATUS_DRAFT]);
+
+        $r = $this->step1([]);
+
+        $this->assertFalse($r['status']);
+        $this->assertStringContainsString('unfinished setup', $r['message']);
+        $this->assertSame(1, Tenant::where('user_id', $hana->id)->count());
+    }
+
+    public function test_a_unit_with_an_open_booking_is_not_given_to_another_tenancy(): void
+    {
+        $this->bookingDraftForHana();
+        $otto  = User::create(['first_name' => 'Otto', 'email' => 'otto@example.test', 'role' => USER_ROLE_TENANT, 'status' => 1, 'owner_user_id' => $this->owner->id]);
+        $draft = Tenant::create(['user_id' => $otto->id, 'owner_user_id' => $this->owner->id, 'status' => TENANT_STATUS_DRAFT]);
+
+        $r = $this->step2([], null, $draft->id);
+
+        $this->assertFalse($r['status']);
+        $this->assertStringContainsString('open booking for Hana Helper', $r['message']);
+        $this->assertNull($draft->fresh()->unit_id);
+    }
+
+    public function test_the_bookings_own_draft_and_a_tenant_already_on_the_unit_can_still_be_edited(): void
+    {
+        [, $draft] = $this->bookingDraftForHana();
+        $r = $this->step2(['lease_start_date' => '2026-12-26'], null, $draft->id);
+        $this->assertTrue($r['status'], $r['message']); // the booking's own tenancy
+
+        // The live state: someone already active on A1 beside a lapsed booking; editing them moves nothing.
+        $otto = User::create(['first_name' => 'Otto', 'email' => 'otto@example.test', 'role' => USER_ROLE_TENANT, 'status' => 1, 'owner_user_id' => $this->owner->id]);
+        $here = Tenant::create(['user_id' => $otto->id, 'owner_user_id' => $this->owner->id, 'property_id' => 1, 'unit_id' => 7, 'status' => TENANT_STATUS_DRAFT]);
+        $r = $this->step2(['general_rent' => 30000], null, $here->id);
+        $this->assertTrue($r['status'], $r['message']);
+    }
+
+    public function test_held_add_request_cannot_place_on_a_booked_unit(): void
+    {
+        $this->bookingDraftForHana();
+        $this->helper(['first_name' => 'Zawadi', 'email' => 'zawadi@example.test', 'contact_number' => '0733000222']); // her own account
+        $r = $this->step1(['email' => 'zawadi@example.test', 'contact_number' => '0733000222']);
+        $this->assertTrue($r['status'], $r['message']);
+        $r = $this->step2([], (int) $r['data']['claim_id']);
+
+        $this->assertFalse($r['status']);
+        $this->assertStringContainsString('open booking for Hana Helper', $r['message']);
+    }
+
+    public function test_a_tenant_is_not_transferred_onto_a_booked_unit(): void
+    {
+        $this->bookingDraftForHana();
+        DB::table('property_units')->insert(['id' => 8, 'property_id' => 1, 'unit_name' => 'A2', 'general_rent' => 30000, 'rent_type' => PROPERTY_UNIT_RENT_TYPE_MONTHLY]);
+        $otto  = User::create(['first_name' => 'Otto', 'email' => 'otto@example.test', 'role' => USER_ROLE_TENANT, 'status' => 1, 'owner_user_id' => $this->owner->id]);
+        $tenant = Tenant::create(['user_id' => $otto->id, 'owner_user_id' => $this->owner->id, 'property_id' => 1, 'unit_id' => 8, 'status' => TENANT_STATUS_ACTIVE]);
+
+        $this->be($this->owner);
+        try {
+            (new TenantService())->transferUnit($tenant, \App\Models\PropertyUnit::find(7), null);
+            $this->fail('A booked unit was transferred onto.');
+        } catch (\Exception $e) {
+            $this->assertStringContainsString('open booking for Hana Helper', $e->getMessage());
+        }
+        $this->assertSame(8, (int) $tenant->fresh()->unit_id);
+    }
+
+    public function test_a_yes_after_a_booking_was_approved_on_the_unit_lands_as_a_draft_not_beside_it(): void
+    {
+        $hana = $this->helper();
+        $this->ownerAdd(); // held on A1
+        // Meanwhile a house-hunt booking for someone else was approved on A1 and waits on its payment.
+        $ivan  = User::create(['first_name' => 'Ivan', 'email' => 'ivan@example.test', 'role' => USER_ROLE_TENANT, 'status' => 1, 'owner_user_id' => $this->owner->id]);
+        $draft = Tenant::create(['user_id' => $ivan->id, 'owner_user_id' => $this->owner->id, 'property_id' => 1, 'unit_id' => 7, 'status' => TENANT_STATUS_DRAFT]);
+        $this->apply(['status' => HOUSE_HUNT_APPLICATION_AWAITING_PAYMENT, 'tenant_id' => $draft->id, 'hold_expires_at' => now()->addDays(2)]);
+
+        $this->assertTrue($this->svc()->accept($this->tokenSentTo('0712345678'))['ok']);
+
+        $this->assertSame(TENANT_STATUS_DRAFT, (int) Tenant::where('user_id', $hana->id)->value('status'));
+        $this->assertSame(0, Tenant::where('unit_id', 7)->where('status', TENANT_STATUS_ACTIVE)->count());
+    }
 }

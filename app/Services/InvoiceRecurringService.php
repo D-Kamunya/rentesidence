@@ -200,6 +200,31 @@ class InvoiceRecurringService
     }
 
     /**
+     * The rent for a monthly period when nobody chose otherwise (the 06:00 run, pay-ahead): pro-rated
+     * from the lease start in the lease's own month, else null = the full amount. User 2026-12-28: a
+     * tenant added on the 27th with no first-invoice choice was billed the whole month the next morning.
+     * The owner's explicit first-invoice choice (full / custom) never goes through here.
+     *
+     * @return array{amount:float,description:string}|null
+     */
+    public function leaseMonthProration($tenant, InvoiceRecurringSetting $setting, Carbon $period): ?array
+    {
+        if ((int) $setting->recurring_type !== INVOICE_RECURRING_TYPE_MONTHLY) {
+            return null;
+        }
+        $lease = $this->leaseStart($tenant);
+        if (! $lease || ! $lease->isSameMonth($period) || $lease->day <= 1) {
+            return null;
+        }
+        $pr = $this->proratedRent((float) $setting->amount, $lease);
+
+        return [
+            'amount'      => $pr['amount'],
+            'description' => __('Rent') . ' — ' . __('pro-rated') . ' (' . $pr['days_remaining'] . '/' . $pr['days_in_month'] . ' ' . __('days') . ')',
+        ];
+    }
+
+    /**
      * Pro-rated rent for a mid-period move-in: monthly_rent ÷ days_in_that_month × days_remaining,
      * counting the move-in day itself as chargeable. E.g. 30,000 rent, move-in on the 20th of a
      * 30-day month → 11 days → 30000/30×11 = 11,000.
@@ -703,10 +728,11 @@ class InvoiceRecurringService
             $key    = $period->toDateString();
             $inv    = $existing->get($key);
             $state  = $inv ? ((int) $inv->status === INVOICE_STATUS_PAID ? 'paid' : 'invoiced') : 'available';
+            $pr     = $this->leaseMonthProration($tenant, $setting, $period); // the lease's own month: from move-in
             $months[] = [
                 'period'     => $key,
                 'label'      => $period->format('F Y'),
-                'amount'     => $amount,
+                'amount'     => $inv ? (float) $inv->amount : ($pr ? $pr['amount'] : $amount),
                 'state'      => $state,
                 'invoice_id' => $inv?->id,
             ];
