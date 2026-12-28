@@ -26,11 +26,11 @@ class SitemapController extends Controller
             $urls[] = ['loc' => route('blog.index'), 'changefreq' => 'daily', 'priority' => '0.8'];
         }
 
-        // Stable public marketing / policy pages (only if the front end is enabled).
+        // Stable public marketing / policy pages (only if the front end is enabled). /get-started is
+        // left out on purpose: it is the ad-only instant sign-up, not a public way in.
         $named = [
             'about'             => '0.7',
             'affiliate.apply'   => '0.7',
-            'get-started'       => '0.6',
             'digital.card'      => '0.4',
             'terms-conditions'  => '0.3',
             'privacy-policy'    => '0.3',

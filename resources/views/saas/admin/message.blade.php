@@ -116,11 +116,11 @@
                     <form method="POST" id="createOwnerForm" action="">
                         @csrf
                         <button type="submit" class="theme-btn"
-                            data-cs-confirm="{{ __('Create an owner account from this enquiry and send their login details? Do this only after confirming the request is genuine.') }}">
+                            data-cs-confirm="{{ __('Create a Free owner account from this enquiry and send their login details? Do this only after confirming the request is genuine.') }}">
                             {{ __('Create owner account') }}
                         </button>
                     </form>
-                    <span class="ms-2" style="font-size:12.5px;color:#9aa2ad;align-self:center;">{{ __('Trial enquiry — onboard after your due-diligence check.') }}</span>
+                    <span class="ms-2" style="font-size:12.5px;color:#9aa2ad;align-self:center;">{{ __('Sign-up enquiry — creates a Free account. Do it after your due-diligence check.') }}</span>
                 </div>
                 <div class="modal-footer justify-content-start" id="ownerCreatedFooter" style="display:none;">
                     <span style="font-size:13px;color:#0F6E56;font-weight:600;">✓ {{ __('An owner account has been created from this enquiry.') }}</span>

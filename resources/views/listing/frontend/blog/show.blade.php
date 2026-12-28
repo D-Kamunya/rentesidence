@@ -456,8 +456,10 @@
                 <div style="font-size: 11px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: #BBD7F0; margin-bottom: 8px;">Get started free</div>
                 <h3 style="font-size: 18px; font-weight: 700; color: #fff; line-height: 1.3; margin-bottom: 8px;">Get paid on time, without the chasing.</h3>
                 <p style="font-size: 13px; color: #DCE9F6; margin-bottom: 16px; line-height: 1.55;">Run your first 1–30 units free. Rent reconciles itself over M-Pesa, and reminders go out on their own.</p>
-                <a href="{{ Route::has('get-started') ? route('get-started') : url('/') }}" class="btn-cs-start" style="display: block; text-align: center; background: #fff; color: #0F4A84; font-weight: 600; font-size: 14px; padding: 11px 16px; border-radius: 9px; text-decoration: none; margin-bottom: 8px;">Start free →</a>
-                <a href="{{ route('frontend') }}#contact-us" class="btn-cs-ask" style="display: block; text-align: center; color: #fff; font-weight: 500; font-size: 12.5px; text-decoration: none; opacity: .92;">Have questions? Talk to us</a>
+                {{-- ONE way in from the public site: the home page contact form, "getting started"
+                     preselected (the admin checks the request, then creates a Free account).
+                     /get-started is the ad-only instant sign-up and is never linked from here. --}}
+                <a href="{{ route('frontend', ['intent' => 'trial']) }}#contact-us" class="btn-cs-start" style="display: block; text-align: center; background: #fff; color: #0F4A84; font-weight: 600; font-size: 14px; padding: 11px 16px; border-radius: 9px; text-decoration: none;">Start free →</a>
             </div>
 
             {{-- Table of Contents — populated by JS from the article headings; hidden if there are none. --}}
