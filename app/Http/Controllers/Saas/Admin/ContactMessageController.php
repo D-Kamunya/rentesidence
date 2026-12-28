@@ -70,7 +70,7 @@ class ContactMessageController extends Controller
         $message = Message::findOrFail($id);
 
         if ((string) ($message->intent ?? '') !== 'trial') {
-            return back()->with('error', __('Only a trial / get-started enquiry can be turned into an owner account.'));
+            return back()->with('error', __('Only a getting-started enquiry can be turned into an owner account.'));
         }
         if (! empty($message->owner_id)) {
             return back()->with('error', __('An owner account was already created from this message.'));

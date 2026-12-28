@@ -88,7 +88,7 @@ class FrontendController extends Controller
             // the admin list + the reply-email subject line stay populated.
             $intentLabels = [
                 'general' => __('General enquiry'),
-                'trial'   => __('Getting started / free trial'),
+                'trial'   => __('Getting started (free account)'),
                 'partner' => __('Partnership or affiliate'),
             ];
             $subject = $request->filled('subject') ? $request->subject : ($intentLabels[$intent] ?? __('General enquiry'));
@@ -118,7 +118,7 @@ class FrontendController extends Controller
             $message->save();
             DB::commit();
 
-            // ── Notify the admin so a lead is NEVER missed (esp. a free-trial enquiry). The
+            // ── Notify the admin so a lead is NEVER missed (esp. a getting-started enquiry). The
             //    in-app bell fires ALWAYS; email additionally when email sending is enabled. ──
             $this->notifyAdminOfContact($request, $intent);
 
@@ -167,7 +167,7 @@ class FrontendController extends Controller
                 return;
             }
 
-            $title = $isTrial ? __('New free-trial enquiry') : __('New contact message');
+            $title = $isTrial ? __('New sign-up enquiry') : __('New contact message');
             $body  = $who . ' — ' . \Illuminate\Support\Str::limit($request->subject ?: $request->message, 90);
             $url   = route('admin.message.index');
 
@@ -181,7 +181,7 @@ class FrontendController extends Controller
             if (getOption('send_email_status', 0) == ACTIVE) {
                 $adminEmails = $admins->pluck('email')->filter()->values()->all();
                 if (! empty($adminEmails)) {
-                    $subject  = ($isTrial ? __('New free-trial enquiry') : __('New website enquiry'))
+                    $subject  = ($isTrial ? __('New sign-up enquiry') : __('New website enquiry'))
                         . ' — ' . ($request->subject ?: __('Website'));
                     $mailBody = __(':who (:email, :phone) sent:', [
                         'who' => $who, 'email' => $request->email, 'phone' => $request->phone,

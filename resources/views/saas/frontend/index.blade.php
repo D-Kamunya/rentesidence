@@ -605,7 +605,7 @@
              clicked a CTA; a direct visitor was always "general"). JS pre-selects from the CTA. --}}
         <select name="intent" id="cshIntent">
           <option value="general">{{ __('What\'s this about? — General enquiry') }}</option>
-          <option value="trial">{{ __('Getting started / free trial') }}</option>
+          <option value="trial">{{ __('Getting started (free account)') }}</option>
           <option value="partner">{{ __('Partnership or affiliate') }}</option>
         </select>
         <textarea name="message" rows="4" placeholder="{{ __('Tell us about your properties') }}"></textarea>
